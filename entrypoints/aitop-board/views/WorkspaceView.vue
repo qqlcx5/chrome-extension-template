@@ -1,0 +1,539 @@
+<script lang="ts" setup>
+import { computed, reactive, ref } from 'vue';
+import dayjs from 'dayjs';
+import { Badge, Button, Empty, SegmentedControl, Select, Skeleton } from '@/components/ui';
+import type { AitopItem, DayItem } from '@/types/aitop';
+import type { DayLoad } from '@/services/aitop/plan';
+import { isDefect, itemLoggedOn } from '@/services/aitop/plan';
+import type { ReconcileItem, WriteCheck } from '@/services/aitop/writable';
+import { requiredStatus } from '@/services/aitop/writable';
+import type {
+  BacklogFilter,
+  BacklogGroup,
+  BacklogKind,
+  BacklogSort,
+  BoardEntry,
+  PlannedBoardEntry,
+} from '../composables/useBoardPlan';
+import WeekStrip from '../components/WeekStrip.vue';
+import TaskRow from '../components/TaskRow.vue';
+import TaskInspector, { type InspectorTab } from '../components/TaskInspector.vue';
+
+const props = defineProps<{
+  loading?: boolean;
+  days: string[];
+  weekLoads: Record<string, DayLoad>;
+  dayItems: Record<string, DayItem[]>;
+  gapByDate: Record<string, number>;
+  interruptByDate: Record<string, number>;
+  restDays: string[];
+  selectedDate: string;
+  todayStr: string;
+  tomorrowStr: string;
+  restToday: boolean;
+  selectedRest: boolean;
+  selectedLoad: DayLoad;
+  backlogFilter: BacklogFilter;
+  backlogKind: BacklogKind;
+  backlogSort: BacklogSort;
+  backlogCountsByKind: { all: number; defect: number; task: number };
+  backlogGroups: BacklogGroup[];
+  backlogFilteredCount: number;
+  backlogAllCount: number;
+  backlogKinds: { unplanned: number; later: number; bumped: number; blocked: number };
+  backlogHours: number;
+  backlogNoEstimate: number;
+  backlogNote: (e: BoardEntry) => { text: string; warn?: boolean } | undefined;
+  selectedEntries: PlannedBoardEntry[];
+  selectedDefects: PlannedBoardEntry[];
+  selectedTasks: PlannedBoardEntry[];
+  selectedUnplanned: AitopItem[];
+  doneItems: AitopItem[];
+  plannedIds: string[];
+  selectedItemId: string | null;
+  selectedEntry: BoardEntry | null;
+  inspectorTab: InspectorTab;
+  canInterrupt: boolean;
+  reconcileRows: ReconcileItem[];
+  hoursAvailable: boolean;
+  copied: boolean;
+  writingAll: boolean;
+  savingPlanHours: boolean;
+  savingSolution: boolean;
+  needsTransition: (item: AitopItem) => boolean;
+  localHours: (objectId: string) => number;
+  remoteHours: (item: AitopItem) => number;
+  writeCheck: (item: AitopItem, date: string, hours: number) => WriteCheck;
+  isWriting: (objectId: string, date: string) => boolean;
+}>();
+
+const emit = defineEmits<{
+  (e: 'update:backlogFilter', v: BacklogFilter): void;
+  (e: 'update:backlogKind', v: BacklogKind): void;
+  (e: 'update:backlogSort', v: BacklogSort): void;
+  (e: 'update:inspectorTab', v: InspectorTab): void;
+  (e: 'selectItem', id: string): void;
+  (e: 'selectDate', date: string): void;
+  (e: 'shiftWeek', delta: number): void;
+  (e: 'goToday'): void;
+  (e: 'toggleRest'): void;
+  (e: 'fillToday'): void;
+  (e: 'planTo', payload: { objectId: string; date: string }): void;
+  (e: 'unplan', objectId: string): void;
+  (e: 'appetite', payload: { objectId: string; hours: number }): void;
+  (e: 'log', payload: { objectId: string; delta: number }): void;
+  (e: 'write', objectId: string): void;
+  (e: 'clearHours', objectId: string): void;
+  (e: 'updatePlanHours', payload: { objectId: string; hours: number }): void;
+  (e: 'updateSolution', payload: { objectId: string; solution: string }): void;
+  (e: 'reason', payload: { objectId: string; text: string }): void;
+  (e: 'transition', item: AitopItem): void;
+  (e: 'interrupt', item: AitopItem): void;
+  (e: 'handoff', entry: BoardEntry): void;
+  (e: 'openExternal', key: string): void;
+  (e: 'copyPending'): void;
+  (e: 'writeRow', row: ReconcileItem): void;
+  (e: 'writeAll'): void;
+}>();
+
+const showDone = ref(false);
+const dropActive = ref(false);
+const collapsedGroups = reactive<Record<string, boolean>>({});
+const plannedSet = computed(() => new Set(props.plannedIds));
+
+const KIND_OPTIONS = computed(() => [
+  { value: 'all', label: `全部 ${props.backlogCountsByKind.all}` },
+  { value: 'defect', label: `缺陷 ${props.backlogCountsByKind.defect}`, icon: 'i-lucide-bug' },
+  { value: 'task', label: `任务 ${props.backlogCountsByKind.task}`, icon: 'i-lucide-check-square' },
+]);
+
+const SORT_OPTIONS = [
+  { value: 'smart', label: '智能优先' },
+  { value: 'rem_asc', label: '剩余工时 ↑' },
+  { value: 'rem_desc', label: '剩余工时 ↓' },
+  { value: 'age_desc', label: '积压最久' },
+];
+
+const FILTERS = computed<Array<{ key: BacklogFilter; label: string; count: number; warn?: boolean }>>(() => [
+  { key: 'all', label: '全部', count: props.backlogKinds.unplanned + props.backlogKinds.later + props.backlogKinds.bumped },
+  { key: 'unplanned', label: '未排', count: props.backlogKinds.unplanned },
+  { key: 'bumped', label: '被顶', count: props.backlogKinds.bumped, warn: props.backlogKinds.bumped > 0 },
+  { key: 'blocked', label: '待扭转', count: props.backlogKinds.blocked, warn: props.backlogKinds.blocked > 0 },
+  { key: 'later', label: '已排以后', count: props.backlogKinds.later },
+]);
+
+const targetDateLabel = computed(() =>
+  props.selectedDate === props.todayStr ? '今天' : dayjs(props.selectedDate).format('M/D'),
+);
+
+const defectsPlannedHours = computed(
+  () => Math.round(props.selectedDefects.reduce((s, e) => s + e.entry.appetite, 0) * 10) / 10,
+);
+const tasksPlannedHours = computed(
+  () => Math.round(props.selectedTasks.reduce((s, e) => s + e.entry.appetite, 0) * 10) / 10,
+);
+
+function isGroupCollapsed(g: BacklogGroup): boolean {
+  if (g.key in collapsedGroups) return !!collapsedGroups[g.key];
+  return !!g.defaultCollapsed;
+}
+
+function toggleGroup(g: BacklogGroup) {
+  collapsedGroups[g.key] = !isGroupCollapsed(g);
+}
+
+const GROUP_STYLE: Record<BacklogGroup['tone'], { dot: string; text: string }> = {
+  amber: { dot: 'bg-amber-500', text: 'text-amber-700 dark:text-amber-300' },
+  rose: { dot: 'bg-rose-500', text: 'text-rose-600 dark:text-rose-400' },
+  indigo: { dot: 'bg-indigo-500', text: 'text-indigo-600 dark:text-indigo-300' },
+  slate: { dot: 'bg-slate-400', text: 'text-slate-500 dark:text-slate-400' },
+};
+
+function onDropToSelected(e: DragEvent) {
+  e.preventDefault();
+  dropActive.value = false;
+  const objectId = e.dataTransfer?.getData('text/plain');
+  if (objectId) emit('planTo', { objectId, date: props.selectedDate });
+}
+</script>
+
+<template>
+  <div
+    class="grid min-h-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[320px_minmax(0,1fr)_330px] xl:grid-cols-[360px_minmax(0,1fr)_360px]"
+  >
+    <!-- LEFT COLUMN: Cleanly Grouped & Separated Backlog Triage Inbox -->
+    <section
+      class="flex min-h-0 flex-col border-r border-slate-200/80 bg-slate-50/50 dark:border-white/[0.07] dark:bg-[#0f0c22]/60"
+    >
+      <div class="shrink-0 space-y-2 border-b border-slate-200/75 px-3 py-2.5 dark:border-white/[0.07]">
+        <!-- Row 1: Title + Fill Today -->
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5">
+            <i class="i-lucide-inbox h-3.5 w-3.5 text-indigo-500 dark:text-indigo-400" />
+            <h2 class="text-xs font-semibold tracking-tight">待排期</h2>
+            <span class="font-mono text-[10px] opacity-50 tabular-nums">{{ backlogHours }}h</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <Select
+              :model-value="backlogSort"
+              :options="SORT_OPTIONS"
+              class="!h-6 !w-[96px] !text-[10px]"
+              @update:model-value="(v) => v && emit('update:backlogSort', v as BacklogSort)"
+            />
+            <Button
+              variant="secondary"
+              size="sm"
+              icon="i-lucide-sparkles"
+              class="!h-6 !rounded-md !px-2 !text-[11px]"
+              :disabled="restToday || !backlogAllCount"
+              @click="emit('fillToday')"
+            >
+              补满今日
+            </Button>
+          </div>
+        </div>
+
+        <!-- Row 2: Defect vs Task Segmented Switcher -->
+        <SegmentedControl
+          :model-value="backlogKind"
+          class="w-full"
+          :options="KIND_OPTIONS"
+          @update:model-value="(v) => v && emit('update:backlogKind', v as BacklogKind)"
+        />
+
+        <!-- Row 3: State Filter Pills -->
+        <div class="flex flex-wrap items-center gap-1">
+          <button
+            v-for="f in FILTERS"
+            :key="f.key"
+            type="button"
+            class="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] transition-colors"
+            :class="
+              backlogFilter === f.key
+                ? 'bg-indigo-500 font-medium text-white'
+                : f.warn
+                  ? 'bg-amber-500/12 text-amber-700 hover:bg-amber-500/20 dark:text-amber-300'
+                  : 'bg-slate-200/60 text-slate-600 hover:bg-slate-200 dark:bg-white/[0.06] dark:text-slate-300 dark:hover:bg-white/[0.12]'
+            "
+            @click="emit('update:backlogFilter', f.key)"
+          >
+            <span>{{ f.label }}</span>
+            <span class="font-mono opacity-75 tabular-nums">{{ f.count }}</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Scrollable Grouped Backlog List -->
+      <div class="flex-1 space-y-2.5 overflow-y-auto p-2">
+        <div v-for="g in backlogGroups" :key="g.key" class="space-y-1">
+          <button
+            type="button"
+            class="sticky top-0 z-10 flex w-full items-center justify-between rounded-lg bg-slate-100/95 px-2 py-1 text-[11px] font-semibold backdrop-blur-xs transition-colors hover:bg-slate-200/70 dark:bg-[#161330]/95 dark:hover:bg-white/[0.08]"
+            @click="toggleGroup(g)"
+          >
+            <span class="flex items-center gap-1.5" :class="GROUP_STYLE[g.tone].text">
+              <i
+                :class="isGroupCollapsed(g) ? 'i-lucide-chevron-right' : 'i-lucide-chevron-down'"
+                class="h-3 w-3 opacity-70"
+              />
+              <span class="h-1.5 w-1.5 rounded-full" :class="GROUP_STYLE[g.tone].dot" />
+              <span>{{ g.label }}</span>
+              <span class="font-mono text-[10px] opacity-70 tabular-nums">{{ g.items.length }}</span>
+            </span>
+            <span class="font-mono text-[10px] font-normal opacity-55 tabular-nums">{{ g.hours }}h</span>
+          </button>
+
+          <div v-if="!isGroupCollapsed(g)" class="space-y-1">
+            <TaskRow
+              v-for="e in g.items.slice(0, 40)"
+              :key="e.item.objectId"
+              :item="e.item"
+              :entry="e.entry"
+              mode="backlog"
+              :selected="selectedItemId === e.item.objectId"
+              :plan-note="backlogNote(e)"
+              :status-blocked="needsTransition(e.item)"
+              :target-date-label="targetDateLabel"
+              @select="emit('selectItem', e.item.objectId)"
+              @plan="emit('planTo', { objectId: e.item.objectId, date: selectedDate })"
+              @open-external="emit('openExternal', e.item.key)"
+            />
+          </div>
+        </div>
+
+        <div v-if="loading && !backlogAllCount" class="space-y-2 p-1">
+          <Skeleton v-for="i in 6" :key="i" class="h-12 w-full rounded-xl" />
+        </div>
+
+        <Empty
+          v-else-if="!backlogFilteredCount"
+          icon="i-lucide-inbox"
+          title="没有匹配的待排期事项"
+          description="尝试切换缺陷/任务分类或清空搜索词"
+        />
+      </div>
+    </section>
+
+    <!-- CENTER COLUMN: Week Strip + Defect/Task Separated Day Execution -->
+    <main class="flex min-h-0 flex-col bg-white/40 dark:bg-[#110e26]/40">
+      <WeekStrip
+        :days="days"
+        :loads="weekLoads"
+        :day-items="dayItems"
+        :gaps="gapByDate"
+        :interrupts="interruptByDate"
+        :rest-days="restDays"
+        :selected="selectedDate"
+        :today-str="todayStr"
+        @select="emit('selectDate', $event)"
+        @shift-week="emit('shiftWeek', $event)"
+        @go-today="emit('goToday')"
+        @toggle-rest="emit('toggleRest')"
+        @drop-item="emit('planTo', $event)"
+      />
+
+      <!-- Day Execution Header -->
+      <div class="flex shrink-0 items-center justify-between gap-2 px-4 pt-3 pb-2">
+        <div class="flex items-center gap-2">
+          <h2 class="text-sm font-semibold tracking-tight">
+            {{ selectedDate === todayStr ? '今日专注执行' : `${dayjs(selectedDate).format('M 月 D 日')} 排期` }}
+          </h2>
+          <Badge variant="secondary" class="font-mono !text-[10px]">{{ selectedEntries.length }} 条</Badge>
+          <Badge v-if="selectedRest" variant="warning" class="!text-[10px]">休息日</Badge>
+        </div>
+
+        <div class="flex items-center gap-3 font-mono text-[11px] opacity-70 tabular-nums">
+          <span>已排 {{ selectedLoad.planned }}h</span>
+          <span>本地 {{ selectedLoad.localLogged }}h</span>
+          <span>AITOP {{ selectedLoad.aitopLogged }}h</span>
+        </div>
+      </div>
+
+      <!-- Scrollable Day Execution List (Separated by Defect vs Task, Drop Zone) -->
+      <div
+        class="flex-1 overflow-y-auto px-3.5 pb-4 transition-colors"
+        :class="dropActive ? 'bg-indigo-500/[0.06] ring-2 ring-inset ring-indigo-500/40' : ''"
+        @dragover.prevent="dropActive = true"
+        @dragleave.self="dropActive = false"
+        @drop="onDropToSelected"
+      >
+        <div v-if="selectedEntries.length" class="space-y-4">
+          <!-- Defects Section -->
+          <div v-if="selectedDefects.length" class="space-y-1.5">
+            <div class="flex items-center justify-between px-1 text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+              <span class="flex items-center gap-1.5">
+                <i class="i-lucide-bug h-3.5 w-3.5" />
+                <span>缺陷修复</span>
+                <span class="font-mono text-[10px] opacity-70">{{ selectedDefects.length }} 条</span>
+              </span>
+              <span class="font-mono text-[10px] opacity-70 tabular-nums">计划 {{ defectsPlannedHours }}h</span>
+            </div>
+            <TaskRow
+              v-for="e in selectedDefects"
+              :key="e.item.objectId"
+              :item="e.item"
+              :entry="e.entry"
+              mode="active"
+              :selected="selectedItemId === e.item.objectId"
+              :status-blocked="needsTransition(e.item)"
+              :local-hours="localHours(e.item.objectId)"
+              :remote-hours="remoteHours(e.item)"
+              :write-check="writeCheck(e.item, selectedDate, localHours(e.item.objectId))"
+              :writing="isWriting(e.item.objectId, selectedDate)"
+              @select="emit('selectItem', e.item.objectId)"
+              @log="(d) => emit('log', { objectId: e.item.objectId, delta: d })"
+              @write="emit('write', e.item.objectId)"
+              @transition="emit('transition', e.item)"
+              @unplan="emit('unplan', e.item.objectId)"
+              @open-external="emit('openExternal', e.item.key)"
+            />
+          </div>
+
+          <!-- Tasks Section -->
+          <div v-if="selectedTasks.length" class="space-y-1.5">
+            <div class="flex items-center justify-between px-1 text-[11px] font-semibold text-indigo-600 dark:text-indigo-300">
+              <span class="flex items-center gap-1.5">
+                <i class="i-lucide-check-square h-3.5 w-3.5" />
+                <span>研发任务</span>
+                <span class="font-mono text-[10px] opacity-70">{{ selectedTasks.length }} 条</span>
+              </span>
+              <span class="font-mono text-[10px] opacity-70 tabular-nums">计划 {{ tasksPlannedHours }}h</span>
+            </div>
+            <TaskRow
+              v-for="e in selectedTasks"
+              :key="e.item.objectId"
+              :item="e.item"
+              :entry="e.entry"
+              mode="active"
+              :selected="selectedItemId === e.item.objectId"
+              :status-blocked="needsTransition(e.item)"
+              :local-hours="localHours(e.item.objectId)"
+              :remote-hours="remoteHours(e.item)"
+              :write-check="writeCheck(e.item, selectedDate, localHours(e.item.objectId))"
+              :writing="isWriting(e.item.objectId, selectedDate)"
+              @select="emit('selectItem', e.item.objectId)"
+              @log="(d) => emit('log', { objectId: e.item.objectId, delta: d })"
+              @write="emit('write', e.item.objectId)"
+              @transition="emit('transition', e.item)"
+              @unplan="emit('unplan', e.item.objectId)"
+              @open-external="emit('openExternal', e.item.key)"
+            />
+          </div>
+        </div>
+
+        <div
+          v-else
+          class="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300/80 py-10 text-center dark:border-white/[0.12]"
+        >
+          <i class="i-lucide-sun h-6 w-6 text-slate-400" />
+          <p class="mt-2 text-xs font-medium opacity-75">
+            {{ selectedDate === todayStr ? '今天还没有排入事项' : '这一天还没有排入事项' }}
+          </p>
+          <p class="mt-1 text-[11px] opacity-50">
+            从左侧「待排期」点击 + 号，或直接拖拽到这里排期
+          </p>
+          <Button
+            v-if="selectedDate === todayStr && !restToday && backlogAllCount > 0"
+            variant="secondary"
+            size="sm"
+            icon="i-lucide-sparkles"
+            class="mt-3 !h-7 !rounded-lg !text-xs"
+            @click="emit('fillToday')"
+          >
+            按优先级自动补满今日 8h
+          </Button>
+        </div>
+
+        <!-- Unplanned items that have hours logged on selected date -->
+        <div v-if="selectedUnplanned.length" class="mt-4">
+          <div class="mb-1.5 flex items-center gap-1.5 text-[11px] font-medium opacity-60">
+            <i class="i-lucide-clock h-3.5 w-3.5" />
+            <span>当天有工时记录但未排期 ({{ selectedUnplanned.length }})</span>
+          </div>
+          <div class="space-y-1.5">
+            <TaskRow
+              v-for="item in selectedUnplanned"
+              :key="item.objectId"
+              :item="item"
+              mode="active"
+              :selected="selectedItemId === item.objectId"
+              :status-blocked="needsTransition(item)"
+              :local-hours="localHours(item.objectId)"
+              :remote-hours="remoteHours(item)"
+              :write-check="writeCheck(item, selectedDate, localHours(item.objectId))"
+              :writing="isWriting(item.objectId, selectedDate)"
+              @select="emit('selectItem', item.objectId)"
+              @log="(d) => emit('log', { objectId: item.objectId, delta: d })"
+              @write="emit('write', item.objectId)"
+              @transition="emit('transition', item)"
+              @open-external="emit('openExternal', item.key)"
+            />
+          </div>
+        </div>
+
+        <!-- Collapsible Done Drawer -->
+        <div class="mt-5 border-t border-slate-200/75 pt-3 dark:border-white/[0.07]">
+          <button
+            type="button"
+            class="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-xs font-medium opacity-70 transition-colors hover:bg-slate-100/80 hover:opacity-100 dark:hover:bg-white/[0.05]"
+            @click="showDone = !showDone"
+          >
+            <span class="flex items-center gap-1.5">
+              <i
+                :class="showDone ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+                class="h-3.5 w-3.5"
+              />
+              <span>已完成归档（近 14 天）</span>
+              <span class="font-mono text-[11px] opacity-60">{{ doneItems.length }}</span>
+            </span>
+            <span class="text-[11px] opacity-50">{{ showDone ? '收起' : '展开查看' }}</span>
+          </button>
+
+          <div v-if="showDone" class="mt-2 space-y-1">
+            <div
+              v-for="item in doneItems"
+              :key="item.objectId"
+              class="flex items-center justify-between gap-2 rounded-lg border border-slate-200/60 bg-slate-50/70 px-2.5 py-1.5 text-xs dark:border-white/[0.06] dark:bg-white/[0.02]"
+            >
+              <div class="flex min-w-0 items-center gap-2">
+                <i class="i-lucide-check-circle-2 h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                <span class="font-mono text-[10px] opacity-55">{{ item.key }}</span>
+                <Badge :variant="isDefect(item) ? 'destructive' : 'secondary'" class="!px-1 !py-0 !text-[9px]">
+                  {{ item.itemType }}
+                </Badge>
+                <span class="truncate opacity-80">{{ item.name || item.key }}</span>
+              </div>
+              <div class="flex shrink-0 items-center gap-1.5 font-mono text-[10px] opacity-55">
+                <span>{{ selectedDate.slice(5) }} 记 {{ itemLoggedOn(item, selectedDate) }}h</span>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  icon="i-lucide-external-link"
+                  class="!h-5 !w-5"
+                  @click="emit('openExternal', item.key)"
+                />
+                <Button
+                  v-if="plannedSet.has(item.objectId)"
+                  variant="ghost"
+                  size="sm"
+                  icon="i-lucide-x"
+                  class="!h-5 !px-1 !text-[10px]"
+                  @click="emit('unplan', item.objectId)"
+                >
+                  清排期
+                </Button>
+              </div>
+            </div>
+            <p v-if="!doneItems.length" class="px-2 py-3 text-center text-[11px] opacity-50">
+              近 14 天暂无已收尾事项
+            </p>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- RIGHT COLUMN: Task Inspector / Reconciliation -->
+    <TaskInspector
+      :tab="inspectorTab"
+      :item="selectedEntry?.item ?? null"
+      :entry="selectedEntry?.entry"
+      :selected-date="selectedDate"
+      :today-str="todayStr"
+      :tomorrow-str="tomorrowStr"
+      :local-hours="selectedEntry ? localHours(selectedEntry.item.objectId) : 0"
+      :remote-hours="selectedEntry ? remoteHours(selectedEntry.item) : 0"
+      :write-check="
+        selectedEntry
+          ? writeCheck(selectedEntry.item, selectedDate, localHours(selectedEntry.item.objectId))
+          : undefined
+      "
+      :writing="selectedEntry ? isWriting(selectedEntry.item.objectId, selectedDate) : false"
+      :saving-plan-hours="savingPlanHours"
+      :saving-solution="savingSolution"
+      :status-blocked="selectedEntry ? needsTransition(selectedEntry.item) : false"
+      :required-status="selectedEntry ? requiredStatus(selectedEntry.item) : undefined"
+      :can-interrupt="canInterrupt"
+      :reconcile-rows="reconcileRows"
+      :hours-available="hoursAvailable"
+      :copied="copied"
+      :writing-all="writingAll"
+      @update:tab="emit('update:inspectorTab', $event)"
+      @plan="(date) => selectedEntry && emit('planTo', { objectId: selectedEntry.item.objectId, date })"
+      @unplan="selectedEntry && emit('unplan', selectedEntry.item.objectId)"
+      @appetite="(hours) => selectedEntry && emit('appetite', { objectId: selectedEntry.item.objectId, hours })"
+      @log="(delta) => selectedEntry && emit('log', { objectId: selectedEntry.item.objectId, delta })"
+      @write="selectedEntry && emit('write', selectedEntry.item.objectId)"
+      @clear-hours="selectedEntry && emit('clearHours', selectedEntry.item.objectId)"
+      @update-plan-hours="(hours) => selectedEntry && emit('updatePlanHours', { objectId: selectedEntry.item.objectId, hours })"
+      @update-solution="(solution) => selectedEntry && emit('updateSolution', { objectId: selectedEntry.item.objectId, solution })"
+      @reason="(text) => selectedEntry && emit('reason', { objectId: selectedEntry.item.objectId, text })"
+      @transition="selectedEntry && emit('transition', selectedEntry.item)"
+      @interrupt="selectedEntry && emit('interrupt', selectedEntry.item)"
+      @handoff="selectedEntry && emit('handoff', selectedEntry)"
+      @open-external="selectedEntry && emit('openExternal', selectedEntry.item.key)"
+      @copy-pending="emit('copyPending')"
+      @write-row="emit('writeRow', $event)"
+      @write-all="emit('writeAll')"
+    />
+  </div>
+</template>

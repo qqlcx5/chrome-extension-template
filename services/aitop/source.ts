@@ -7,11 +7,18 @@ const SETTINGS_KEY = 'aitop_board_settings';
 const CACHE_KEY = 'aitop_board_cache';
 const PROXY_BASE = 'http://127.0.0.1:8787';
 const AITOP_ORIGIN = 'https://aitop.anta.com';
+
+/** 拼接 AITOP 原事项详情页 URL，供一键跳回原单查看完整上下文 */
+export function itemDetailPageUrl(workspaceKey: string, item: Pick<AitopItem, 'key'>): string {
+  const ws = workspaceKey.trim() || 'application-148';
+  return `${AITOP_ORIGIN}/_team/ANTA/item/${encodeURIComponent(item.key)}?workspace=${encodeURIComponent(ws)}&hiddenHeader=true&from=one&frameless=true`;
+}
 const SEARCH_URL = `${AITOP_ORIGIN}/api/team/parse/api/search`;
 const manHoursUrl = (objectId: string) => `${AITOP_ORIGIN}/api/team/parse/api/man-hours/items/${objectId}`;
 const MAN_HOURS_RECORD_URL = `${AITOP_ORIGIN}/api/team/parse/api/man-hours/record`;
 const itemUrl = (objectId: string) => `${AITOP_ORIGIN}/api/team/parse/api/v2/items/${objectId}`;
 const itemDetailUrl = (objectId: string) => `${AITOP_ORIGIN}/api/team/parse/api/items/${objectId}`;
+const itemCommentsUrl = (objectId: string) => `${AITOP_ORIGIN}/api/team/parse/api/items/${objectId}/comments`;
 const itemWorkflowUrl = (objectId: string) => `${AITOP_ORIGIN}/api/team/parse/api/workflows/item/${objectId}`;
 const CHECK_TRANSITION_URL = `${AITOP_ORIGIN}/api/team/parse/api/workflows/checkTransition`;
 /** 状态流转走 Parse 云函数，不是 REST 封装接口 */
@@ -262,18 +269,50 @@ export interface BoardCache {
   items: AitopItem[];
 }
 
-/** 缓存多久算新鲜：重复打开看板不该再打一轮搜索 + 逐事项工时 */
-export const CACHE_TTL_MS = 5 * 60 * 1000;
+/** 快照超过 12 小时或跨天时在顶栏温和提示“快照较旧”，但不擅自打断用户自动重抓 */
+export const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 
-export async function loadCache(): Promise<BoardCache | null> {
-  const raw = await browser.storage.local.get(CACHE_KEY);
-  const cache = raw[CACHE_KEY] as BoardCache | undefined;
-  if (!cache || !Array.isArray(cache.items) || typeof cache.at !== 'number') return null;
-  return cache;
+const LOCAL_CACHE_KEY = 'aitop_board_cache_sync_v1';
+
+/** 同步读取本地快照，确保打开弹窗/全屏页 0ms 首帧即有数据，不闪空 */
+export function loadCacheSync(): BoardCache | null {
+  try {
+    const raw = localStorage.getItem(LOCAL_CACHE_KEY);
+    if (!raw) return null;
+    const cache = JSON.parse(raw) as BoardCache;
+    if (!cache || !Array.isArray(cache.items) || typeof cache.at !== 'number') return null;
+    return cache;
+  } catch {
+    return null;
+  }
 }
 
+export async function loadCache(): Promise<BoardCache | null> {
+  const local = loadCacheSync();
+  try {
+    const raw = await browser.storage.local.get(CACHE_KEY);
+    const ext = raw[CACHE_KEY] as BoardCache | undefined;
+    const validExt = ext && Array.isArray(ext.items) && typeof ext.at === 'number' ? ext : null;
+    if (validExt && (!local || validExt.at >= local.at)) return validExt;
+  } catch {
+    /* 退回 localStorage 快照 */
+  }
+  return local;
+}
+
+/** 转为纯 JSON 再写库，彻底规避 Vue 3 Reactive Proxy 在 browser.storage.local 中的 DataCloneError */
 export async function saveCache(cache: BoardCache): Promise<void> {
-  await browser.storage.local.set({ [CACHE_KEY]: cache });
+  const plain: BoardCache = JSON.parse(JSON.stringify(cache));
+  try {
+    localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(plain));
+  } catch {
+    /* localStorage 空间满时忽略，仍写 browser.storage.local */
+  }
+  try {
+    await browser.storage.local.set({ [CACHE_KEY]: plain });
+  } catch {
+    /* 避免写缓存失败中断主流程 */
+  }
 }
 
 export interface SaveManHoursInput {
@@ -361,11 +400,11 @@ export async function runItemTransition(
 
 export interface UpdateItemFieldsInput {
   objectId: string;
-  /** schema key → 值，日期字段是毫秒时间戳 */
-  values: Record<string, number | string>;
+  /** schema key → 值，日期字段是毫秒时间戳，下拉枚举是字符串数组 */
+  values: Record<string, number | string | string[]>;
 }
 
-/** 部分更新事项业务字段：与 AITOP 页面保存同一条 PUT，body 是 values（不是 fields），流转前补「实际开始时间」用 */
+/** 部分更新事项业务字段：与 AITOP 页面保存同一条 PUT，body 是 values（不是 fields） */
 export async function updateItemFields(input: UpdateItemFieldsInput): Promise<{ ok: boolean; error?: string }> {
   const res = await send(
     itemUrl(input.objectId),
@@ -389,4 +428,129 @@ export async function fetchItemValue(
   if (!res.ok || !res.json || typeof res.json !== 'object') return { ok: false, error: errorOf(res) };
   const body = res.json as { item?: { values?: Record<string, unknown> } };
   return { ok: true, value: body.item?.values?.[key] };
+}
+
+export interface AitopItemDetail {
+  descriptionHtml: string;
+  environment?: string;
+  testPhase?: string;
+  belongSystem?: string;
+  defectSource?: string;
+  solution?: string;
+  reopenNumber?: number;
+  verifier?: string;
+  repairUser?: string;
+}
+
+export interface AitopComment {
+  objectId: string;
+  author: string;
+  createdAt: string;
+  contentHtml: string;
+}
+
+function firstStr(val: unknown): string | undefined {
+  if (typeof val === 'string' && val.trim()) return val.trim();
+  if (Array.isArray(val) && val.length) {
+    const first = val[0];
+    if (typeof first === 'string' && first.trim()) return first.trim();
+    if (first && typeof first === 'object') {
+      const obj = first as { label?: string; nickname?: string; username?: string; name?: string };
+      return obj.label || obj.nickname || obj.name || obj.username;
+    }
+  }
+  return undefined;
+}
+
+function slateToText(nodes: unknown): string {
+  if (!Array.isArray(nodes)) return '';
+  return nodes
+    .map((n) => {
+      if (!n || typeof n !== 'object') return '';
+      const obj = n as { text?: string; children?: unknown[] };
+      if (typeof obj.text === 'string') return obj.text;
+      if (Array.isArray(obj.children)) return slateToText(obj.children);
+      return '';
+    })
+    .filter(Boolean)
+    .join('\n');
+}
+
+/** 拉取事项完整详情（富文本描述 + 环境/测试阶段/解决方案/验证人等扩展字段） */
+export async function fetchItemDetail(
+  objectId: string,
+): Promise<{ ok: boolean; detail?: AitopItemDetail; error?: string }> {
+  const res = await send(itemDetailUrl(objectId), 'GET');
+  if (!res.ok || !res.json || typeof res.json !== 'object') return { ok: false, error: errorOf(res) };
+  const body = res.json as { item?: { values?: Record<string, any> } };
+  const values = body.item?.values;
+  if (!values) return { ok: false, error: '未取到事项详情字段' };
+
+  const htmlMap = (values.__editor__html ?? {}) as Record<string, unknown>;
+  const rawHtml =
+    (typeof htmlMap.Defect_description === 'string' && htmlMap.Defect_description) ||
+    (typeof htmlMap.desc === 'string' && htmlMap.desc) ||
+    (typeof htmlMap.description === 'string' && htmlMap.description) ||
+    '';
+
+  const fallbackText =
+    !rawHtml
+      ? slateToText(values.Defect_description) ||
+        slateToText(values.desc) ||
+        (typeof values.desc === 'string' ? values.desc : '')
+      : '';
+
+  const descriptionHtml =
+    rawHtml ||
+    (fallbackText
+      ? `<p>${fallbackText.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br/>')}</p>`
+      : '');
+
+  return {
+    ok: true,
+    detail: {
+      descriptionHtml,
+      environment: firstStr(values.environment),
+      testPhase: firstStr(values.Test_phase),
+      belongSystem: firstStr(values.belongSystem),
+      defectSource: firstStr(values.Defect_source),
+      solution: firstStr(values.solution),
+      reopenNumber: typeof values.ReopenNumber === 'number' ? values.ReopenNumber : undefined,
+      verifier: firstStr(values.verifierUser),
+      repairUser: firstStr(values.repairUser),
+    },
+  };
+}
+
+/** 拉取事项评论列表 */
+export async function fetchItemComments(
+  objectId: string,
+): Promise<{ ok: boolean; comments: AitopComment[]; error?: string }> {
+  const res = await send(itemCommentsUrl(objectId), 'GET');
+  if (!res.ok || !res.json) return { ok: false, comments: [], error: errorOf(res) };
+  const rawList = Array.isArray(res.json)
+    ? res.json
+    : Array.isArray((res.json as { results?: unknown[] }).results)
+      ? (res.json as { results: unknown[] }).results
+      : [];
+
+  const comments: AitopComment[] = rawList
+    .filter((c): c is Record<string, any> => !!c && typeof c === 'object')
+    .map((c, idx) => {
+      const user = c.createdBy as { nickname?: string; username?: string; label?: string } | undefined;
+      const content =
+        typeof c.content === 'string'
+          ? c.content
+          : Array.isArray(c.content)
+            ? `<p>${slateToText(c.content).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br/>')}</p>`
+            : '';
+      return {
+        objectId: String(c.objectId ?? idx),
+        author: user?.nickname || user?.label || user?.username || '未知用户',
+        createdAt: typeof c.createdAt === 'string' ? c.createdAt : '',
+        contentHtml: content,
+      };
+    });
+
+  return { ok: true, comments };
 }

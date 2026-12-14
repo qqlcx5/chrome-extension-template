@@ -1,12 +1,11 @@
 <script lang="ts" setup>
+import { ref } from 'vue';
 import dayjs from 'dayjs';
-import { Badge, Button, Progress, Tooltip, TooltipProvider } from '@/components/ui';
-import { cn } from '@/utils/cn';
+import { Badge, Tooltip } from '@/components/ui';
 import { lunarLabel } from '@/utils/lunar';
 import type { AitopItem, DayItem, PlanEntry } from '@/types/aitop';
 import { isDefect, type DayLoad } from '@/services/aitop/plan';
 import { GOAL } from '@/services/aitop/goal';
-import DayDetail from './DayDetail.vue';
 
 const props = defineProps<{
   days: string[];
@@ -18,174 +17,231 @@ const props = defineProps<{
   restDays: string[];
   selected: string;
   todayStr: string;
+  kindFilter?: 'all' | 'defect' | 'task';
 }>();
 
-defineEmits<{ (e: 'select', date: string): void }>();
+const emit = defineEmits<{
+  (e: 'select', date: string): void;
+  (e: 'dropItem', payload: { objectId: string; date: string }): void;
+  (e: 'openItem', objectId: string): void;
+}>();
 
-const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
+const WEEKDAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+const dragOverDate = ref<string | null>(null);
 
-const dayNum = (date: string) => dayjs(date).format('D');
-const isToday = (date: string) => date === props.todayStr;
-const isRest = (date: string) => props.restDays.includes(date);
-const load = (date: string) => props.loads[date];
-const entriesOf = (date: string) => props.entries[date] ?? [];
-const itemsOf = (date: string) => props.dayItems[date] ?? [];
+const isToday = (d: string) => d === props.todayStr;
+const isSelected = (d: string) => d === props.selected;
+const isRest = (d: string) => props.restDays.includes(d);
+const isWeekend = (idx: number) => idx >= 5;
+const load = (d: string) => props.loads[d];
+const entriesOf = (d: string) => props.entries[d] ?? [];
+const defectsOf = (d: string) => entriesOf(d).filter((e) => isDefect(e.item));
+const tasksOf = (d: string) => entriesOf(d).filter((e) => !isDefect(e.item));
+const defectHoursOf = (d: string) =>
+  Math.round(defectsOf(d).reduce((s, e) => s + e.entry.appetite, 0) * 10) / 10;
+const taskHoursOf = (d: string) =>
+  Math.round(tasksOf(d).reduce((s, e) => s + e.entry.appetite, 0) * 10) / 10;
+const unplannedOf = (d: string) =>
+  (props.dayItems[d] ?? []).filter((i) => {
+    if (i.planned) return false;
+    if (props.kindFilter === 'defect') return i.defect;
+    if (props.kindFilter === 'task') return !i.defect;
+    return true;
+  });
 
-const target = (date: string) => (isRest(date) ? 0 : GOAL.dailyHours);
-const max = (date: string) => (isRest(date) ? 0 : GOAL.dailyMax);
-const fillPct = (date: string) => {
-  const l = load(date);
-  if (!l || max(date) <= 0) return 0;
-  return Math.min(100, (l.planned / max(date)) * 100);
+const showDefects = () => (props.kindFilter ?? 'all') !== 'task';
+const showTasks = () => (props.kindFilter ?? 'all') !== 'defect';
+
+const defectBarPct = (d: string) =>
+  isRest(d) || !showDefects() ? 0 : Math.min(100, (defectHoursOf(d) / GOAL.dailyMax) * 100);
+const taskBarPct = (d: string) => {
+  if (isRest(d) || !showTasks()) return 0;
+  const used = defectBarPct(d);
+  return Math.min(100 - used, (taskHoursOf(d) / GOAL.dailyMax) * 100);
 };
-const targetPct = (date: string) => (max(date) > 0 ? (target(date) / max(date)) * 100 : 0);
-const accent = (date: string) => (load(date)?.over ? 'rose' : load(date)?.stretch ? 'orange' : 'indigo');
 
-/** 单元格只留「可跨天比较」的信息：一根容量条 + 一行数字；其余交给悬浮详情 */
-const cellClass = (date: string) =>
-  cn(
-    '!h-auto min-h-[124px] w-full !flex-col !items-stretch !justify-start !gap-0 !whitespace-normal !rounded-xl !border !px-2 !py-2 !text-left !font-normal',
-    '!text-slate-900 dark:!text-slate-100',
-    isRest(date) && 'opacity-60',
-    isToday(date)
-      ? '!border-indigo-500 !bg-indigo-500/[0.08]'
-      : date === props.selected
-        ? '!border-indigo-500 !bg-indigo-500/[0.04] !ring-2 !ring-indigo-500/25'
-        : '!border-slate-200/90 !bg-white hover:!bg-slate-50 dark:!border-[#292556] dark:!bg-[#171433] dark:hover:!bg-[#1d1942]',
-  );
+function onDragStart(objectId: string, e: DragEvent) {
+  if (!e.dataTransfer) return;
+  e.dataTransfer.effectAllowed = 'move';
+  e.dataTransfer.setData('text/plain', objectId);
+}
 
-const detailOf = (date: string) => {
-  const l = load(date);
-  return {
-    date,
-    isToday: isToday(date),
-    isRest: isRest(date),
-    over: !!l?.over,
-    stretch: !!l?.stretch,
-    planned: l?.planned ?? 0,
-    target: target(date),
-    max: max(date),
-    aitop: l?.aitopLogged ?? 0,
-    local: l?.localLogged ?? 0,
-    gap: props.gaps[date] ?? 0,
-    interrupts: props.interrupts[date] ?? 0,
-    items: itemsOf(date),
-  };
-};
+function onDragOver(date: string, e: DragEvent) {
+  e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+  dragOverDate.value = date;
+}
+
+function onDrop(date: string, e: DragEvent) {
+  e.preventDefault();
+  dragOverDate.value = null;
+  const objectId = e.dataTransfer?.getData('text/plain');
+  if (objectId) emit('dropItem', { objectId, date });
+}
 </script>
 
 <template>
-  <TooltipProvider :delay-duration="120">
-    <div class="grid grid-cols-7 text-center text-[11px] opacity-55">
-      <span v-for="w in WEEKDAYS" :key="w">{{ w }}</span>
-    </div>
-
-    <div class="mt-1 grid grid-cols-7 gap-1">
-      <Tooltip v-for="d in days" :key="d" class="w-72 px-3 py-2 text-left font-normal">
-        <Button variant="ghost" :class="cellClass(d)" @click="$emit('select', d)">
-          <div class="flex w-full items-center justify-between gap-1">
+  <div class="grid h-full min-h-[460px] grid-cols-7 overflow-hidden rounded-2xl border border-slate-200/80 bg-slate-200/70 gap-px dark:border-white/[0.08] dark:bg-white/[0.08]">
+    <div
+      v-for="(d, idx) in days"
+      :key="d"
+      class="flex min-h-0 flex-col transition-colors"
+      :class="[
+        dragOverDate === d
+          ? 'bg-indigo-500/12 ring-2 ring-inset ring-indigo-500/60'
+          : isSelected(d)
+            ? 'bg-indigo-50/70 dark:bg-indigo-500/[0.12]'
+            : isWeekend(idx) || isRest(d)
+              ? 'bg-slate-50/90 dark:bg-[#110e26]'
+              : 'bg-white dark:bg-[#151230]',
+      ]"
+      @click="emit('select', d)"
+      @dragover="onDragOver(d, $event)"
+      @dragleave="dragOverDate === d && (dragOverDate = null)"
+      @drop="onDrop(d, $event)"
+    >
+      <!-- Column Day Header -->
+      <div class="shrink-0 border-b border-slate-200/70 px-2.5 py-2 dark:border-white/[0.06]">
+        <div class="flex items-center justify-between gap-1">
+          <div class="flex items-center gap-1.5">
+            <span class="text-[11px] font-medium opacity-60">{{ WEEKDAYS[idx] }}</span>
             <span
-              class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-[13px] font-bold leading-none"
-              :class="isToday(d) ? 'bg-indigo-500 !text-white' : ''"
+              class="flex h-6 w-6 items-center justify-center rounded-full font-mono text-xs font-bold tabular-nums"
+              :class="isToday(d) ? 'bg-indigo-500 text-white' : isSelected(d) ? 'text-indigo-600 dark:text-indigo-300' : ''"
             >
-              {{ dayNum(d) }}
+              {{ dayjs(d).format('D') }}
             </span>
-            <div class="flex flex-wrap items-center justify-end gap-1">
-              <Badge
-                v-if="interrupts[d]"
-                variant="destructive"
-                icon="i-lucide-zap"
-                class="!gap-0.5 !px-1.5 !py-0 !text-[10px]"
-              >
-                {{ interrupts[d] }}
-              </Badge>
-              <Badge v-if="gaps[d] && gaps[d]! > 0" variant="warning" class="!px-1.5 !py-0 !text-[10px]">
-                {{ gaps[d] }}h
-              </Badge>
-              <Badge v-if="isRest(d)" variant="secondary" class="!px-1.5 !py-0 !text-[10px]">休</Badge>
+          </div>
+          <div class="flex items-center gap-1">
+            <Badge v-if="interrupts[d]" variant="destructive" icon="i-lucide-zap" class="!gap-0.5 !px-1 !py-0 !text-[9px]">
+              {{ interrupts[d] }}
+            </Badge>
+            <Badge v-if="gaps[d] && gaps[d]! > 0" variant="warning" class="!px-1 !py-0 !text-[9px]">
+              {{ gaps[d] }}h
+            </Badge>
+            <Badge v-if="isRest(d)" variant="secondary" class="!px-1 !py-0 !text-[9px]">休</Badge>
+          </div>
+        </div>
+
+        <div class="mt-0.5 flex items-center justify-between text-[10px] opacity-55">
+          <span class="truncate">{{ lunarLabel(d) }}</span>
+          <span class="font-mono tabular-nums">实 {{ load(d)?.aitopLogged ?? 0 }}h</span>
+        </div>
+
+        <!-- Dual-Color Stacked Capacity Bar (Defect Rose + Task Indigo) -->
+        <div class="relative mt-1.5 flex h-1.5 w-full overflow-hidden rounded-full bg-slate-200/80 dark:bg-white/10">
+          <div class="h-full bg-rose-500 transition-all duration-200" :style="{ width: `${defectBarPct(d)}%` }" />
+          <div class="h-full bg-indigo-500 transition-all duration-200" :style="{ width: `${taskBarPct(d)}%` }" />
+          <span v-if="!isRest(d)" class="absolute inset-y-0 w-px bg-slate-500/75 dark:bg-white/60" style="left: 80%" />
+        </div>
+
+        <div class="mt-1 flex items-center justify-between font-mono text-[10px] tabular-nums">
+          <span
+            :class="
+              load(d)?.over
+                ? 'font-semibold text-rose-600 dark:text-rose-400'
+                : load(d)?.stretch
+                  ? 'font-semibold text-amber-600 dark:text-amber-400'
+                  : 'opacity-70'
+            "
+          >
+            排 {{ load(d)?.planned ?? 0 }}/{{ isRest(d) ? 0 : GOAL.dailyHours }}h
+          </span>
+          <span class="flex items-center gap-1 text-[9px] opacity-65">
+            <span v-if="defectHoursOf(d) > 0 && showDefects()" class="text-rose-600 dark:text-rose-400">
+              缺{{ defectHoursOf(d) }}h
+            </span>
+            <span v-if="taskHoursOf(d) > 0 && showTasks()" class="text-indigo-600 dark:text-indigo-300">
+              任{{ taskHoursOf(d) }}h
+            </span>
+          </span>
+        </div>
+      </div>
+
+      <!-- Dual-Track Swimlanes: Top = Defects, Bottom = Tasks -->
+      <div class="flex flex-1 flex-col gap-2 overflow-y-auto p-2">
+        <!-- Track 1: Defect Swimlane -->
+        <div
+          v-if="showDefects() && (defectsOf(d).length || (kindFilter ?? 'all') === 'all')"
+          class="space-y-1 rounded-xl border border-rose-200/50 bg-rose-50/35 p-1.5 dark:border-rose-500/15 dark:bg-rose-500/[0.04]"
+        >
+          <div class="flex items-center justify-between px-0.5 text-[10px] font-semibold text-rose-600/85 dark:text-rose-400/90">
+            <span class="flex items-center gap-1"><i class="i-lucide-bug h-2.5 w-2.5" />缺陷</span>
+            <span class="font-mono text-[9px] opacity-75">{{ defectHoursOf(d) }}h</span>
+          </div>
+          <div
+            v-for="e in defectsOf(d)"
+            :key="e.item.objectId"
+            draggable="true"
+            class="group cursor-grab rounded-lg border-l-[3px] border-l-rose-500 bg-white/90 px-2 py-1.5 text-[11px] shadow-2xs transition-all hover:bg-rose-50 active:cursor-grabbing dark:bg-[#1a1536] dark:hover:bg-rose-500/15"
+            @dragstart="onDragStart(e.item.objectId, $event)"
+            @click.stop="
+              emit('select', d);
+              emit('openItem', e.item.objectId);
+            "
+          >
+            <div class="flex items-center justify-between gap-1 font-mono text-[10px] opacity-65">
+              <span class="truncate">{{ e.item.key }}</span>
+              <span class="shrink-0 font-semibold tabular-nums">{{ e.entry.appetite }}h</span>
+            </div>
+            <p class="mt-0.5 line-clamp-2 font-medium leading-snug text-slate-800 dark:text-slate-100">
+              {{ e.item.name || e.item.key }}
+            </p>
+          </div>
+          <div v-if="!defectsOf(d).length" class="py-1 text-center text-[10px] opacity-30">—</div>
+        </div>
+
+        <!-- Track 2: Task Swimlane -->
+        <div
+          v-if="showTasks() && (tasksOf(d).length || (kindFilter ?? 'all') === 'all')"
+          class="space-y-1 rounded-xl border border-indigo-200/50 bg-indigo-50/35 p-1.5 dark:border-indigo-500/15 dark:bg-indigo-500/[0.04]"
+        >
+          <div class="flex items-center justify-between px-0.5 text-[10px] font-semibold text-indigo-600/85 dark:text-indigo-300/90">
+            <span class="flex items-center gap-1"><i class="i-lucide-check-square h-2.5 w-2.5" />任务</span>
+            <span class="font-mono text-[9px] opacity-75">{{ taskHoursOf(d) }}h</span>
+          </div>
+          <div
+            v-for="e in tasksOf(d)"
+            :key="e.item.objectId"
+            draggable="true"
+            class="group cursor-grab rounded-lg border-l-[3px] border-l-indigo-500 bg-white/90 px-2 py-1.5 text-[11px] shadow-2xs transition-all hover:bg-indigo-50 active:cursor-grabbing dark:bg-[#1a1536] dark:hover:bg-indigo-500/15"
+            @dragstart="onDragStart(e.item.objectId, $event)"
+            @click.stop="
+              emit('select', d);
+              emit('openItem', e.item.objectId);
+            "
+          >
+            <div class="flex items-center justify-between gap-1 font-mono text-[10px] opacity-65">
+              <span class="truncate">{{ e.item.key }}</span>
+              <span class="shrink-0 font-semibold tabular-nums">{{ e.entry.appetite }}h</span>
+            </div>
+            <p class="mt-0.5 line-clamp-2 font-medium leading-snug text-slate-800 dark:text-slate-100">
+              {{ e.item.name || e.item.key }}
+            </p>
+          </div>
+          <div v-if="!tasksOf(d).length" class="py-1 text-center text-[10px] opacity-30">—</div>
+        </div>
+
+        <!-- Unplanned logged items -->
+        <Tooltip
+          v-for="u in unplannedOf(d)"
+          :key="`unplanned-${u.objectId}`"
+          :content="`未排期但当天登记了 ${u.logged}h`"
+        >
+          <div
+            class="rounded-lg border border-dashed border-amber-400/70 bg-amber-50/60 px-2 py-1 text-[10px] dark:border-amber-500/40 dark:bg-amber-500/10"
+            @click.stop="
+              emit('select', d);
+              emit('openItem', u.objectId);
+            "
+          >
+            <div class="flex items-center justify-between gap-1">
+              <span class="truncate font-medium">{{ u.name }}</span>
+              <span class="shrink-0 font-mono text-amber-700 dark:text-amber-300">{{ u.logged }}h</span>
             </div>
           </div>
-
-          <span class="mt-0.5 truncate text-[10px] leading-tight opacity-55">{{ lunarLabel(d) }}</span>
-
-          <div class="relative mt-2">
-            <Progress :model-value="fillPct(d)" :accent="accent(d)" class="!h-1.5" />
-            <span
-              v-if="max(d) > 0"
-              class="absolute inset-y-0 w-px bg-slate-400 dark:bg-white/60"
-              :style="{ left: `${targetPct(d)}%` }"
-            />
-          </div>
-
-          <div class="mt-1 flex w-full items-baseline justify-between font-mono text-[11px] leading-none">
-            <span
-              :class="
-                load(d)?.over
-                  ? 'font-semibold text-rose-600 dark:text-rose-400'
-                  : load(d)?.stretch
-                    ? 'font-semibold text-amber-600 dark:text-amber-400'
-                    : ''
-              "
-            >
-              {{ load(d)?.planned ?? 0 }}<span class="opacity-55">/{{ target(d) }}h</span>
-            </span>
-            <span class="text-[10px] opacity-55">实 {{ load(d)?.aitopLogged ?? 0 }}h</span>
-          </div>
-
-          <div class="mt-auto flex w-full flex-wrap items-center gap-1 pt-1.5 xl:hidden">
-            <span
-              v-for="i in itemsOf(d).slice(0, 8)"
-              :key="i.objectId"
-              class="h-1.5 w-1.5 rounded-full"
-              :class="
-                !i.planned
-                  ? 'border border-amber-500 dark:border-amber-400'
-                  : i.defect
-                    ? 'bg-rose-500'
-                    : 'bg-indigo-500'
-              "
-            />
-            <span v-if="itemsOf(d).length > 8" class="font-mono text-[9px] opacity-55">
-              +{{ itemsOf(d).length - 8 }}
-            </span>
-            <span v-if="!itemsOf(d).length" class="text-[10px] opacity-40">
-              {{ isRest(d) ? '不占容量' : '未排期' }}
-            </span>
-          </div>
-
-          <ul v-if="entriesOf(d).length" class="mt-1.5 hidden w-full flex-col gap-1 xl:flex">
-            <li v-for="e in entriesOf(d).slice(0, 3)" :key="e.item.objectId" class="flex items-center gap-1.5 text-[11px]">
-              <i
-                :class="isDefect(e.item) ? 'i-lucide-bug text-rose-500 dark:text-rose-400' : 'i-lucide-check-square opacity-45'"
-                class="shrink-0 text-[11px]"
-              />
-              <span class="flex-1 truncate">{{ e.item.name || e.item.key }}</span>
-              <span class="shrink-0 font-mono opacity-55">{{ e.entry.appetite }}h</span>
-            </li>
-            <li v-if="entriesOf(d).length > 3" class="text-[10px] opacity-55">
-              另有 {{ entriesOf(d).length - 3 }} 条
-            </li>
-          </ul>
-          <p v-else class="mt-1.5 hidden w-full text-[11px] opacity-40 xl:block">
-            {{ isRest(d) ? '休息日：今天不排' : '未排期' }}
-          </p>
-        </Button>
-
-        <template #content>
-          <DayDetail v-bind="detailOf(d)" />
-        </template>
-      </Tooltip>
-    </div>
-
-    <div class="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] opacity-70">
-      <span>竖线是 8h 目标；越过竖线是在吃弹性，超过 10h 才标红</span>
-      <div class="flex flex-wrap items-center gap-3 xl:hidden">
-        <span class="flex items-center gap-1"><span class="h-1.5 w-1.5 rounded-full bg-indigo-500" />任务</span>
-        <span class="flex items-center gap-1"><span class="h-1.5 w-1.5 rounded-full bg-rose-500" />缺陷</span>
-        <span class="flex items-center gap-1">
-          <span class="h-1.5 w-1.5 rounded-full border border-amber-500" />有工时没排期
-        </span>
+        </Tooltip>
       </div>
     </div>
-  </TooltipProvider>
+  </div>
 </template>

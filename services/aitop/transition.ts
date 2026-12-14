@@ -6,9 +6,13 @@ export interface TransitionOption {
   targetId: string;
   targetName: string;
   targetType?: string;
-  /** 平台放行、且不需要在 AITOP 页面补表单或跑脚本，才能在看板里直接执行 */
+  /** 是否属于收尾类流转（需要补 solution / Actual_end_time / Completion_time） */
+  isClosing?: boolean;
+  /** 平台放行、或属于可通过看板自动补齐收尾字段的流转 */
   runnable: boolean;
   reason?: string;
+  /** 平台校验提示（例如缺失字段，将在流转前由看板自动补齐） */
+  hint?: string;
 }
 
 export interface TransitionCheckResult {
@@ -38,23 +42,45 @@ export function toTransitionOptions(
     const targetId = t.target?.key ?? '';
     const node = nodeById.get(targetId);
     const check = checks[checkKey(itemId, workflow.objectId, t.id)];
-    const needsPage = !!t.parameters?.screen?.key || !!t.parameters?.scriptValidator;
+    const targetName = node?.name ?? t.target?.name ?? targetId;
+    const isClosing =
+      node?.key === 'Finished' ||
+      /已处理|已完成|已解决|已关闭|处理完成|待验证|提交测试|修复完成/.test(`${t.name} ${targetName}`);
+    const hasScript = !!t.parameters?.scriptValidator;
+    const hasScreen = !!t.parameters?.screen?.key;
 
     let runnable = false;
     let reason: string | undefined;
-    if (!check) reason = '没拿到平台校验结果';
-    else if (check.result !== true) reason = check.message ?? '平台不允许现在做这条流转';
-    else if (needsPage) reason = '这条流转要补表单或跑脚本，得在 AITOP 页面里做';
-    else runnable = true;
+    let hint: string | undefined;
+
+    if (!check) {
+      reason = '没拿到平台校验结果';
+    } else if (hasScript) {
+      reason = '这条流转要跑平台校验脚本，得在 AITOP 页面里做';
+    } else if (check.result !== true) {
+      // 收尾流转常因缺 solution / Actual_end_time / Completion_time 被预校验拦下，允许在弹窗里补齐后再提交
+      if (isClosing) {
+        runnable = true;
+        hint = check.message ? `流转前将自动补齐前置字段（平台提示：${check.message}）` : '流转前请先填写下方收尾字段';
+      } else {
+        reason = check.message ?? '平台不允许现在做这条流转';
+      }
+    } else if (hasScreen && !isClosing) {
+      reason = '这条流转要补自定义表单，得在 AITOP 页面里做';
+    } else {
+      runnable = true;
+    }
 
     return {
       id: t.id,
       name: t.name,
       targetId,
-      targetName: node?.name ?? t.target?.name ?? targetId,
+      targetName,
       targetType: node?.key,
+      isClosing,
       runnable,
       reason,
+      hint,
     };
   });
 }

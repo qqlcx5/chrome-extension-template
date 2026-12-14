@@ -9,12 +9,15 @@ import {
   DialogRoot,
   DialogTitle,
   Empty,
+  Input,
   RadioGroupIndicator,
   RadioGroupItem,
   RadioGroupRoot,
+  Select,
   Skeleton,
 } from '@/components/ui';
 import type { AitopItem } from '@/types/aitop';
+import { isDefect } from '@/services/aitop/plan';
 import { checkTransitions, fetchItemWorkflow } from '@/services/aitop/source';
 import { toTransitionOptions, transitionsFrom, type TransitionOption } from '@/services/aitop/transition';
 
@@ -28,17 +31,45 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'update:open', value: boolean): void;
-  (e: 'confirm', payload: { workflowId: string; option: TransitionOption }): void;
+  (
+    e: 'confirm',
+    payload: {
+      workflowId: string;
+      option: TransitionOption;
+      extraFields?: Record<string, number | string | string[]>;
+    },
+  ): void;
   (e: 'open-aitop'): void;
 }>();
+
+const SOLUTION_OPTIONS = [
+  { value: '已解决', label: '已解决' },
+  { value: '重复缺陷', label: '重复缺陷' },
+  { value: '设计如此', label: '设计如此' },
+  { value: '无法复现', label: '无法复现' },
+  { value: '外部原因', label: '外部原因' },
+  { value: '不予解决', label: '不予解决' },
+  { value: '延期处理', label: '延期处理' },
+  { value: '转需求', label: '转需求' },
+];
 
 const loading = ref(false);
 const error = ref('');
 const workflowId = ref('');
 const options = ref<TransitionOption[]>([]);
 const picked = ref('');
+const solution = ref('已解决');
+const completionHours = ref('');
 
 const pickedOption = computed(() => options.value.find((o) => o.id === picked.value) ?? null);
+const showClosingFields = computed(() => !!pickedOption.value?.isClosing && !!props.item);
+const itemIsDefect = computed(() => !!props.item && isDefect(props.item));
+
+function defaultCompletionHours(item: AitopItem): string {
+  const loggedSum = Math.round(item.manHours.reduce((s, r) => s + r.hours, 0) * 10) / 10;
+  const val = item.doneHours ?? (loggedSum > 0 ? loggedSum : item.planHours ?? '');
+  return val === '' ? '' : String(val);
+}
 
 async function load() {
   const item = props.item;
@@ -47,6 +78,8 @@ async function load() {
   workflowId.value = '';
   error.value = '';
   if (!item) return;
+  solution.value = '已解决';
+  completionHours.value = defaultCompletionHours(item);
   if (!item.statusId) {
     error.value = '没取到当前状态 ID，刷新看板后再试';
     return;
@@ -84,7 +117,22 @@ watch(
 function submit() {
   const option = pickedOption.value;
   if (!option?.runnable || !workflowId.value) return;
-  emit('confirm', { workflowId: workflowId.value, option });
+
+  let extraFields: Record<string, number | string | string[]> | undefined;
+  if (option.isClosing) {
+    extraFields = {
+      Actual_end_time: Date.now(),
+    };
+    if (itemIsDefect.value && solution.value) {
+      extraFields.solution = [solution.value];
+    }
+    const parsedHours = Number(completionHours.value);
+    if (completionHours.value.trim() !== '' && Number.isFinite(parsedHours) && parsedHours >= 0) {
+      extraFields.Completion_time = Math.round(parsedHours * 10) / 10;
+    }
+  }
+
+  emit('confirm', { workflowId: workflowId.value, option, extraFields });
 }
 </script>
 
@@ -160,6 +208,9 @@ function submit() {
               <p v-if="!o.runnable && o.reason" class="mt-0.5 text-[11px] text-amber-600 dark:text-amber-400">
                 {{ o.reason }}
               </p>
+              <p v-else-if="o.hint" class="mt-0.5 text-[11px] text-indigo-600 dark:text-indigo-300">
+                {{ o.hint }}
+              </p>
             </div>
           </label>
         </RadioGroupRoot>
@@ -175,6 +226,43 @@ function submit() {
             打开 AITOP
           </Button>
         </Empty>
+
+        <!-- 收尾流转必填字段补齐（处理完成 / 已处理） -->
+        <div
+          v-if="showClosingFields"
+          class="mt-3 space-y-2.5 rounded-xl border border-indigo-200/80 bg-indigo-50/60 p-3 dark:border-indigo-500/30 dark:bg-indigo-500/10"
+        >
+          <div class="flex items-center justify-between text-[11px]">
+            <span class="font-semibold text-indigo-700 dark:text-indigo-300">收尾字段补齐（流转前自动写回 AITOP）</span>
+            <span class="opacity-60">实际结束时间：此刻</span>
+          </div>
+
+          <div v-if="itemIsDefect">
+            <div class="mb-1.5 text-[11px] opacity-70">解决方案（点击快选或下拉选择）</div>
+            <div class="mb-2 flex flex-wrap gap-1">
+              <button
+                v-for="opt in SOLUTION_OPTIONS"
+                :key="opt.value"
+                type="button"
+                class="rounded-md px-2 py-0.5 text-[11px] transition-colors"
+                :class="
+                  solution === opt.value
+                    ? 'bg-indigo-500 font-medium text-white'
+                    : 'bg-white/85 text-slate-700 hover:bg-white dark:bg-white/[0.08] dark:text-slate-200'
+                "
+                @click="solution = opt.value"
+              >
+                {{ opt.label }}
+              </button>
+            </div>
+            <Select v-model="solution" :options="SOLUTION_OPTIONS" placeholder="选择解决方案" />
+          </div>
+
+          <div>
+            <div class="mb-1 text-[11px] opacity-70">完成用时（小时）</div>
+            <Input v-model="completionHours" type="number" step="0.5" min="0" placeholder="例如 2.5" class="!h-8 !text-xs" />
+          </div>
+        </div>
       </div>
 
       <footer class="flex shrink-0 items-center justify-between gap-2 border-t border-slate-100 px-4 py-3 dark:border-[#25204d]">
