@@ -5,6 +5,11 @@ import {
   baselineWeeklyHours,
   bumpedAlerts,
   dayLoad,
+  entryActiveDays,
+  entryCoversDate,
+  entryDailyHours,
+  entryEndDate,
+  entrySpanCount,
   estimateCoverage,
   fillRate,
   hoursHeatmap,
@@ -100,11 +105,25 @@ export function useBoardPlan(
   }
 
   const entriesByDay = computed<Record<string, PlannedBoardEntry[]>>(() =>
-    Object.fromEntries(days.value.map((d) => [d, laneEntries((e) => e.date === d && e.lane !== 'resume')])),
+    Object.fromEntries(
+      days.value.map((d) => [d, laneEntries((e) => e.lane !== 'resume' && entryCoversDate(e, d, state.restDays))]),
+    ),
   );
 
-  const todayEntries = computed(() => laneEntries((e) => e.date === todayStr && e.lane !== 'resume'));
-  const selectedEntries = computed(() => laneEntries((e) => e.date === selected.value && e.lane !== 'resume'));
+  /** 当前周（days[0]..days[6]）有交集的所有排期区间，供甘特式跨天横条渲染 */
+  const weekSpanEntries = computed<PlannedBoardEntry[]>(() => {
+    const start = days.value[0];
+    const end = days.value[6];
+    if (!start || !end) return [];
+    return laneEntries((e) => e.lane !== 'resume' && e.date <= end && entryEndDate(e) >= start);
+  });
+
+  const todayEntries = computed(() =>
+    laneEntries((e) => e.lane !== 'resume' && entryCoversDate(e, todayStr, state.restDays)),
+  );
+  const selectedEntries = computed(() =>
+    laneEntries((e) => e.lane !== 'resume' && entryCoversDate(e, selected.value, state.restDays)),
+  );
   const selectedDefects = computed(() => selectedEntries.value.filter((e) => isDefect(e.item)));
   const selectedTasks = computed(() => selectedEntries.value.filter((e) => !isDefect(e.item)));
 
@@ -122,7 +141,7 @@ export function useBoardPlan(
     const out: BoardEntry[] = [];
     for (const item of openItems.value) {
       const entry = state.plan[item.objectId];
-      if (entry && entry.lane !== 'resume' && entry.date === selected.value) continue;
+      if (entry && entry.lane !== 'resume' && entryCoversDate(entry, selected.value, state.restDays)) continue;
       out.push({ item, entry });
     }
     return out.sort((a, b) => compareForWork(a.item, b.item));
@@ -235,6 +254,10 @@ export function useBoardPlan(
   function backlogNote(e: BoardEntry): { text: string; warn?: boolean } | undefined {
     if (!e.entry) return undefined;
     if (e.entry.lane === 'resume') return { text: `被顶 ${e.entry.bumpedCount} 次`, warn: true };
+    const end = entryEndDate(e.entry);
+    if (end > e.entry.date) {
+      return { text: `${dayjs(e.entry.date).format('M/D')}–${dayjs(end).format('M/D')}` };
+    }
     return { text: `已排 ${dayjs(e.entry.date).format('M/D')}` };
   }
 
@@ -292,7 +315,9 @@ export function useBoardPlan(
     const out: Record<string, number> = {};
     for (const e of Object.values(state.plan)) {
       if (e.lane === 'resume') continue;
-      out[e.date] = (out[e.date] ?? 0) + 1;
+      for (const d of entryActiveDays(e, state.restDays)) {
+        out[d] = (out[d] ?? 0) + 1;
+      }
     }
     return out;
   });
@@ -333,14 +358,17 @@ export function useBoardPlan(
         itemType: item.itemType,
         status: item.status,
         defect: isDefect(item),
-        appetite: entry?.appetite ?? 0,
+        appetite: entry ? entryDailyHours(entry, date, state.restDays) : 0,
         logged: itemLoggedOn(item, date),
         planned: !!entry,
       });
     };
     for (const [objectId, entry] of Object.entries(state.plan)) {
       const item = byId.value.get(objectId);
-      if (item && entry.lane !== 'resume') push(entry.date, item, entry);
+      if (!item || entry.lane === 'resume') continue;
+      for (const d of entryActiveDays(entry, state.restDays)) {
+        if (!seen(d, item.objectId)) push(d, item, entry);
+      }
     }
     for (const item of items.value) {
       for (const r of item.manHours) {
@@ -418,12 +446,66 @@ export function useBoardPlan(
   const localHours = (objectId: string) => state.logs[selected.value]?.[objectId] ?? 0;
   const remoteHours = (item: AitopItem) => itemLoggedOn(item, selected.value);
 
-  function planTo(objectId: string, date: string) {
-    setPlan(state, objectId, { date, lane: date === todayStr ? 'doing' : 'backlog' });
-    const item = byId.value.get(objectId);
-    if (item) {
-      showToast(`已将 ${item.key} 排到 ${date === todayStr ? '今天' : date}`);
+  /** 计算默认结束日：保留已有跨度，或按剩余工时自动推算工作日跨度 */
+  function defaultEndDate(startDate: string, item: AitopItem | undefined, prevSpanDays?: number): string {
+    if (prevSpanDays && prevSpanDays > 1) {
+      return dayjs(startDate).add(prevSpanDays - 1, 'day').format('YYYY-MM-DD');
     }
+    const rest = item ? remainingHours(item) : null;
+    if (rest && rest > GOAL.dailyHours) {
+      // 超出 1 天工作量的任务自动拉成跨天区间（按每天 6h 有效产出估算工作日）
+      let workdaysNeeded = Math.min(10, Math.ceil(rest / 6));
+      let cur = dayjs(startDate);
+      while (workdaysNeeded > 1) {
+        cur = cur.add(1, 'day');
+        const dow = cur.day();
+        const ds = cur.format('YYYY-MM-DD');
+        if (dow !== 0 && dow !== 6 && !state.restDays.includes(ds)) {
+          workdaysNeeded--;
+        }
+      }
+      return cur.format('YYYY-MM-DD');
+    }
+    return startDate;
+  }
+
+  function planTo(objectId: string, date: string, endDate?: string) {
+    const item = byId.value.get(objectId);
+    const prev = state.plan[objectId];
+    const prevSpan = prev ? entrySpanCount(prev) : undefined;
+    const finalEnd = endDate && endDate >= date ? endDate : defaultEndDate(date, item, prevSpan);
+    const rest = item ? remainingHours(item) : null;
+    const defaultAppetite = prev?.appetite ?? Math.round(Math.max(0.5, Math.min(24, rest ?? 2)) * 10) / 10;
+    const coversToday = date <= todayStr && finalEnd >= todayStr;
+    setPlan(state, objectId, {
+      date,
+      endDate: finalEnd > date ? finalEnd : undefined,
+      appetite: defaultAppetite,
+      lane: coversToday ? 'doing' : 'backlog',
+    });
+    if (item) {
+      const rangeLabel = finalEnd > date ? `${date.slice(5)} ~ ${finalEnd.slice(5)}` : date === todayStr ? '今天' : date;
+      showToast(`已将 ${item.key} 排期至 ${rangeLabel}`);
+    }
+  }
+
+  function setPlanRange(objectId: string, startDate: string, endDate: string) {
+    const safeEnd = endDate >= startDate ? endDate : startDate;
+    const coversToday = startDate <= todayStr && safeEnd >= todayStr;
+    setPlan(state, objectId, {
+      date: startDate,
+      endDate: safeEnd > startDate ? safeEnd : undefined,
+      lane: coversToday ? 'doing' : 'backlog',
+    });
+  }
+
+  function adjustSpan(objectId: string, deltaDays: number) {
+    const prev = state.plan[objectId];
+    if (!prev) return;
+    const curEnd = entryEndDate(prev);
+    const nextEnd = dayjs(curEnd).add(deltaDays, 'day').format('YYYY-MM-DD');
+    const clampedEnd = nextEnd < prev.date ? prev.date : nextEnd;
+    setPlanRange(objectId, prev.date, clampedEnd);
   }
 
   function unplan(objectId: string) {
@@ -474,6 +556,43 @@ export function useBoardPlan(
     showToast(
       added ? `按优先级补了 ${added} 条，今日排到 ${planned}h` : '今天已排满，或没有可排的事项',
       added ? 'success' : 'info',
+    );
+  }
+
+  /** 按 AITOP 自带的计划开始/完成区间一键排进日历（支持跨天区间） */
+  function planBySchedule() {
+    let added = 0;
+    let updated = 0;
+    for (const item of openItems.value) {
+      const rawStart = item.planStart || item.planEnd;
+      const rawEnd = item.planEnd || item.planStart;
+      if (!rawStart || !dayjs(rawStart).isValid()) continue;
+      const parsedStart = dayjs(rawStart).format('YYYY-MM-DD');
+      const parsedEnd = rawEnd && dayjs(rawEnd).isValid() ? dayjs(rawEnd).format('YYYY-MM-DD') : parsedStart;
+
+      // 若整个计划区间已早于今天但仍在办，则顺延到今天起步（保留原跨度）；否则保留原区间
+      const span = Math.max(1, dayjs(parsedEnd).diff(dayjs(parsedStart), 'day') + 1);
+      const startDate = parsedEnd < todayStr ? todayStr : parsedStart;
+      const endDate = parsedEnd < todayStr ? dayjs(todayStr).add(span - 1, 'day').format('YYYY-MM-DD') : parsedEnd;
+
+      const existing = state.plan[item.objectId];
+      if (existing && existing.lane !== 'resume') continue;
+      const rest = remainingHours(item);
+      const appetite = Math.round(Math.max(0.5, Math.min(40, rest ?? span * 2)) * 10) / 10;
+      const coversToday = startDate <= todayStr && endDate >= todayStr;
+      setPlan(state, item.objectId, {
+        date: startDate,
+        endDate: endDate > startDate ? endDate : undefined,
+        lane: coversToday ? 'doing' : 'backlog',
+        appetite,
+      });
+      if (existing) updated++;
+      else added++;
+    }
+    const total = added + updated;
+    showToast(
+      total ? `已按 AITOP 计划区间排期 ${total} 条到日历` : '没有带计划日期且未排期的在办事项',
+      total ? 'success' : 'info',
     );
   }
 
@@ -546,6 +665,7 @@ export function useBoardPlan(
     loads,
     weekLoads,
     entriesByDay,
+    weekSpanEntries,
     todayEntries,
     selectedEntries,
     selectedDefects,
@@ -593,12 +713,15 @@ export function useBoardPlan(
     localHours,
     remoteHours,
     planTo,
+    setPlanRange,
+    adjustSpan,
     unplan,
     restore,
     setReason,
     setAppetite,
     logHours,
     fillToday,
+    planBySchedule,
     toggleRest,
     applyInterrupt,
     saveHandoff,

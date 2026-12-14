@@ -1,7 +1,7 @@
 <script lang="ts" setup>
-import { computed, reactive, ref } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import dayjs from 'dayjs';
-import { Badge, Button, Empty, SegmentedControl, Select, Skeleton } from '@/components/ui';
+import { Badge, Button, Empty, Input, SegmentedControl, Select, Skeleton, Tooltip } from '@/components/ui';
 import type { AitopItem, DayItem } from '@/types/aitop';
 import type { DayLoad } from '@/services/aitop/plan';
 import { isDefect, itemLoggedOn } from '@/services/aitop/plan';
@@ -19,8 +19,12 @@ import WeekStrip from '../components/WeekStrip.vue';
 import TaskRow from '../components/TaskRow.vue';
 import TaskInspector, { type InspectorTab } from '../components/TaskInspector.vue';
 
+export type MobilePane = 'today' | 'backlog' | 'reconcile';
+
 const props = defineProps<{
   loading?: boolean;
+  searchQuery?: string;
+  mobilePane?: MobilePane;
   days: string[];
   weekLoads: Record<string, DayLoad>;
   dayItems: Record<string, DayItem[]>;
@@ -72,13 +76,17 @@ const emit = defineEmits<{
   (e: 'update:backlogKind', v: BacklogKind): void;
   (e: 'update:backlogSort', v: BacklogSort): void;
   (e: 'update:inspectorTab', v: InspectorTab): void;
+  (e: 'update:searchQuery', v: string): void;
+  (e: 'update:mobilePane', v: MobilePane): void;
   (e: 'selectItem', id: string): void;
   (e: 'selectDate', date: string): void;
   (e: 'shiftWeek', delta: number): void;
   (e: 'goToday'): void;
   (e: 'toggleRest'): void;
   (e: 'fillToday'): void;
+  (e: 'planBySchedule'): void;
   (e: 'planTo', payload: { objectId: string; date: string }): void;
+  (e: 'planRange', payload: { objectId: string; startDate: string; endDate: string }): void;
   (e: 'unplan', objectId: string): void;
   (e: 'appetite', payload: { objectId: string; hours: number }): void;
   (e: 'log', payload: { objectId: string; delta: number }): void;
@@ -98,8 +106,38 @@ const emit = defineEmits<{
 
 const showDone = ref(false);
 const dropActive = ref(false);
+const drawerOpen = ref(false);
 const collapsedGroups = reactive<Record<string, boolean>>({});
 const plannedSet = computed(() => new Set(props.plannedIds));
+
+const activeMobilePane = computed<MobilePane>({
+  get: () => props.mobilePane ?? 'today',
+  set: (v) => emit('update:mobilePane', v),
+});
+
+const gapCount = computed(() => props.reconcileRows.filter((r) => r.gap > 0).length);
+
+const MOBILE_PANE_OPTIONS = computed(() => [
+  { value: 'today', label: `今日执行 (${props.selectedEntries.length})`, icon: 'i-lucide-play' },
+  { value: 'backlog', label: `待排期 (${props.backlogAllCount})`, icon: 'i-lucide-inbox' },
+  {
+    value: 'reconcile',
+    label: gapCount.value ? `对账 (${gapCount.value})` : '工时对账',
+    icon: 'i-lucide-scale',
+  },
+]);
+
+function handleSelectItem(id: string) {
+  emit('selectItem', id);
+  drawerOpen.value = true;
+}
+
+watch(
+  () => props.inspectorTab,
+  (tab) => {
+    if (tab === 'reconcile') activeMobilePane.value = 'reconcile';
+  },
+);
 
 const KIND_OPTIONS = computed(() => [
   { value: 'all', label: `全部 ${props.backlogCountsByKind.all}` },
@@ -158,40 +196,76 @@ function onDropToSelected(e: DragEvent) {
 </script>
 
 <template>
-  <div
-    class="grid min-h-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[320px_minmax(0,1fr)_330px] xl:grid-cols-[360px_minmax(0,1fr)_360px]"
-  >
-    <!-- LEFT COLUMN: Cleanly Grouped & Separated Backlog Triage Inbox -->
-    <section
-      class="flex min-h-0 flex-col border-r border-slate-200/80 bg-slate-50/50 dark:border-white/[0.07] dark:bg-[#0f0c22]/60"
+  <div class="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+    <!-- Narrow / Popup Mode (<1024px): Fantastical-style Single-Pane Switcher -->
+    <div
+      class="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200/80 bg-white/80 px-3 py-1.5 lg:hidden dark:border-white/[0.07] dark:bg-[#120f29]/85"
     >
-      <div class="shrink-0 space-y-2 border-b border-slate-200/75 px-3 py-2.5 dark:border-white/[0.07]">
-        <!-- Row 1: Title + Fill Today -->
-        <div class="flex items-center justify-between gap-2">
-          <div class="flex items-center gap-1.5">
-            <i class="i-lucide-inbox h-3.5 w-3.5 text-indigo-500 dark:text-indigo-400" />
-            <h2 class="text-xs font-semibold tracking-tight">待排期</h2>
-            <span class="font-mono text-[10px] opacity-50 tabular-nums">{{ backlogHours }}h</span>
+      <SegmentedControl
+        :model-value="activeMobilePane"
+        class="!w-auto"
+        :options="MOBILE_PANE_OPTIONS"
+        @update:model-value="(v) => v && (activeMobilePane = v as MobilePane)"
+      />
+      <div v-if="activeMobilePane === 'backlog'" class="w-44 shrink-0">
+        <Input
+          :model-value="searchQuery ?? ''"
+          icon="i-lucide-search"
+          placeholder="搜索事项…"
+          clearable
+          class="!h-7 !rounded-lg !text-xs"
+          @update:model-value="emit('update:searchQuery', String($event ?? ''))"
+        />
+      </div>
+    </div>
+
+    <div
+      class="grid min-h-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[320px_minmax(0,1fr)_330px] xl:grid-cols-[360px_minmax(0,1fr)_360px]"
+    >
+      <!-- LEFT COLUMN: Cleanly Grouped & Separated Backlog Triage Inbox -->
+      <section
+        class="min-h-0 flex-col border-r border-slate-200/80 bg-slate-50/50 lg:flex dark:border-white/[0.07] dark:bg-[#0f0c22]/60"
+        :class="activeMobilePane === 'backlog' ? 'flex' : 'hidden'"
+      >
+        <div class="shrink-0 space-y-2 border-b border-slate-200/75 px-3 py-2 dark:border-white/[0.07]">
+          <!-- Row 1: Title + Sort + Plan Actions -->
+          <div class="flex flex-wrap items-center justify-between gap-1.5">
+            <div class="flex items-center gap-1.5">
+              <i class="i-lucide-inbox h-3.5 w-3.5 text-indigo-500 dark:text-indigo-400" />
+              <h2 class="text-xs font-semibold tracking-tight">待排期</h2>
+              <span class="font-mono text-[10px] opacity-50 tabular-nums">{{ backlogHours }}h</span>
+            </div>
+            <div class="flex items-center gap-1">
+              <Select
+                :model-value="backlogSort"
+                :options="SORT_OPTIONS"
+                class="!h-6 !w-[88px] !text-[10px]"
+                @update:model-value="(v) => v && emit('update:backlogSort', v as BacklogSort)"
+              />
+              <Tooltip content="按 AITOP 事项自带的计划开始/结束日期自动排进日历">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon="i-lucide-calendar-check"
+                  class="!h-6 !rounded-md !px-1.5 !text-[10px]"
+                  :disabled="!backlogAllCount"
+                  @click="emit('planBySchedule')"
+                >
+                  按计划排
+                </Button>
+              </Tooltip>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="i-lucide-sparkles"
+                class="!h-6 !rounded-md !px-1.5 !text-[10px]"
+                :disabled="restToday || !backlogAllCount"
+                @click="emit('fillToday')"
+              >
+                补满今日
+              </Button>
+            </div>
           </div>
-          <div class="flex items-center gap-1.5">
-            <Select
-              :model-value="backlogSort"
-              :options="SORT_OPTIONS"
-              class="!h-6 !w-[96px] !text-[10px]"
-              @update:model-value="(v) => v && emit('update:backlogSort', v as BacklogSort)"
-            />
-            <Button
-              variant="secondary"
-              size="sm"
-              icon="i-lucide-sparkles"
-              class="!h-6 !rounded-md !px-2 !text-[11px]"
-              :disabled="restToday || !backlogAllCount"
-              @click="emit('fillToday')"
-            >
-              补满今日
-            </Button>
-          </div>
-        </div>
 
         <!-- Row 2: Defect vs Task Segmented Switcher -->
         <SegmentedControl
@@ -254,7 +328,7 @@ function onDropToSelected(e: DragEvent) {
               :plan-note="backlogNote(e)"
               :status-blocked="needsTransition(e.item)"
               :target-date-label="targetDateLabel"
-              @select="emit('selectItem', e.item.objectId)"
+              @select="handleSelectItem(e.item.objectId)"
               @plan="emit('planTo', { objectId: e.item.objectId, date: selectedDate })"
               @open-external="emit('openExternal', e.item.key)"
             />
@@ -275,7 +349,10 @@ function onDropToSelected(e: DragEvent) {
     </section>
 
     <!-- CENTER COLUMN: Week Strip + Defect/Task Separated Day Execution -->
-    <main class="flex min-h-0 flex-col bg-white/40 dark:bg-[#110e26]/40">
+    <main
+      class="min-h-0 flex-col bg-white/40 lg:flex dark:bg-[#110e26]/40"
+      :class="activeMobilePane === 'today' ? 'flex' : 'hidden'"
+    >
       <WeekStrip
         :days="days"
         :loads="weekLoads"
@@ -340,7 +417,7 @@ function onDropToSelected(e: DragEvent) {
               :remote-hours="remoteHours(e.item)"
               :write-check="writeCheck(e.item, selectedDate, localHours(e.item.objectId))"
               :writing="isWriting(e.item.objectId, selectedDate)"
-              @select="emit('selectItem', e.item.objectId)"
+              @select="handleSelectItem(e.item.objectId)"
               @log="(d) => emit('log', { objectId: e.item.objectId, delta: d })"
               @write="emit('write', e.item.objectId)"
               @transition="emit('transition', e.item)"
@@ -371,7 +448,7 @@ function onDropToSelected(e: DragEvent) {
               :remote-hours="remoteHours(e.item)"
               :write-check="writeCheck(e.item, selectedDate, localHours(e.item.objectId))"
               :writing="isWriting(e.item.objectId, selectedDate)"
-              @select="emit('selectItem', e.item.objectId)"
+              @select="handleSelectItem(e.item.objectId)"
               @log="(d) => emit('log', { objectId: e.item.objectId, delta: d })"
               @write="emit('write', e.item.objectId)"
               @transition="emit('transition', e.item)"
@@ -422,7 +499,7 @@ function onDropToSelected(e: DragEvent) {
               :remote-hours="remoteHours(item)"
               :write-check="writeCheck(item, selectedDate, localHours(item.objectId))"
               :writing="isWriting(item.objectId, selectedDate)"
-              @select="emit('selectItem', item.objectId)"
+              @select="handleSelectItem(item.objectId)"
               @log="(d) => emit('log', { objectId: item.objectId, delta: d })"
               @write="emit('write', item.objectId)"
               @transition="emit('transition', item)"
@@ -492,48 +569,108 @@ function onDropToSelected(e: DragEvent) {
       </div>
     </main>
 
-    <!-- RIGHT COLUMN: Task Inspector / Reconciliation -->
-    <TaskInspector
-      :tab="inspectorTab"
-      :item="selectedEntry?.item ?? null"
-      :entry="selectedEntry?.entry"
-      :selected-date="selectedDate"
-      :today-str="todayStr"
-      :tomorrow-str="tomorrowStr"
-      :local-hours="selectedEntry ? localHours(selectedEntry.item.objectId) : 0"
-      :remote-hours="selectedEntry ? remoteHours(selectedEntry.item) : 0"
-      :write-check="
-        selectedEntry
-          ? writeCheck(selectedEntry.item, selectedDate, localHours(selectedEntry.item.objectId))
-          : undefined
-      "
-      :writing="selectedEntry ? isWriting(selectedEntry.item.objectId, selectedDate) : false"
-      :saving-plan-hours="savingPlanHours"
-      :saving-solution="savingSolution"
-      :status-blocked="selectedEntry ? needsTransition(selectedEntry.item) : false"
-      :required-status="selectedEntry ? requiredStatus(selectedEntry.item) : undefined"
-      :can-interrupt="canInterrupt"
-      :reconcile-rows="reconcileRows"
-      :hours-available="hoursAvailable"
-      :copied="copied"
-      :writing-all="writingAll"
-      @update:tab="emit('update:inspectorTab', $event)"
-      @plan="(date) => selectedEntry && emit('planTo', { objectId: selectedEntry.item.objectId, date })"
-      @unplan="selectedEntry && emit('unplan', selectedEntry.item.objectId)"
-      @appetite="(hours) => selectedEntry && emit('appetite', { objectId: selectedEntry.item.objectId, hours })"
-      @log="(delta) => selectedEntry && emit('log', { objectId: selectedEntry.item.objectId, delta })"
-      @write="selectedEntry && emit('write', selectedEntry.item.objectId)"
-      @clear-hours="selectedEntry && emit('clearHours', selectedEntry.item.objectId)"
-      @update-plan-hours="(hours) => selectedEntry && emit('updatePlanHours', { objectId: selectedEntry.item.objectId, hours })"
-      @update-solution="(solution) => selectedEntry && emit('updateSolution', { objectId: selectedEntry.item.objectId, solution })"
-      @reason="(text) => selectedEntry && emit('reason', { objectId: selectedEntry.item.objectId, text })"
-      @transition="selectedEntry && emit('transition', selectedEntry.item)"
-      @interrupt="selectedEntry && emit('interrupt', selectedEntry.item)"
-      @handoff="selectedEntry && emit('handoff', selectedEntry)"
-      @open-external="selectedEntry && emit('openExternal', selectedEntry.item.key)"
-      @copy-pending="emit('copyPending')"
-      @write-row="emit('writeRow', $event)"
-      @write-all="emit('writeAll')"
-    />
+    <!-- RIGHT COLUMN: Desktop Fixed Inspector (>=1024px) OR Narrow Reconcile Pane -->
+    <div
+      class="min-h-0 flex-col lg:flex"
+      :class="activeMobilePane === 'reconcile' ? 'flex' : 'hidden'"
+    >
+      <TaskInspector
+        :tab="activeMobilePane === 'reconcile' ? 'reconcile' : inspectorTab"
+        :item="selectedEntry?.item ?? null"
+        :entry="selectedEntry?.entry"
+        :selected-date="selectedDate"
+        :today-str="todayStr"
+        :tomorrow-str="tomorrowStr"
+        :local-hours="selectedEntry ? localHours(selectedEntry.item.objectId) : 0"
+        :remote-hours="selectedEntry ? remoteHours(selectedEntry.item) : 0"
+        :write-check="
+          selectedEntry
+            ? writeCheck(selectedEntry.item, selectedDate, localHours(selectedEntry.item.objectId))
+            : undefined
+        "
+        :writing="selectedEntry ? isWriting(selectedEntry.item.objectId, selectedDate) : false"
+        :saving-plan-hours="savingPlanHours"
+        :saving-solution="savingSolution"
+        :status-blocked="selectedEntry ? needsTransition(selectedEntry.item) : false"
+        :required-status="selectedEntry ? requiredStatus(selectedEntry.item) : undefined"
+        :can-interrupt="canInterrupt"
+        :reconcile-rows="reconcileRows"
+        :hours-available="hoursAvailable"
+        :copied="copied"
+        :writing-all="writingAll"
+        @update:tab="emit('update:inspectorTab', $event)"
+        @plan="(date) => selectedEntry && emit('planTo', { objectId: selectedEntry.item.objectId, date })"
+        @plan-range="({ startDate, endDate }) => selectedEntry && emit('planRange', { objectId: selectedEntry.item.objectId, startDate, endDate })"
+        @unplan="selectedEntry && emit('unplan', selectedEntry.item.objectId)"
+        @appetite="(hours) => selectedEntry && emit('appetite', { objectId: selectedEntry.item.objectId, hours })"
+        @log="(delta) => selectedEntry && emit('log', { objectId: selectedEntry.item.objectId, delta })"
+        @write="selectedEntry && emit('write', selectedEntry.item.objectId)"
+        @clear-hours="selectedEntry && emit('clearHours', selectedEntry.item.objectId)"
+        @update-plan-hours="(hours) => selectedEntry && emit('updatePlanHours', { objectId: selectedEntry.item.objectId, hours })"
+        @update-solution="(solution) => selectedEntry && emit('updateSolution', { objectId: selectedEntry.item.objectId, solution })"
+        @reason="(text) => selectedEntry && emit('reason', { objectId: selectedEntry.item.objectId, text })"
+        @transition="selectedEntry && emit('transition', selectedEntry.item)"
+        @interrupt="selectedEntry && emit('interrupt', selectedEntry.item)"
+        @handoff="selectedEntry && emit('handoff', selectedEntry)"
+        @open-external="selectedEntry && emit('openExternal', selectedEntry.item.key)"
+        @copy-pending="emit('copyPending')"
+        @write-row="emit('writeRow', $event)"
+        @write-all="emit('writeAll')"
+      />
+    </div>
+    </div>
+
+    <!-- Narrow / Popup Slide-Over Detail Drawer (<1024px) -->
+    <div
+      v-if="drawerOpen && selectedEntry"
+      class="fixed inset-0 z-40 flex justify-end bg-black/25 backdrop-blur-[1px] lg:hidden"
+      @click.self="drawerOpen = false"
+    >
+      <div class="relative flex h-full w-[min(420px,92vw)] flex-col bg-white shadow-2xl dark:bg-[#120f29]">
+        <div class="flex shrink-0 items-center justify-between border-b border-slate-200/80 px-3 py-2 dark:border-white/[0.08]">
+          <span class="font-mono text-xs font-semibold opacity-70">{{ selectedEntry.item.key }} · 事项详情</span>
+          <Button variant="ghost" size="icon-sm" icon="i-lucide-x" @click="drawerOpen = false" />
+        </div>
+        <div class="min-h-0 flex-1 overflow-hidden">
+          <TaskInspector
+            tab="detail"
+            :item="selectedEntry.item"
+            :entry="selectedEntry.entry"
+            :selected-date="selectedDate"
+            :today-str="todayStr"
+            :tomorrow-str="tomorrowStr"
+            :local-hours="localHours(selectedEntry.item.objectId)"
+            :remote-hours="remoteHours(selectedEntry.item)"
+            :write-check="writeCheck(selectedEntry.item, selectedDate, localHours(selectedEntry.item.objectId))"
+            :writing="isWriting(selectedEntry.item.objectId, selectedDate)"
+            :saving-plan-hours="savingPlanHours"
+            :saving-solution="savingSolution"
+            :status-blocked="needsTransition(selectedEntry.item)"
+            :required-status="requiredStatus(selectedEntry.item)"
+            :can-interrupt="canInterrupt"
+            :reconcile-rows="reconcileRows"
+            :hours-available="hoursAvailable"
+            :copied="copied"
+            :writing-all="writingAll"
+            @plan="(date) => selectedEntry && emit('planTo', { objectId: selectedEntry.item.objectId, date })"
+            @unplan="selectedEntry && emit('unplan', selectedEntry.item.objectId)"
+            @appetite="(hours) => selectedEntry && emit('appetite', { objectId: selectedEntry.item.objectId, hours })"
+            @log="(delta) => selectedEntry && emit('log', { objectId: selectedEntry.item.objectId, delta })"
+            @write="selectedEntry && emit('write', selectedEntry.item.objectId)"
+            @clear-hours="selectedEntry && emit('clearHours', selectedEntry.item.objectId)"
+            @update-plan-hours="(hours) => selectedEntry && emit('updatePlanHours', { objectId: selectedEntry.item.objectId, hours })"
+            @update-solution="(solution) => selectedEntry && emit('updateSolution', { objectId: selectedEntry.item.objectId, solution })"
+            @reason="(text) => selectedEntry && emit('reason', { objectId: selectedEntry.item.objectId, text })"
+            @transition="selectedEntry && emit('transition', selectedEntry.item)"
+            @interrupt="selectedEntry && emit('interrupt', selectedEntry.item)"
+            @handoff="selectedEntry && emit('handoff', selectedEntry)"
+            @open-external="selectedEntry && emit('openExternal', selectedEntry.item.key)"
+            @copy-pending="emit('copyPending')"
+            @write-row="emit('writeRow', $event)"
+            @write-all="emit('writeAll')"
+          />
+        </div>
+      </div>
+    </div>
   </div>
 </template>

@@ -47,10 +47,10 @@ const wipOver = computed(() => props.wip.overTask || props.wip.overDefect);
 
 <template>
   <div
-    class="flex min-h-9 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-b border-slate-200/75 bg-slate-50/80 px-3.5 py-1.5 text-[11px] dark:border-white/[0.06] dark:bg-[#14112c]/75"
+    class="flex h-9 shrink-0 flex-nowrap items-center justify-between gap-3 overflow-x-auto border-b border-slate-200/75 bg-slate-50/80 px-3.5 text-[11px] whitespace-nowrap dark:border-white/[0.06] dark:bg-[#14112c]/75"
   >
     <!-- Left: Compact Telemetry Strip -->
-    <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+    <div class="flex shrink-0 items-center gap-3">
       <!-- Today 8h Meter -->
       <Tooltip
         :content="
@@ -140,7 +140,7 @@ const wipOver = computed(() => props.wip.overTask || props.wip.overDefect);
     </div>
 
     <!-- Right: Andon Exception Pills (Only visible when actionable) -->
-    <div class="flex flex-wrap items-center gap-1.5">
+    <div class="flex shrink-0 items-center gap-1.5">
       <Button
         v-if="blockedCount > 0"
         variant="ghost"

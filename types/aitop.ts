@@ -89,7 +89,11 @@ export interface Handoff {
 }
 
 export interface PlanEntry {
+  /** 排期开始日期（YYYY-MM-DD） */
   date: string;
+  /** 排期结束日期（YYYY-MM-DD，含当天）；缺省或等于 date 时表示单日排期 */
+  endDate?: string;
+  /** 本区间计划投入总工时（小时）；跨多天时按有效工作日均摊到每日负载 */
   appetite: number;
   lane: Lane;
   priority?: Priority;

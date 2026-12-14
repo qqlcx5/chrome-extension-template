@@ -89,6 +89,56 @@ export const isClosed = (item: AitopItem): boolean => /已完成|已关闭|已�
 /** 休息日 / 请假：当天不排活 */
 export const isRestDay = (state: BoardState, date: string): boolean => state.restDays.includes(date);
 
+/** 排期结束日（向后兼容旧单日数据） */
+export function entryEndDate(entry: Pick<PlanEntry, 'date' | 'endDate'>): string {
+  return entry.endDate && entry.endDate >= entry.date ? entry.endDate : entry.date;
+}
+
+/** 区间内参与分摊工时的有效日期列表（多天区间自动跳过周末与休息日，若全是非工作日则保留全区间） */
+export function entryActiveDays(entry: Pick<PlanEntry, 'date' | 'endDate'>, restDays: string[] = []): string[] {
+  const start = dayjs(entry.date);
+  const end = dayjs(entryEndDate(entry));
+  const diff = Math.max(0, Math.min(60, end.diff(start, 'day')));
+  if (diff === 0) return [entry.date];
+
+  const all: string[] = [];
+  const work: string[] = [];
+  for (let i = 0; i <= diff; i++) {
+    const d = start.add(i, 'day');
+    const ds = d.format('YYYY-MM-DD');
+    all.push(ds);
+    const dow = d.day();
+    if (dow !== 0 && dow !== 6 && !restDays.includes(ds)) {
+      work.push(ds);
+    }
+  }
+  return work.length ? work : all;
+}
+
+/** 该排期区间是否覆盖某一天 */
+export function entryCoversDate(entry: Pick<PlanEntry, 'date' | 'endDate'>, date: string, restDays: string[] = []): boolean {
+  const end = entryEndDate(entry);
+  if (date < entry.date || date > end) return false;
+  if (entry.date === end) return true;
+  return entryActiveDays(entry, restDays).includes(date);
+}
+
+/** 某条区间排期分摊到指定日期的计划工时 */
+export function entryDailyHours(entry: Pick<PlanEntry, 'date' | 'endDate' | 'appetite'>, date: string, restDays: string[] = []): number {
+  const end = entryEndDate(entry);
+  if (date < entry.date || date > end) return 0;
+  if (entry.date === end) return entry.appetite;
+  const active = entryActiveDays(entry, restDays);
+  if (!active.includes(date)) return 0;
+  return Math.round((entry.appetite / active.length) * 10) / 10;
+}
+
+/** 区间跨度自然天数 */
+export function entrySpanCount(entry: Pick<PlanEntry, 'date' | 'endDate'>): number {
+  const end = entryEndDate(entry);
+  return Math.max(1, dayjs(end).diff(dayjs(entry.date), 'day') + 1);
+}
+
 export function toggleRestDay(state: BoardState, date: string): void {
   const i = state.restDays.indexOf(date);
   if (i >= 0) state.restDays.splice(i, 1);
@@ -129,10 +179,13 @@ export interface DayLoad {
 export function dayLoad(state: BoardState, items: AitopItem[], date: string): DayLoad {
   // 已收尾的不再占今天的排期额度；过去的日期按当时的计划算，复盘才不失真
   const closed = date >= today() ? new Set(items.filter(isClosed).map((i) => i.objectId)) : null;
-  // 被顶到「待恢复」的条目已让出当天，不计入
-  const planned = Object.entries(state.plan)
-    .filter(([objectId, p]) => p.date === date && p.lane !== 'resume' && !closed?.has(objectId))
-    .reduce((a, [, p]) => a + p.appetite, 0);
+  // 被顶到「待恢复」的条目已让出当天，不计入；跨天区间按有效工作日均摊
+  const planned =
+    Math.round(
+      Object.entries(state.plan)
+        .filter(([objectId, p]) => p.lane !== 'resume' && !closed?.has(objectId))
+        .reduce((a, [, p]) => a + entryDailyHours(p, date, state.restDays), 0) * 10,
+    ) / 10;
   const rest = isRestDay(state, date);
   const plannable = rest ? 0 : GOAL.dailyHours;
   return {
@@ -195,7 +248,7 @@ export function wipStatus(state: BoardState, items: AitopItem[], date = today())
   let tasks = 0;
   let defects = 0;
   for (const [objectId, entry] of Object.entries(state.plan)) {
-    if (entry.date !== date || entry.lane === 'resume') continue;
+    if (entry.lane === 'resume' || !entryCoversDate(entry, date, state.restDays)) continue;
     const item = byId.get(objectId);
     if (!item || isClosed(item)) continue;
     if (isDefect(item)) defects++;

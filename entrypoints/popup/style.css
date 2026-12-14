@@ -11,13 +11,15 @@
    视口始终是 800px，内容不会因为被挤窄 6px 而多出一条横向滚动条。 */
 html {
   width: 800px;
+  height: 600px;
   overflow: hidden;
 }
 
 body {
   margin: 0;
-  max-height: 600px;
-  overflow: auto;
+  width: 800px;
+  height: 600px;
+  overflow: hidden;
   user-select: none;
   -webkit-user-select: none;
 }

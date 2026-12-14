@@ -16,6 +16,7 @@ const props = defineProps<{
   days: string[];
   weekLoads: Record<string, DayLoad>;
   entriesByDay: Record<string, Array<{ item: AitopItem; entry: PlanEntry }>>;
+  weekSpanEntries: Array<{ item: AitopItem; entry: PlanEntry }>;
   monthCells: Array<{ date: string; inMonth: boolean }>;
   monthLoads: Record<string, DayLoad>;
   planCounts: Record<string, number>;
@@ -32,7 +33,9 @@ const emit = defineEmits<{
   (e: 'shift', delta: number, unit: 'week' | 'month'): void;
   (e: 'goToday'): void;
   (e: 'toggleRest'): void;
+  (e: 'planBySchedule'): void;
   (e: 'dropItem', payload: { objectId: string; date: string }): void;
+  (e: 'adjustSpan', payload: { objectId: string; delta: number }): void;
   (e: 'openInWorkspace', date: string, itemId?: string): void;
   (e: 'openExternal', key: string): void;
 }>();
@@ -131,6 +134,17 @@ function onSelect(date: string) {
             :options="KIND_OPTIONS"
             @update:model-value="(v) => v && (kindFilter = v as 'all' | 'defect' | 'task')"
           />
+          <Tooltip content="按 AITOP 事项自带的计划开始/完成日期自动排进日历">
+            <Button
+              variant="secondary"
+              size="sm"
+              icon="i-lucide-calendar-check"
+              class="!h-7 !rounded-lg !text-[11px]"
+              @click="emit('planBySchedule')"
+            >
+              按计划排
+            </Button>
+          </Tooltip>
         </div>
 
         <!-- Period Summary + Legend -->
@@ -157,6 +171,7 @@ function onSelect(date: string) {
           :days="days"
           :loads="weekLoads"
           :entries="entriesByDay"
+          :span-entries="weekSpanEntries"
           :day-items="dayItems"
           :gaps="gapByDate"
           :interrupts="interruptByDate"
@@ -166,6 +181,7 @@ function onSelect(date: string) {
           :kind-filter="kindFilter"
           @select="onSelect"
           @drop-item="emit('dropItem', $event)"
+          @adjust-span="emit('adjustSpan', $event)"
           @open-item="(id) => emit('openInWorkspace', selected, id)"
         />
         <MonthView
@@ -188,8 +204,8 @@ function onSelect(date: string) {
       </div>
     </section>
 
-    <!-- Right: Day Agenda Rail -->
-    <aside class="flex min-h-0 flex-col border-l border-slate-200/80 bg-white/75 dark:border-white/[0.07] dark:bg-[#120f29]/80">
+    <!-- Right: Day Agenda Rail (Desktop >=1024px) -->
+    <aside class="hidden min-h-0 flex-col border-l border-slate-200/80 bg-white/75 lg:flex dark:border-white/[0.07] dark:bg-[#120f29]/80">
       <div class="shrink-0 border-b border-slate-200/75 p-3.5 dark:border-white/[0.07]">
         <div class="flex items-start justify-between gap-2">
           <div>

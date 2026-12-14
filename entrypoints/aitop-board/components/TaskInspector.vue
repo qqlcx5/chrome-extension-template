@@ -4,7 +4,7 @@ import dayjs from 'dayjs';
 import DOMPurify from 'dompurify';
 import { Badge, Button, Empty, Input, Kbd, SegmentedControl, Select, Skeleton, Tooltip } from '@/components/ui';
 import type { AitopItem, PlanEntry } from '@/types/aitop';
-import { isClosed, isDefect, itemAgeDays } from '@/services/aitop/plan';
+import { entryActiveDays, entryEndDate, isClosed, isDefect, itemAgeDays } from '@/services/aitop/plan';
 import { remainingHours } from '@/services/aitop/goal';
 import {
   fetchItemComments,
@@ -41,6 +41,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'update:tab', v: InspectorTab): void;
   (e: 'plan', date: string): void;
+  (e: 'planRange', payload: { startDate: string; endDate: string }): void;
   (e: 'unplan'): void;
   (e: 'appetite', hours: number): void;
   (e: 'log', delta: number): void;
@@ -83,7 +84,37 @@ const severityVariant = computed(() =>
   props.item?.severity === '致命' ? 'destructive' : props.item?.severity === '严重' ? 'warning' : 'secondary',
 );
 
-const APPETITES = [0.5, 1, 2, 4];
+const APPETITES = [1, 2, 4, 8, 16];
+const SPAN_PRESETS = [1, 2, 3, 5];
+
+const entryEnd = computed(() => (props.entry ? entryEndDate(props.entry) : ''));
+const entryWorkDays = computed(() => (props.entry ? entryActiveDays(props.entry).length : 0));
+const entryDailySplit = computed(() =>
+  props.entry && entryWorkDays.value > 0
+    ? Math.round((props.entry.appetite / entryWorkDays.value) * 10) / 10
+    : 0,
+);
+
+function setSpanDays(spanDays: number) {
+  if (!props.entry) return;
+  const end = dayjs(props.entry.date).add(Math.max(0, spanDays - 1), 'day').format('YYYY-MM-DD');
+  emit('planRange', { startDate: props.entry.date, endDate: end });
+}
+
+function onStartDateChange(e: Event) {
+  if (!props.entry) return;
+  const val = (e.target as HTMLInputElement).value;
+  if (!val) return;
+  const curEnd = entryEndDate(props.entry);
+  emit('planRange', { startDate: val, endDate: curEnd < val ? val : curEnd });
+}
+
+function onEndDateChange(e: Event) {
+  if (!props.entry) return;
+  const val = (e.target as HTMLInputElement).value;
+  if (!val) return;
+  emit('planRange', { startDate: props.entry.date, endDate: val < props.entry.date ? props.entry.date : val });
+}
 
 const SOLUTION_OPTIONS = [
   { value: '已解决', label: '已解决' },
@@ -316,17 +347,19 @@ watch(
           </Button>
         </div>
 
-        <!-- Quick Schedule & Appetite -->
+        <!-- Quick Schedule Interval & Appetite -->
         <div class="mt-3 rounded-xl border border-slate-200/80 bg-slate-50/60 p-3 dark:border-white/[0.08] dark:bg-white/[0.03]">
           <div class="flex items-center justify-between text-[11px]">
-            <span class="font-medium opacity-75">排期安排</span>
-            <span class="font-mono text-[10px] opacity-55">
+            <span class="font-medium opacity-75">区间排期</span>
+            <span class="font-mono text-[10px] opacity-60 tabular-nums">
               {{
                 !entry
                   ? '未排期'
                   : entry.lane === 'resume'
                     ? `被顶 ${entry.bumpedCount} 次`
-                    : `已排 ${entry.date}`
+                    : entryEnd > entry.date
+                      ? `${entry.date.slice(5)} ~ ${entryEnd.slice(5)} · 日均 ${entryDailySplit}h`
+                      : `单日 ${entry.date.slice(5)}`
               }}
             </span>
           </div>
@@ -339,7 +372,7 @@ watch(
               class="!h-7 !rounded-lg !text-[11px]"
               @click="emit('plan', selectedDate)"
             >
-              {{ selectedDate === todayStr ? '排今天' : `排 ${selectedDate.slice(5)}` }}
+              {{ selectedDate === todayStr ? '从今天开始' : `从 ${selectedDate.slice(5)} 开始` }}
             </Button>
             <Button
               variant="secondary"
@@ -348,7 +381,7 @@ watch(
               class="!h-7 !rounded-lg !text-[11px]"
               @click="emit('plan', tomorrowStr)"
             >
-              排明天
+              从明天开始
             </Button>
             <Button
               variant="outline"
@@ -373,24 +406,68 @@ watch(
             </Button>
           </div>
 
-          <!-- Daily Appetite Chips -->
-          <div v-if="entry" class="mt-2.5 flex items-center justify-between gap-2 border-t border-slate-200/70 pt-2 dark:border-white/[0.06]">
-            <span class="text-[11px] opacity-60">计划投入</span>
-            <div class="flex items-center gap-1">
-              <button
-                v-for="h in APPETITES"
-                :key="h"
-                type="button"
-                class="rounded-md px-2 py-0.5 font-mono text-[11px] transition-colors"
-                :class="
-                  entry.appetite === h
-                    ? 'bg-indigo-500 font-semibold text-white'
-                    : 'bg-white/80 text-slate-600 hover:bg-slate-200/70 dark:bg-white/[0.06] dark:text-slate-300'
-                "
-                @click="emit('appetite', h)"
-              >
-                {{ h }}h
-              </button>
+          <!-- Start -> End Interval Controls -->
+          <div v-if="entry" class="mt-2.5 space-y-2 border-t border-slate-200/70 pt-2.5 dark:border-white/[0.06]">
+            <div class="grid grid-cols-2 gap-1.5">
+              <label class="flex flex-col gap-0.5 text-[10px] opacity-70">
+                <span>开始日</span>
+                <input
+                  type="date"
+                  :value="entry.date"
+                  class="h-7 rounded-lg border border-slate-200/90 bg-white px-2 font-mono text-[11px] text-slate-800 outline-none focus:border-indigo-500 dark:border-white/[0.12] dark:bg-[#171433] dark:text-slate-100"
+                  @change="onStartDateChange"
+                />
+              </label>
+              <label class="flex flex-col gap-0.5 text-[10px] opacity-70">
+                <span>结束日</span>
+                <input
+                  type="date"
+                  :value="entryEnd"
+                  :min="entry.date"
+                  class="h-7 rounded-lg border border-slate-200/90 bg-white px-2 font-mono text-[11px] text-slate-800 outline-none focus:border-indigo-500 dark:border-white/[0.12] dark:bg-[#171433] dark:text-slate-100"
+                  @change="onEndDateChange"
+                />
+              </label>
+            </div>
+
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] opacity-60">快捷跨度</span>
+              <div class="flex items-center gap-1">
+                <button
+                  v-for="n in SPAN_PRESETS"
+                  :key="n"
+                  type="button"
+                  class="rounded-md px-2 py-0.5 font-mono text-[10px] transition-colors"
+                  :class="
+                    dayjs(entryEnd).diff(dayjs(entry.date), 'day') + 1 === n
+                      ? 'bg-indigo-500 font-semibold text-white'
+                      : 'bg-white/80 text-slate-600 hover:bg-slate-200/70 dark:bg-white/[0.06] dark:text-slate-300'
+                  "
+                  @click="setSpanDays(n)"
+                >
+                  {{ n }}天
+                </button>
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] opacity-60">区间总工时</span>
+              <div class="flex items-center gap-1">
+                <button
+                  v-for="h in APPETITES"
+                  :key="h"
+                  type="button"
+                  class="rounded-md px-1.5 py-0.5 font-mono text-[10px] transition-colors"
+                  :class="
+                    entry.appetite === h
+                      ? 'bg-indigo-500 font-semibold text-white'
+                      : 'bg-white/80 text-slate-600 hover:bg-slate-200/70 dark:bg-white/[0.06] dark:text-slate-300'
+                  "
+                  @click="emit('appetite', h)"
+                >
+                  {{ h }}h
+                </button>
+              </div>
             </div>
           </div>
         </div>

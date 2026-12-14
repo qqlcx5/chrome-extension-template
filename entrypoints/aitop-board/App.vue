@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { browser } from 'wxt/browser';
 import { useDark, useEventListener, useToggle } from '@vueuse/core';
 import { Button, Toast, TooltipProvider } from '@/components/ui';
 import type { AitopItem, BoardState, Handoff, Priority, TriageAnswers } from '@/types/aitop';
@@ -18,9 +19,11 @@ import SettingsDialog from './components/SettingsDialog.vue';
 import InterruptDialog from './components/InterruptDialog.vue';
 import HandoffDialog from './components/HandoffDialog.vue';
 import TransitionDialog from './components/TransitionDialog.vue';
-import WorkspaceView from './views/WorkspaceView.vue';
+import WorkspaceView, { type MobilePane } from './views/WorkspaceView.vue';
 import CalendarView from './views/CalendarView.vue';
 import InsightsView from './views/InsightsView.vue';
+
+defineProps<{ popup?: boolean }>();
 
 const REPAIR_BOARD =
   'https://aitop.anta.com/ANTA/application-148/proxima/boards/9dc3a2c1-3f0a-4d92-be2d-482e07441a76?component=Default&iql=%27%E4%BF%AE%E5%A4%8D%E4%BA%BA%27%20in%20%5B%22W2025051497%22%5D&pageIndex=1&view=d89og5R7Dz';
@@ -48,6 +51,7 @@ const actions = useBoardActions({
 
 const activeTab = ref<MainTab>('workspace');
 const inspectorTab = ref<InspectorTab>('detail');
+const mobilePane = ref<MobilePane>('today');
 const settingsOpen = ref(false);
 const interruptTarget = ref<AitopItem | null>(null);
 const handoffTarget = ref<BoardEntry | null>(null);
@@ -93,6 +97,7 @@ function focusNextUp() {
 
 function filterAndFocus(filter: 'blocked' | 'bumped') {
   activeTab.value = 'workspace';
+  mobilePane.value = 'backlog';
   plan.backlogFilter.value = filter;
   const first = plan.backlogFiltered.value[0];
   if (first) selectItem(first.item.objectId);
@@ -101,6 +106,11 @@ function filterAndFocus(filter: 'blocked' | 'bumped') {
 function openReconcile() {
   activeTab.value = 'workspace';
   inspectorTab.value = 'reconcile';
+  mobilePane.value = 'reconcile';
+}
+
+function openFullPage() {
+  void browser.tabs.create({ url: browser.runtime.getURL('/aitop-board.html') });
 }
 
 function handleConfirmInterrupt(payload: {
@@ -223,6 +233,7 @@ onMounted(async () => {
     <div class="qoder-shell flex h-screen flex-col overflow-hidden transition-colors duration-200">
       <TopNav
         ref="topNavRef"
+        :popup="popup"
         v-model:active-tab="activeTab"
         v-model:search-query="plan.searchQuery.value"
         :source="data.source.value"
@@ -238,6 +249,7 @@ onMounted(async () => {
         @toggle-dark="toggleDark()"
         @open-settings="settingsOpen = true"
         @open-board="openBoard(REPAIR_BOARD)"
+        @open-full-page="openFullPage"
         @open-reconcile="openReconcile"
       />
 
@@ -261,11 +273,13 @@ onMounted(async () => {
         @filter-kind="
           (kind) => {
             activeTab = 'workspace';
+            mobilePane = 'backlog';
             plan.backlogKind.value = plan.backlogKind.value === kind ? 'all' : kind;
           }
         "
         @go-today="
           activeTab = 'workspace';
+          mobilePane = 'today';
           plan.goToday();
         "
         @open-reconcile="openReconcile"
@@ -296,6 +310,8 @@ onMounted(async () => {
       <!-- Main Views -->
       <WorkspaceView
         v-if="activeTab === 'workspace'"
+        v-model:mobile-pane="mobilePane"
+        v-model:search-query="plan.searchQuery.value"
         :loading="data.loading.value"
         :days="plan.days.value"
         :week-loads="plan.weekLoads.value"
@@ -351,7 +367,9 @@ onMounted(async () => {
         @go-today="plan.goToday"
         @toggle-rest="plan.toggleRest()"
         @fill-today="plan.fillToday"
+        @plan-by-schedule="plan.planBySchedule"
         @plan-to="({ objectId, date }) => plan.planTo(objectId, date)"
+        @plan-range="({ objectId, startDate, endDate }) => plan.setPlanRange(objectId, startDate, endDate)"
         @unplan="plan.unplan"
         @appetite="({ objectId, hours }) => plan.setAppetite(objectId, hours)"
         @log="({ objectId, delta }) => plan.logHours(objectId, delta)"
@@ -377,6 +395,7 @@ onMounted(async () => {
         :days="plan.days.value"
         :week-loads="plan.weekLoads.value"
         :entries-by-day="plan.entriesByDay.value"
+        :week-span-entries="plan.weekSpanEntries.value"
         :month-cells="plan.monthCells.value"
         :month-loads="plan.monthLoads.value"
         :plan-counts="plan.planCounts.value"
@@ -390,7 +409,9 @@ onMounted(async () => {
         @shift="(delta, unit) => plan.shiftPeriod(delta, unit)"
         @go-today="plan.goToday"
         @toggle-rest="plan.toggleRest()"
+        @plan-by-schedule="plan.planBySchedule"
         @drop-item="({ objectId, date }) => plan.planTo(objectId, date)"
+        @adjust-span="({ objectId, delta }) => plan.adjustSpan(objectId, delta)"
         @open-in-workspace="
           (date, itemId) => {
             plan.selectDate(date);
