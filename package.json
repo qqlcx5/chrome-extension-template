@@ -27,6 +27,7 @@
     "dompurify": "^3.4.11",
     "eventsource-parser": "^3.1.0",
     "highlight.js": "^11.11.1",
+    "interactjs": "^1.10.29",
     "katex": "^0.19.0",
     "lz-string": "^1.5.0",
     "marked": "^18.1.1",

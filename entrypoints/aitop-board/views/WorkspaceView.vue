@@ -25,6 +25,7 @@ const props = defineProps<{
   loading?: boolean;
   searchQuery?: string;
   mobilePane?: MobilePane;
+  openDrawerTick?: number;
   days: string[];
   weekLoads: Record<string, DayLoad>;
   dayItems: Record<string, DayItem[]>;
@@ -101,6 +102,7 @@ const emit = defineEmits<{
   (e: 'openExternal', key: string): void;
   (e: 'copyPending'): void;
   (e: 'writeRow', row: ReconcileItem): void;
+  (e: 'dismissRow', row: ReconcileItem): void;
   (e: 'writeAll'): void;
 }>();
 
@@ -131,6 +133,25 @@ function handleSelectItem(id: string) {
   emit('selectItem', id);
   drawerOpen.value = true;
 }
+
+function handleInspectorTab(nextTab: InspectorTab) {
+  emit('update:inspectorTab', nextTab);
+  if (nextTab === 'reconcile') {
+    activeMobilePane.value = 'reconcile';
+  } else if (activeMobilePane.value === 'reconcile') {
+    activeMobilePane.value = 'today';
+    if (props.selectedEntry) drawerOpen.value = true;
+  }
+}
+
+watch(
+  () => props.openDrawerTick,
+  (tick) => {
+    if (tick && props.selectedEntry) {
+      drawerOpen.value = true;
+    }
+  },
+);
 
 watch(
   () => props.inspectorTab,
@@ -598,7 +619,7 @@ function onDropToSelected(e: DragEvent) {
         :hours-available="hoursAvailable"
         :copied="copied"
         :writing-all="writingAll"
-        @update:tab="emit('update:inspectorTab', $event)"
+        @update:tab="handleInspectorTab"
         @plan="(date) => selectedEntry && emit('planTo', { objectId: selectedEntry.item.objectId, date })"
         @plan-range="({ startDate, endDate }) => selectedEntry && emit('planRange', { objectId: selectedEntry.item.objectId, startDate, endDate })"
         @unplan="selectedEntry && emit('unplan', selectedEntry.item.objectId)"
@@ -615,6 +636,7 @@ function onDropToSelected(e: DragEvent) {
         @open-external="selectedEntry && emit('openExternal', selectedEntry.item.key)"
         @copy-pending="emit('copyPending')"
         @write-row="emit('writeRow', $event)"
+        @dismiss-row="emit('dismissRow', $event)"
         @write-all="emit('writeAll')"
       />
     </div>
@@ -634,6 +656,7 @@ function onDropToSelected(e: DragEvent) {
         <div class="min-h-0 flex-1 overflow-hidden">
           <TaskInspector
             tab="detail"
+            hide-tab-bar
             :item="selectedEntry.item"
             :entry="selectedEntry.entry"
             :selected-date="selectedDate"
@@ -667,6 +690,7 @@ function onDropToSelected(e: DragEvent) {
             @open-external="selectedEntry && emit('openExternal', selectedEntry.item.key)"
             @copy-pending="emit('copyPending')"
             @write-row="emit('writeRow', $event)"
+            @dismiss-row="emit('dismissRow', $event)"
             @write-all="emit('writeAll')"
           />
         </div>

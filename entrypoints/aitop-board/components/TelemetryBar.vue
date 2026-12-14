@@ -47,7 +47,7 @@ const wipOver = computed(() => props.wip.overTask || props.wip.overDefect);
 
 <template>
   <div
-    class="flex h-9 shrink-0 flex-nowrap items-center justify-between gap-3 overflow-x-auto border-b border-slate-200/75 bg-slate-50/80 px-3.5 text-[11px] whitespace-nowrap dark:border-white/[0.06] dark:bg-[#14112c]/75"
+    class="flex h-9 shrink-0 flex-nowrap items-center justify-between gap-3 overflow-x-auto border-b border-slate-200/75 bg-slate-50/80 px-3.5 text-[11px] whitespace-nowrap [&::-webkit-scrollbar]:hidden dark:border-white/[0.06] dark:bg-[#14112c]/75"
   >
     <!-- Left: Compact Telemetry Strip -->
     <div class="flex shrink-0 items-center gap-3">
@@ -146,7 +146,7 @@ const wipOver = computed(() => props.wip.overTask || props.wip.overDefect);
         variant="ghost"
         size="sm"
         icon="i-lucide-git-branch"
-        class="!h-6 !rounded-md !bg-amber-500/12 !px-2 !text-[11px] !text-amber-700 hover:!bg-amber-500/20 dark:!text-amber-300"
+        class="shrink-0 whitespace-nowrap !h-6 !rounded-md !bg-amber-500/12 !px-2 !text-[11px] !text-amber-700 hover:!bg-amber-500/20 dark:!text-amber-300"
         @click="emit('filterBlocked')"
       >
         {{ blockedCount }} 条待扭转
@@ -157,7 +157,7 @@ const wipOver = computed(() => props.wip.overTask || props.wip.overDefect);
         variant="ghost"
         size="sm"
         icon="i-lucide-rotate-ccw"
-        class="!h-6 !rounded-md !bg-rose-500/12 !px-2 !text-[11px] !text-rose-700 hover:!bg-rose-500/20 dark:!text-rose-300"
+        class="shrink-0 whitespace-nowrap !h-6 !rounded-md !bg-rose-500/12 !px-2 !text-[11px] !text-rose-700 hover:!bg-rose-500/20 dark:!text-rose-300"
         @click="emit('filterBumped')"
       >
         {{ bumped.length }} 条被顶太久
@@ -168,7 +168,7 @@ const wipOver = computed(() => props.wip.overTask || props.wip.overDefect);
         variant="ghost"
         size="sm"
         icon="i-lucide-clock-alert"
-        class="!h-6 !rounded-md !bg-amber-500/10 !px-2 !text-[11px] !text-amber-700 hover:!bg-amber-500/20 dark:!text-amber-300"
+        class="shrink-0 whitespace-nowrap !h-6 !rounded-md !bg-amber-500/10 !px-2 !text-[11px] !text-amber-700 hover:!bg-amber-500/20 dark:!text-amber-300"
         @click="emit('goToday')"
       >
         今日 {{ unlogged.length }} 条未记工时
@@ -179,7 +179,7 @@ const wipOver = computed(() => props.wip.overTask || props.wip.overDefect);
         variant="ghost"
         size="sm"
         icon="i-lucide-scale"
-        class="!h-6 !rounded-md !bg-indigo-500/12 !px-2 !text-[11px] !text-indigo-700 hover:!bg-indigo-500/20 dark:!text-indigo-300"
+        class="shrink-0 whitespace-nowrap !h-6 !rounded-md !bg-indigo-500/12 !px-2 !text-[11px] !text-indigo-700 hover:!bg-indigo-500/20 dark:!text-indigo-300"
         @click="emit('openReconcile')"
       >
         差 {{ totalGapHours }}h 待写回

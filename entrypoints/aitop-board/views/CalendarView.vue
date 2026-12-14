@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import { computed, ref } from 'vue';
 import dayjs from 'dayjs';
-import { Badge, Button, Empty, Progress, SegmentedControl, Tooltip } from '@/components/ui';
+import { Badge, Button, Empty, Input, Progress, SegmentedControl, Tooltip } from '@/components/ui';
 import { lunarLabel } from '@/utils/lunar';
 import type { AitopItem, DayItem, PlanEntry } from '@/types/aitop';
 import type { DayLoad } from '@/services/aitop/plan';
@@ -35,6 +35,7 @@ const emit = defineEmits<{
   (e: 'toggleRest'): void;
   (e: 'planBySchedule'): void;
   (e: 'dropItem', payload: { objectId: string; date: string }): void;
+  (e: 'shiftInterval', payload: { objectId: string; startDelta: number; endDelta: number }): void;
   (e: 'adjustSpan', payload: { objectId: string; delta: number }): void;
   (e: 'openInWorkspace', date: string, itemId?: string): void;
   (e: 'openExternal', key: string): void;
@@ -42,6 +43,8 @@ const emit = defineEmits<{
 
 const view = ref<'week' | 'month'>('week');
 const kindFilter = ref<'all' | 'defect' | 'task'>('all');
+const agendaDrawerOpen = ref(false);
+const agendaSearch = ref('');
 const VIEW_OPTIONS = [
   { value: 'week', label: '周视图', icon: 'i-lucide-calendar-days' },
   { value: 'month', label: '月视图', icon: 'i-lucide-calendar-range' },
@@ -90,7 +93,13 @@ const selectedLoad = computed<DayLoad>(() => {
   );
 });
 
-const selectedAgenda = computed(() => props.dayItems[props.selected] ?? []);
+const selectedAgenda = computed(() => {
+  const list = props.dayItems[props.selected] ?? [];
+  const q = agendaSearch.value.trim().toLowerCase();
+  if (!q) return list;
+  return list.filter((i) => `${i.key} ${i.name} ${i.status}`.toLowerCase().includes(q));
+});
+const selectedAgendaTotal = computed(() => (props.dayItems[props.selected] ?? []).length);
 const agendaDefects = computed(() => selectedAgenda.value.filter((i) => i.planned && i.defect));
 const agendaTasks = computed(() => selectedAgenda.value.filter((i) => i.planned && !i.defect));
 const agendaUnplanned = computed(() => selectedAgenda.value.filter((i) => !i.planned));
@@ -102,8 +111,9 @@ const selectedAccent = computed(() =>
   selectedLoad.value.over ? 'rose' : selectedLoad.value.stretch ? 'orange' : 'indigo',
 );
 
-function onSelect(date: string) {
+function onSelect(date: string, openDrawer = false) {
   emit('select', date, view.value === 'month');
+  if (openDrawer) agendaDrawerOpen.value = true;
 }
 </script>
 
@@ -139,12 +149,21 @@ function onSelect(date: string) {
               variant="secondary"
               size="sm"
               icon="i-lucide-calendar-check"
-              class="!h-7 !rounded-lg !text-[11px]"
+              class="shrink-0 whitespace-nowrap !h-7 !rounded-lg !text-[11px]"
               @click="emit('planBySchedule')"
             >
               按计划排
             </Button>
           </Tooltip>
+          <Button
+            variant="secondary"
+            size="sm"
+            icon="i-lucide-panel-right-open"
+            class="shrink-0 whitespace-nowrap !h-7 !rounded-lg !text-[11px] lg:hidden"
+            @click="agendaDrawerOpen = true"
+          >
+            当日 {{ selectedAgendaTotal }} 条
+          </Button>
         </div>
 
         <!-- Period Summary + Legend -->
@@ -179,8 +198,8 @@ function onSelect(date: string) {
           :selected="selected"
           :today-str="todayStr"
           :kind-filter="kindFilter"
-          @select="onSelect"
-          @drop-item="emit('dropItem', $event)"
+          @select="(d) => onSelect(d, true)"
+          @shift-interval="emit('shiftInterval', $event)"
           @adjust-span="emit('adjustSpan', $event)"
           @open-item="(id) => emit('openInWorkspace', selected, id)"
         />
@@ -197,15 +216,24 @@ function onSelect(date: string) {
           :selected="selected"
           :today-str="todayStr"
           :kind-filter="kindFilter"
-          @select="onSelect"
+          @select="(d) => onSelect(d, false)"
+          @open-day="(d) => onSelect(d, true)"
           @drop-item="emit('dropItem', $event)"
           @open-item="(id) => emit('openInWorkspace', selected, id)"
         />
       </div>
     </section>
 
-    <!-- Right: Day Agenda Rail (Desktop >=1024px) -->
-    <aside class="hidden min-h-0 flex-col border-l border-slate-200/80 bg-white/75 lg:flex dark:border-white/[0.07] dark:bg-[#120f29]/80">
+    <!-- Right: Day Agenda Rail (Desktop >=1024px) OR Slide-Over Drawer (<1024px Popup) -->
+    <div
+      v-if="agendaDrawerOpen"
+      class="fixed inset-0 z-30 bg-black/25 backdrop-blur-[1px] lg:hidden"
+      @click="agendaDrawerOpen = false"
+    />
+    <aside
+      class="min-h-0 flex-col border-l border-slate-200/80 bg-white dark:border-white/[0.07] dark:bg-[#120f29] lg:static lg:z-auto lg:flex lg:bg-white/75 lg:dark:bg-[#120f29]/80"
+      :class="agendaDrawerOpen ? 'fixed inset-y-0 right-0 z-40 flex w-[min(360px,90vw)] shadow-2xl' : 'hidden'"
+    >
       <div class="shrink-0 border-b border-slate-200/75 p-3.5 dark:border-white/[0.07]">
         <div class="flex items-start justify-between gap-2">
           <div>
@@ -216,17 +244,36 @@ function onSelect(date: string) {
               <Badge v-if="selected === todayStr" variant="indigo" class="!px-1.5 !py-0 !text-[10px]">今天</Badge>
               <Badge v-if="selectedRest" variant="secondary" class="!px-1.5 !py-0 !text-[10px]">休息日</Badge>
             </div>
-            <p class="mt-0.5 text-[11px] opacity-55">{{ lunarLabel(selected) }}</p>
+            <p class="mt-0.5 text-[11px] opacity-55">{{ lunarLabel(selected) }} · 共 {{ selectedAgendaTotal }} 条</p>
           </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            :icon="selectedRest ? 'i-lucide-sun' : 'i-lucide-moon'"
-            class="!h-7 !rounded-lg !px-2 !text-[11px]"
-            @click="emit('toggleRest')"
-          >
-            {{ selectedRest ? '取消休息' : '设休息' }}
-          </Button>
+          <div class="flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              :icon="selectedRest ? 'i-lucide-sun' : 'i-lucide-moon'"
+              class="shrink-0 whitespace-nowrap !h-7 !rounded-lg !px-2 !text-[11px]"
+              @click="emit('toggleRest')"
+            >
+              {{ selectedRest ? '取消休息' : '设休息' }}
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              icon="i-lucide-x"
+              class="lg:hidden"
+              @click="agendaDrawerOpen = false"
+            />
+          </div>
+        </div>
+
+        <div v-if="selectedAgendaTotal > 6" class="mt-2">
+          <Input
+            v-model="agendaSearch"
+            icon="i-lucide-search"
+            placeholder="筛选当天事项…"
+            clearable
+            class="!h-7 !rounded-lg !text-xs"
+          />
         </div>
 
         <!-- Day Capacity Summary -->

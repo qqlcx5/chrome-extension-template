@@ -18,6 +18,7 @@ export type InspectorTab = 'detail' | 'reconcile';
 
 const props = defineProps<{
   tab: InspectorTab;
+  hideTabBar?: boolean;
   item: AitopItem | null;
   entry?: PlanEntry;
   selectedDate: string;
@@ -56,6 +57,7 @@ const emit = defineEmits<{
   (e: 'openExternal'): void;
   (e: 'copyPending'): void;
   (e: 'writeRow', row: ReconcileItem): void;
+  (e: 'dismissRow', row: ReconcileItem): void;
   (e: 'writeAll'): void;
 }>();
 
@@ -252,7 +254,10 @@ watch(
     class="flex h-full min-h-0 flex-col border-l border-slate-200/80 bg-white/75 dark:border-white/[0.07] dark:bg-[#120f29]/80"
   >
     <!-- Inspector Top Switcher -->
-    <div class="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200/75 px-3 py-2 dark:border-white/[0.07]">
+    <div
+      v-if="!hideTabBar"
+      class="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200/75 px-3 py-2 dark:border-white/[0.07]"
+    >
       <SegmentedControl
         :model-value="tab"
         class="w-full"
@@ -755,21 +760,36 @@ watch(
               </div>
             </div>
 
-            <div v-if="p.gap > 0" class="mt-2 flex items-center justify-between gap-2">
-              <span v-if="!p.check.ok" class="truncate text-[10px] text-amber-600 dark:text-amber-400">
+            <div v-if="p.gap > 0" class="mt-2 flex items-center justify-between gap-1.5">
+              <span v-if="!p.check.ok" class="min-w-0 flex-1 truncate text-[10px] text-amber-600 dark:text-amber-400" :title="p.check.reason">
                 {{ p.check.reason }}
               </span>
               <span v-else class="text-[10px] opacity-55">可写回 {{ p.local }}h</span>
-              <Button
-                variant="secondary"
-                size="sm"
-                icon="i-lucide-cloud-upload"
-                class="!h-6 !rounded-md !px-2 !text-[10px]"
-                :disabled="!p.check.ok || p.writing || writingAll"
-                @click="emit('writeRow', p)"
-              >
-                {{ p.writing ? '…' : '写回' }}
-              </Button>
+              <div class="flex shrink-0 items-center gap-1">
+                <Tooltip content="清除该条本地差额（对齐 AITOP 远端工时），解决已关闭/已处理单据无法写回的死结">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    icon="i-lucide-eraser"
+                    class="!h-6 !rounded-md !px-1.5 !text-[10px] opacity-75 hover:!opacity-100"
+                    :disabled="p.writing || writingAll"
+                    @click="emit('dismissRow', p)"
+                  >
+                    忽略
+                  </Button>
+                </Tooltip>
+                <Button
+                  v-if="p.check.ok"
+                  variant="secondary"
+                  size="sm"
+                  icon="i-lucide-cloud-upload"
+                  class="!h-6 !rounded-md !px-2 !text-[10px]"
+                  :disabled="p.writing || writingAll"
+                  @click="emit('writeRow', p)"
+                >
+                  {{ p.writing ? '…' : '写回' }}
+                </Button>
+              </div>
             </div>
           </div>
         </div>

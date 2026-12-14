@@ -508,6 +508,17 @@ export function useBoardPlan(
     setPlanRange(objectId, prev.date, clampedEnd);
   }
 
+  function shiftInterval(objectId: string, startDelta: number, endDelta: number) {
+    const prev = state.plan[objectId];
+    if (!prev) return;
+    const nextStart = dayjs(prev.date).add(startDelta, 'day').format('YYYY-MM-DD');
+    const curEnd = entryEndDate(prev);
+    const nextEnd = dayjs(curEnd).add(endDelta, 'day').format('YYYY-MM-DD');
+    const safeStart = startDelta !== 0 && endDelta === 0 && nextStart > curEnd ? curEnd : nextStart;
+    const safeEnd = nextEnd < safeStart ? safeStart : nextEnd;
+    setPlanRange(objectId, safeStart, safeEnd);
+  }
+
   function unplan(objectId: string) {
     delete state.plan[objectId];
   }
@@ -715,6 +726,7 @@ export function useBoardPlan(
     planTo,
     setPlanRange,
     adjustSpan,
+    shiftInterval,
     unplan,
     restore,
     setReason,

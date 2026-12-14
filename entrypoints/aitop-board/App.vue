@@ -52,6 +52,7 @@ const actions = useBoardActions({
 const activeTab = ref<MainTab>('workspace');
 const inspectorTab = ref<InspectorTab>('detail');
 const mobilePane = ref<MobilePane>('today');
+const openDrawerTick = ref(0);
 const settingsOpen = ref(false);
 const interruptTarget = ref<AitopItem | null>(null);
 const handoffTarget = ref<BoardEntry | null>(null);
@@ -107,6 +108,11 @@ function openReconcile() {
   activeTab.value = 'workspace';
   inspectorTab.value = 'reconcile';
   mobilePane.value = 'reconcile';
+}
+
+function dismissReconcileRow(row: { objectId: string; date: string; key: string; remote: number }) {
+  setLocalLog(state, row.date, row.objectId, row.remote);
+  showToast(`已忽略 ${row.key} 在 ${row.date} 的本地工时差额`, 'info');
 }
 
 function openFullPage() {
@@ -312,6 +318,7 @@ onMounted(async () => {
         v-if="activeTab === 'workspace'"
         v-model:mobile-pane="mobilePane"
         v-model:search-query="plan.searchQuery.value"
+        :open-drawer-tick="openDrawerTick"
         :loading="data.loading.value"
         :days="plan.days.value"
         :week-loads="plan.weekLoads.value"
@@ -384,6 +391,7 @@ onMounted(async () => {
         @open-external="openItemDetail"
         @copy-pending="actions.copyPending"
         @write-row="(row) => actions.writeHours(row.objectId, row.date, row.local)"
+        @dismiss-row="dismissReconcileRow"
         @write-all="actions.writeAllPending"
       />
 
@@ -411,12 +419,17 @@ onMounted(async () => {
         @toggle-rest="plan.toggleRest()"
         @plan-by-schedule="plan.planBySchedule"
         @drop-item="({ objectId, date }) => plan.planTo(objectId, date)"
+        @shift-interval="({ objectId, startDelta, endDelta }) => plan.shiftInterval(objectId, startDelta, endDelta)"
         @adjust-span="({ objectId, delta }) => plan.adjustSpan(objectId, delta)"
         @open-in-workspace="
           (date, itemId) => {
             plan.selectDate(date);
-            if (itemId) selectItem(itemId);
             activeTab = 'workspace';
+            mobilePane = 'today';
+            if (itemId) {
+              selectItem(itemId);
+              openDrawerTick++;
+            }
           }
         "
         @open-external="openItemDetail"

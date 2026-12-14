@@ -23,6 +23,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'select', date: string): void;
+  (e: 'openDay', date: string): void;
   (e: 'dropItem', payload: { objectId: string; date: string }): void;
   (e: 'openItem', objectId: string): void;
 }>();
@@ -79,20 +80,20 @@ function onDrop(date: string, e: DragEvent) {
 </script>
 
 <template>
-  <div class="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-slate-200/80 dark:border-white/[0.08]">
+  <div class="flex flex-col overflow-hidden rounded-2xl border border-slate-200/80 dark:border-white/[0.08]">
     <!-- Weekday Header -->
-    <div class="grid shrink-0 grid-cols-7 border-b border-slate-200/80 bg-slate-50/90 text-center text-[11px] font-medium opacity-70 dark:border-white/[0.07] dark:bg-[#120f29]">
+    <div class="sticky top-0 z-10 grid shrink-0 grid-cols-7 border-b border-slate-200/80 bg-slate-50/95 text-center text-[11px] font-medium opacity-75 backdrop-blur-xs dark:border-white/[0.07] dark:bg-[#120f29]/95">
       <div v-for="(w, idx) in WEEKDAYS" :key="w" class="py-2" :class="idx >= 5 ? 'opacity-65' : ''">
         {{ w }}
       </div>
     </div>
 
-    <!-- Hairline Month Grid -->
-    <div class="grid flex-1 auto-rows-fr grid-cols-7 gap-px bg-slate-200/75 dark:bg-white/[0.08]">
+    <!-- Hairline Month Grid (natural height, scrolls smoothly inside parent) -->
+    <div class="grid grid-cols-7 gap-px bg-slate-200/75 dark:bg-white/[0.08]">
       <div
         v-for="c in cells"
         :key="c.date"
-        class="flex min-h-[104px] cursor-pointer flex-col p-1.5 transition-colors"
+        class="flex min-h-[116px] cursor-pointer flex-col p-1.5 transition-colors"
         :class="[
           dragOverDate === c.date
             ? 'bg-indigo-500/15 ring-2 ring-inset ring-indigo-500/60'
@@ -165,9 +166,14 @@ function onDrop(date: string, e: DragEvent) {
               {{ item.planned ? `${item.appetite}h` : `${item.logged}h` }}
             </span>
           </div>
-          <div v-if="itemsOf(c.date).length > 3" class="px-1 font-mono text-[9px] opacity-55">
+          <button
+            v-if="itemsOf(c.date).length > 3"
+            type="button"
+            class="mt-0.5 inline-flex items-center rounded bg-slate-200/70 px-1.5 py-0.5 font-mono text-[9px] font-medium text-slate-700 hover:bg-indigo-500 hover:text-white dark:bg-white/10 dark:text-slate-200"
+            @click.stop="emit('openDay', c.date)"
+          >
             +{{ itemsOf(c.date).length - 3 }} 条
-          </div>
+          </button>
         </div>
 
         <!-- Bottom: Dual-Color Stacked Capacity Bar (Defect Rose + Task Indigo) -->
