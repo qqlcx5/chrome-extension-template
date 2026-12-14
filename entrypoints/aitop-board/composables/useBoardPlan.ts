@@ -118,6 +118,14 @@ export function useBoardPlan(
     return laneEntries((e) => e.lane !== 'resume' && e.date <= end && entryEndDate(e) >= start);
   });
 
+  /** 当前月网格首尾范围内有交集的所有排期区间，供月视图周行跨天横条渲染 */
+  const monthSpanEntries = computed<PlannedBoardEntry[]>(() => {
+    const first = monthCells.value[0]?.date;
+    const last = monthCells.value[monthCells.value.length - 1]?.date;
+    if (!first || !last) return [];
+    return laneEntries((e) => e.lane !== 'resume' && e.date <= last && entryEndDate(e) >= first);
+  });
+
   const todayEntries = computed(() =>
     laneEntries((e) => e.lane !== 'resume' && entryCoversDate(e, todayStr, state.restDays)),
   );
@@ -570,39 +578,142 @@ export function useBoardPlan(
     );
   }
 
-  /** 按 AITOP 自带的计划开始/完成区间一键排进日历（支持跨天区间） */
+  /** 清空所有当前排期（保留本地工时记录与交接单备注），3 秒恢复干净日历 */
+  function clearAllPlans() {
+    const count = Object.keys(state.plan).length;
+    if (!count) {
+      showToast('当前没有任何排期记录', 'info');
+      return;
+    }
+    for (const key of Object.keys(state.plan)) {
+      delete state.plan[key];
+    }
+    showToast(`已清空 ${count} 条排期，日历已重置`, 'info');
+  }
+
+  /**
+   * 有限产能平准排期（FCS + Heijunka 2 周滚动窗口）：
+   * - 仅排未来 10 个工作日（跳过周末与休息日），其余 60+ 历史单据留在待排期池，绝不把 56 条逾期全砸进今天；
+   * - 每天严格 ≤ 8h：缺陷急诊轨 2h/天 + 研发主轨 6h/天（某轨空闲时另一轨可借用，仍严守总计 ≤ 8h）；
+   * - 自动生成连续跨天区间，日均分摊工时不超载。
+   */
   function planBySchedule() {
-    let added = 0;
-    let updated = 0;
-    for (const item of openItems.value) {
-      const rawStart = item.planStart || item.planEnd;
-      const rawEnd = item.planEnd || item.planStart;
-      if (!rawStart || !dayjs(rawStart).isValid()) continue;
-      const parsedStart = dayjs(rawStart).format('YYYY-MM-DD');
-      const parsedEnd = rawEnd && dayjs(rawEnd).isValid() ? dayjs(rawEnd).format('YYYY-MM-DD') : parsedStart;
+    // 1. 生成未来 10 个有效工作日窗口
+    const windowDays: string[] = [];
+    let cursor = dayjs(todayStr);
+    let guard = 0;
+    while (windowDays.length < 10 && guard < 40) {
+      const ds = cursor.format('YYYY-MM-DD');
+      const dow = cursor.day();
+      if (dow !== 0 && dow !== 6 && !state.restDays.includes(ds)) {
+        windowDays.push(ds);
+      }
+      cursor = cursor.add(1, 'day');
+      guard++;
+    }
+    if (!windowDays.length) {
+      showToast('未来暂无可用工作日', 'warning');
+      return;
+    }
 
-      // 若整个计划区间已早于今天但仍在办，则顺延到今天起步（保留原跨度）；否则保留原区间
-      const span = Math.max(1, dayjs(parsedEnd).diff(dayjs(parsedStart), 'day') + 1);
-      const startDate = parsedEnd < todayStr ? todayStr : parsedStart;
-      const endDate = parsedEnd < todayStr ? dayjs(todayStr).add(span - 1, 'day').format('YYYY-MM-DD') : parsedEnd;
+    // 2. 先清理现有在办排期（保留被顶交接单信息），避免旧的 58 条堆积残留
+    const savedHandoffs = new Map<string, Pick<PlanEntry, 'handoff' | 'nextStep' | 'reason' | 'bumpedCount'>>();
+    for (const [id, entry] of Object.entries(state.plan)) {
+      if (entry.handoff || entry.nextStep || entry.reason) {
+        savedHandoffs.set(id, {
+          handoff: entry.handoff,
+          nextStep: entry.nextStep,
+          reason: entry.reason,
+          bumpedCount: entry.bumpedCount,
+        });
+      }
+      delete state.plan[id];
+    }
 
-      const existing = state.plan[item.objectId];
-      if (existing && existing.lane !== 'resume') continue;
-      const rest = remainingHours(item);
-      const appetite = Math.round(Math.max(0.5, Math.min(40, rest ?? span * 2)) * 10) / 10;
-      const coversToday = startDate <= todayStr && endDate >= todayStr;
+    const totalCap: number[] = windowDays.map(() => Number(GOAL.dailyHours));
+    const defectCap: number[] = windowDays.map(() => 2);
+    const taskCap: number[] = windowDays.map(() => Number(GOAL.dailyHours) - 2);
+
+    const openDefects = openItems.value.filter(isDefect).sort(compareForWork);
+    const openTasks = openItems.value.filter((i) => !isDefect(i)).sort((a, b) => {
+      // 有明确计划开始日的研发任务优先按计划顺序推进，其次走智能优先级
+      const pa = a.planStart || '9999-12-31';
+      const pb = b.planStart || '9999-12-31';
+      if (pa !== pb) return pa.localeCompare(pb);
+      return compareForWork(a, b);
+    });
+
+    let defectPlanned = 0;
+    let taskPlanned = 0;
+
+    function allocateItem(item: AitopItem, trackCap: number[], maxPerDay: number, defaultHours: number): boolean {
+      const rawRem = remainingHours(item);
+      if (rawRem === 0) return false;
+      const need = Math.round(Math.max(0.5, Math.min(32, rawRem ?? defaultHours)) * 10) / 10;
+
+      // 若事项有未来计划开始日且落在窗口内，从不早于该日开始排
+      let minIdx = 0;
+      if (item.planStart && item.planStart > windowDays[0]!) {
+        const idx = windowDays.findIndex((d) => d >= item.planStart!);
+        if (idx === -1) return false; // 计划在 2 周之后，暂留在待排期池
+        minIdx = idx;
+      }
+
+      const startIdx = windowDays.findIndex(
+        (_, i) => i >= minIdx && trackCap[i]! >= 0.5 && totalCap[i]! >= 0.5,
+      );
+      if (startIdx === -1) return false;
+
+      let left = need;
+      let endIdx = startIdx;
+      let allocated = 0;
+
+      for (let i = startIdx; i < windowDays.length && left > 0.01; i++) {
+        const avail = Math.min(trackCap[i]!, totalCap[i]!, maxPerDay);
+        if (avail < 0.5) {
+          if (allocated > 0) break;
+          continue;
+        }
+        const take = Math.round(Math.min(left, avail) * 10) / 10;
+        trackCap[i] = Math.round((trackCap[i]! - take) * 10) / 10;
+        totalCap[i] = Math.round((totalCap[i]! - take) * 10) / 10;
+        left = Math.round((left - take) * 10) / 10;
+        allocated = Math.round((allocated + take) * 10) / 10;
+        endIdx = i;
+      }
+
+      if (allocated <= 0) return false;
+
+      const startDate = windowDays[startIdx]!;
+      const endDate = windowDays[endIdx]!;
+      const saved = savedHandoffs.get(item.objectId);
       setPlan(state, item.objectId, {
         date: startDate,
         endDate: endDate > startDate ? endDate : undefined,
-        lane: coversToday ? 'doing' : 'backlog',
-        appetite,
+        appetite: allocated,
+        lane: startDate <= todayStr && endDate >= todayStr ? 'doing' : 'backlog',
+        ...(saved ?? {}),
       });
-      if (existing) updated++;
-      else added++;
+      return true;
     }
-    const total = added + updated;
+
+    // 第一轮：缺陷吃 2h/天 急诊轨
+    for (const d of openDefects) {
+      if (allocateItem(d, defectCap, 2, 1.5)) defectPlanned++;
+    }
+    // 第二轮：任务吃剩余总产能（默认 6h/天，若当天无缺陷则自动借用空余槽位，严守 ≤ 8h）
+    for (let i = 0; i < windowDays.length; i++) {
+      taskCap[i] = totalCap[i]!;
+    }
+    for (const t of openTasks) {
+      if (allocateItem(t, taskCap, 6, 4)) taskPlanned++;
+    }
+
+    const total = defectPlanned + taskPlanned;
     showToast(
-      total ? `已按 AITOP 计划区间排期 ${total} 条到日历` : '没有带计划日期且未排期的在办事项',
+      total
+        ? `已按有限产能平准排期 2 周：共 ${total} 条（缺陷 ${defectPlanned} / 任务 ${taskPlanned}），每天 ≤ ${GOAL.dailyHours}h`
+        : '未来 2 周内没有可排期的在办事项',
       total ? 'success' : 'info',
     );
   }
@@ -677,6 +788,7 @@ export function useBoardPlan(
     weekLoads,
     entriesByDay,
     weekSpanEntries,
+    monthSpanEntries,
     todayEntries,
     selectedEntries,
     selectedDefects,
@@ -734,6 +846,7 @@ export function useBoardPlan(
     logHours,
     fillToday,
     planBySchedule,
+    clearAllPlans,
     toggleRest,
     applyInterrupt,
     saveHandoff,

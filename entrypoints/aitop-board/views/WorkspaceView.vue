@@ -86,6 +86,7 @@ const emit = defineEmits<{
   (e: 'toggleRest'): void;
   (e: 'fillToday'): void;
   (e: 'planBySchedule'): void;
+  (e: 'clearPlans'): void;
   (e: 'planTo', payload: { objectId: string; date: string }): void;
   (e: 'planRange', payload: { objectId: string; startDate: string; endDate: string }): void;
   (e: 'unplan', objectId: string): void;
@@ -263,23 +264,23 @@ function onDropToSelected(e: DragEvent) {
                 class="!h-6 !w-[88px] !text-[10px]"
                 @update:model-value="(v) => v && emit('update:backlogSort', v as BacklogSort)"
               />
-              <Tooltip content="按 AITOP 事项自带的计划开始/结束日期自动排进日历">
+              <Tooltip content="有限产能平准排期（2 周滚动）：每天严格 ≤8h（缺陷 2h + 研发 6h），其余留在待排期不堆积">
                 <Button
                   variant="secondary"
                   size="sm"
                   icon="i-lucide-calendar-check"
-                  class="!h-6 !rounded-md !px-1.5 !text-[10px]"
+                  class="shrink-0 whitespace-nowrap !h-6 !rounded-md !px-1.5 !text-[10px]"
                   :disabled="!backlogAllCount"
                   @click="emit('planBySchedule')"
                 >
-                  按计划排
+                  平准排2周
                 </Button>
               </Tooltip>
               <Button
                 variant="secondary"
                 size="sm"
                 icon="i-lucide-sparkles"
-                class="!h-6 !rounded-md !px-1.5 !text-[10px]"
+                class="shrink-0 whitespace-nowrap !h-6 !rounded-md !px-1.5 !text-[10px]"
                 :disabled="restToday || !backlogAllCount"
                 @click="emit('fillToday')"
               >

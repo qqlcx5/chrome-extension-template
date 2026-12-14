@@ -17,6 +17,7 @@ const props = defineProps<{
   weekLoads: Record<string, DayLoad>;
   entriesByDay: Record<string, Array<{ item: AitopItem; entry: PlanEntry }>>;
   weekSpanEntries: Array<{ item: AitopItem; entry: PlanEntry }>;
+  monthSpanEntries: Array<{ item: AitopItem; entry: PlanEntry }>;
   monthCells: Array<{ date: string; inMonth: boolean }>;
   monthLoads: Record<string, DayLoad>;
   planCounts: Record<string, number>;
@@ -34,6 +35,7 @@ const emit = defineEmits<{
   (e: 'goToday'): void;
   (e: 'toggleRest'): void;
   (e: 'planBySchedule'): void;
+  (e: 'clearPlans'): void;
   (e: 'dropItem', payload: { objectId: string; date: string }): void;
   (e: 'shiftInterval', payload: { objectId: string; startDelta: number; endDelta: number }): void;
   (e: 'adjustSpan', payload: { objectId: string; delta: number }): void;
@@ -144,7 +146,7 @@ function onSelect(date: string, openDrawer = false) {
             :options="KIND_OPTIONS"
             @update:model-value="(v) => v && (kindFilter = v as 'all' | 'defect' | 'task')"
           />
-          <Tooltip content="按 AITOP 事项自带的计划开始/完成日期自动排进日历">
+          <Tooltip content="有限产能平准排期（2 周滚动）：每天严格 ≤8h（缺陷 2h + 研发 6h），自动生成不重叠跨天区间">
             <Button
               variant="secondary"
               size="sm"
@@ -152,7 +154,18 @@ function onSelect(date: string, openDrawer = false) {
               class="shrink-0 whitespace-nowrap !h-7 !rounded-lg !text-[11px]"
               @click="emit('planBySchedule')"
             >
-              按计划排
+              平准排 2 周
+            </Button>
+          </Tooltip>
+          <Tooltip content="清空当前所有排期（保留工时记录），一键重置干净日历">
+            <Button
+              variant="ghost"
+              size="sm"
+              icon="i-lucide-trash-2"
+              class="shrink-0 whitespace-nowrap !h-7 !rounded-lg !px-2 !text-[11px] opacity-75 hover:!opacity-100"
+              @click="emit('clearPlans')"
+            >
+              清空
             </Button>
           </Tooltip>
           <Button
@@ -212,13 +225,14 @@ function onSelect(date: string, openDrawer = false) {
           :interrupts="interruptByDate"
           :totals="monthTotals"
           :day-items="dayItems"
+          :span-entries="monthSpanEntries"
           :rest-days="restDays"
           :selected="selected"
           :today-str="todayStr"
           :kind-filter="kindFilter"
           @select="(d) => onSelect(d, false)"
           @open-day="(d) => onSelect(d, true)"
-          @drop-item="emit('dropItem', $event)"
+          @shift-interval="emit('shiftInterval', $event)"
           @open-item="(id) => emit('openInWorkspace', selected, id)"
         />
       </div>
