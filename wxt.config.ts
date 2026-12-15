@@ -50,6 +50,7 @@ export default defineConfig({
       'alarms',
       'cookies',
       'tabs',
+      'scripting',
     ],
     host_permissions: [
       'https://qoder.com/*',

@@ -3,8 +3,10 @@ import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { sendToBackground } from '@/utils/messaging';
 import { browser } from 'wxt/browser';
 import type { QoderDashboardData } from '@/types/qoder';
+import AitmsExporterApp from '../aitms/AitmsExporterApp.vue';
 
 const isQoderSite = window.location.hostname === 'qoder.com' || window.location.hostname.endsWith('.qoder.com');
+const isAitmsSite = window.location.hostname === 'aitms.anta.com';
 const enabled = ref(false);
 const dashboard = ref<QoderDashboardData | null>(null);
 const loading = ref(false);
@@ -186,6 +188,7 @@ onUnmounted(() => {
 </script>
 
 <template>
+  <AitmsExporterApp v-if="isAitmsSite" />
   <div
     v-if="isQoderSite && enabled"
     ref="capsuleRef"

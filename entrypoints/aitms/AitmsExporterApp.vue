@@ -1,15 +1,12 @@
 <script lang="ts" setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { browser } from 'wxt/browser';
-import {
-  Badge,
-  Button,
-  Input,
-  Progress,
-  SegmentedControl,
-  Switch,
-} from '@/components/ui';
-import type { SegmentOption } from '@/components/ui/SegmentedControl.vue';
+import Badge from '@/components/ui/Badge.vue';
+import Button from '@/components/ui/Button.vue';
+import Input from '@/components/ui/Input.vue';
+import Progress from '@/components/ui/Progress.vue';
+import SegmentedControl, { type SegmentOption } from '@/components/ui/SegmentedControl.vue';
+import Switch from '@/components/ui/Switch.vue';
 import {
   fetchAitmsModuleCases,
   fetchAitmsModuleTree,
@@ -36,19 +33,20 @@ const DOCK_THRESHOLD = 32;
 
 function checkIsCasePage(): boolean {
   const hash = window.location.hash || '';
-  return hash.startsWith('#/manual/case');
+  const path = window.location.pathname || '';
+  return /case/i.test(hash) || /case/i.test(path);
 }
 
 const isCasePage = ref(checkIsCasePage());
 
-// Floating Edge Dock state
+// Floating Edge Dock state — 默认放在「用例列表」上方空白工具栏区域，一眼可见且支持自由拖拽与贴边收纳
 const capsuleRef = ref<HTMLElement | null>(null);
 const pos = ref({
-  x: Math.max(16, window.innerWidth - 320),
-  y: 92,
+  x: Math.max(320, window.innerWidth - 380),
+  y: 54,
   isDocked: false,
   dockSide: 'right' as 'left' | 'right',
-  topPercent: 0.12,
+  topPercent: 0.08,
 });
 const isCollapsed = ref(false);
 const isDragging = ref(false);
@@ -232,7 +230,82 @@ function onClickCapture(e: MouseEvent) {
   }
 }
 
+function extractTreeNodeLabel(treeNodeEl: Element): string {
+  const content = treeNodeEl.querySelector(':scope > .el-tree-node__content');
+  if (!content) return '';
+  // Prefer dedicated title/label span if present, fallback to first non-numeric line of innerText
+  const titleEl = content.querySelector('.node-title, .custom-tree-node > span:first-child, .el-tree-node__label');
+  const raw = (titleEl?.textContent || content.textContent || '').trim();
+  if (!raw) return '';
+  // Strip trailing case count (e.g. "市场一般投诉 285" or "市场一般投诉\n285")
+  return raw.replace(/[\s\n]+\d+\s*$/, '').trim();
+}
+
+function readSelectedModuleFromDom(): AitmsSelectedModule | null {
+  const currentEl = document.querySelector('.el-tree-node.is-current');
+  if (!currentEl) return null;
+
+  const segments: string[] = [];
+  let cursor: Element | null = currentEl;
+  while (cursor) {
+    const label = extractTreeNodeLabel(cursor);
+    if (label) segments.unshift(label);
+    cursor = cursor.parentElement?.closest('.el-tree-node') ?? null;
+  }
+
+  if (segments.length === 0) return null;
+
+  // Remove root wrapper "全部用例" if it is just the root parent
+  const leafName = segments[segments.length - 1] ?? '全部用例';
+  if (leafName === '全部用例') {
+    const allMod = modules.value.find((m) => m.isAll);
+    return (
+      allMod ?? {
+        id: '-1',
+        name: '全部用例',
+        path: '/全部用例',
+        caseNum: 0,
+        descendantIds: [],
+        isAll: true,
+      }
+    );
+  }
+
+  const normalizedSegments = segments[0] === '全部用例' ? segments.slice(1) : segments;
+  const fullPath = `/${normalizedSegments.join('/')}`;
+
+  // Match against API-loaded module tree for exact id & descendantIds
+  const exactPathMatch = modules.value.find((m) => m.path === fullPath);
+  if (exactPathMatch) return exactPathMatch;
+
+  const suffixMatch = modules.value.find(
+    (m) => m.name === leafName && m.path.endsWith(fullPath),
+  );
+  if (suffixMatch) return suffixMatch;
+
+  const nameMatch = modules.value.find((m) => m.name === leafName);
+  if (nameMatch) return nameMatch;
+
+  return {
+    id: '-1',
+    name: leafName,
+    path: fullPath,
+    caseNum: 0,
+    descendantIds: [],
+    isAll: false,
+  };
+}
+
+function syncSelectedModuleFromDom() {
+  const domMod = readSelectedModuleFromDom();
+  if (domMod) {
+    pageSelectedModule.value = domMod;
+    manualModuleId.value = null;
+  }
+}
+
 function requestPageSelectedModule() {
+  syncSelectedModuleFromDom();
   window.postMessage(
     { channel: BRIDGE_CHANNEL, type: 'REQUEST_SELECTED_MODULE' },
     window.location.origin,
@@ -246,6 +319,7 @@ async function loadModuleTree(silent = false) {
   try {
     const tree = await fetchAitmsModuleTree();
     modules.value = flattenModuleTree(tree);
+    syncSelectedModuleFromDom();
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     treeError.value = msg;
@@ -418,40 +492,58 @@ function handleBridgeMessage(event: MessageEvent) {
   const msg = event.data as {
     channel?: string;
     type?: string;
-    payload?: AitmsSelectedModule | null;
+    payload?: AitmsSelectedModule | string | null;
   } | null;
   if (msg?.channel !== BRIDGE_CHANNEL) return;
-  if (msg.type === 'SELECTED_MODULE_STATE' && msg.payload) {
+  if (msg.type === 'ROUTE_CHANGED') {
+    syncRouteState();
+    return;
+  }
+  if (msg.type === 'SELECTED_MODULE_STATE' && msg.payload && typeof msg.payload === 'object') {
     pageSelectedModule.value = msg.payload;
     // When user clicks a new module in AITMS left tree, follow it automatically
     manualModuleId.value = null;
   }
 }
 
-function handleHashChange() {
-  isCasePage.value = checkIsCasePage();
-  if (isCasePage.value) {
+let lastCheckedHref = window.location.href;
+let routeWatchTimer: ReturnType<typeof setInterval> | null = null;
+
+function syncRouteState() {
+  const next = checkIsCasePage();
+  const changed = next !== isCasePage.value;
+  isCasePage.value = next;
+  if (next && changed) {
     setTimeout(() => requestPageSelectedModule(), 300);
+  }
+}
+
+function clampPositionToViewport() {
+  const vw = window.innerWidth || 1280;
+  const vh = window.innerHeight || 720;
+  const w = capsuleRef.value?.offsetWidth || 300;
+  const h = capsuleRef.value?.offsetHeight || 40;
+  if (pos.value.isDocked) {
+    pos.value.x = pos.value.dockSide === 'right' ? Math.max(0, vw - w) : 0;
+    pos.value.y = Math.max(8, Math.min(vh - h - 8, pos.value.topPercent * vh));
+  } else {
+    pos.value.x = Math.max(8, Math.min(Math.max(8, vw - w - 8), pos.value.x));
+    pos.value.y = Math.max(8, Math.min(Math.max(8, vh - h - 8), pos.value.y));
   }
 }
 
 let resizeTimer: ReturnType<typeof setTimeout> | null = null;
 function handleResize() {
   if (resizeTimer) clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => {
-    const w = capsuleRef.value?.offsetWidth || 280;
-    const h = capsuleRef.value?.offsetHeight || 40;
-    if (pos.value.isDocked) {
-      pos.value.x = pos.value.dockSide === 'right' ? window.innerWidth - w : 0;
-      pos.value.y = Math.max(
-        8,
-        Math.min(window.innerHeight - h - 8, pos.value.topPercent * window.innerHeight),
-      );
-    } else {
-      pos.value.x = Math.max(0, Math.min(window.innerWidth - w, pos.value.x));
-      pos.value.y = Math.max(8, Math.min(window.innerHeight - h - 8, pos.value.y));
-    }
-  }, 120);
+  resizeTimer = setTimeout(clampPositionToViewport, 120);
+}
+
+function handleDocumentClick(event: MouseEvent) {
+  const target = event.target as Element | null;
+  if (target?.closest('.el-tree-node__content, .el-tree')) {
+    setTimeout(() => syncSelectedModuleFromDom(), 120);
+    setTimeout(() => syncSelectedModuleFromDom(), 400);
+  }
 }
 
 onMounted(async () => {
@@ -463,21 +555,38 @@ onMounted(async () => {
   if (saved[OPT_STORAGE_KEY]) {
     options.value = { ...DEFAULT_AITMS_EXPORT_OPTIONS, ...saved[OPT_STORAGE_KEY] };
   }
+  clampPositionToViewport();
+  syncRouteState();
 
   window.addEventListener('message', handleBridgeMessage);
-  window.addEventListener('hashchange', handleHashChange);
+  window.addEventListener('hashchange', syncRouteState);
+  window.addEventListener('popstate', syncRouteState);
   window.addEventListener('resize', handleResize);
+  document.addEventListener('click', handleDocumentClick, true);
+
+  // Fallback watcher for SPA history.pushState navigation
+  routeWatchTimer = setInterval(() => {
+    if (window.location.href !== lastCheckedHref) {
+      lastCheckedHref = window.location.href;
+      syncRouteState();
+    }
+  }, 600);
+
+  console.info('[AITMS-MD] Exporter UI ready on', window.location.href);
 
   if (isCasePage.value) {
-    requestPageSelectedModule();
-    setTimeout(() => requestPageSelectedModule(), 1000);
+    void loadModuleTree(true);
+    setTimeout(() => requestPageSelectedModule(), 800);
   }
 });
 
 onUnmounted(() => {
   window.removeEventListener('message', handleBridgeMessage);
-  window.removeEventListener('hashchange', handleHashChange);
+  window.removeEventListener('hashchange', syncRouteState);
+  window.removeEventListener('popstate', syncRouteState);
   window.removeEventListener('resize', handleResize);
+  document.removeEventListener('click', handleDocumentClick, true);
+  if (routeWatchTimer) clearInterval(routeWatchTimer);
   if (collapseTimer) clearTimeout(collapseTimer);
   if (toastTimer) clearTimeout(toastTimer);
   if (resizeTimer) clearTimeout(resizeTimer);

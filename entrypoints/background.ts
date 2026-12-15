@@ -692,4 +692,36 @@ export default defineBackground(() => {
       return { success: false, error: err.message };
     }
   });
+
+  // 自动确保 AITMS 页面已挂载导出悬浮条（兼容 wxt dev 热重载与已打开的旧标签页）
+  async function ensureAitmsExporterInjected(tabId: number) {
+    try {
+      const [{ result: alreadyMounted } = { result: false }] = await browser.scripting.executeScript({
+        target: { tabId },
+        func: () => Boolean(document.querySelector('wxt-shadow-ui')),
+      });
+      if (alreadyMounted) return;
+      await browser.scripting.executeScript({
+        target: { tabId },
+        files: ['/content-scripts/content.js'],
+      });
+    } catch (err) {
+      console.warn('[Background] ensureAitmsExporterInjected skipped:', err);
+    }
+  }
+
+  browser.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+    if (changeInfo.status === 'complete' && tab.url?.startsWith('https://aitms.anta.com/')) {
+      void ensureAitmsExporterInjected(tabId);
+    }
+  });
+
+  void browser.tabs
+    .query({ url: 'https://aitms.anta.com/*' })
+    .then((tabs) => {
+      for (const tab of tabs) {
+        if (tab.id !== undefined) void ensureAitmsExporterInjected(tab.id);
+      }
+    })
+    .catch(() => {});
 });
