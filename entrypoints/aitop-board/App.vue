@@ -13,7 +13,11 @@ import { useAitopData } from './composables/useAitopData';
 import { useBoardPlan, type BoardEntry } from './composables/useBoardPlan';
 import { useBoardActions } from './composables/useBoardActions';
 import TopNav, { type MainTab } from './components/TopNav.vue';
+import SidebarRail from './components/SidebarRail.vue';
+import CommandPalette from './components/CommandPalette.vue';
+import ShutdownDialog from './components/ShutdownDialog.vue';
 import TelemetryBar from './components/TelemetryBar.vue';
+import { formatAiVerifyPrompt, formatDailyReport, formatKeysList } from './utils/exportText';
 import type { InspectorTab } from './components/TaskInspector.vue';
 import SettingsDialog from './components/SettingsDialog.vue';
 import InterruptDialog from './components/InterruptDialog.vue';
@@ -54,6 +58,8 @@ const inspectorTab = ref<InspectorTab>('detail');
 const mobilePane = ref<MobilePane>('today');
 const openDrawerTick = ref(0);
 const settingsOpen = ref(false);
+const paletteOpen = ref(false);
+const shutdownOpen = ref(false);
 const interruptTarget = ref<AitopItem | null>(null);
 const handoffTarget = ref<BoardEntry | null>(null);
 const transitionTarget = ref<AitopItem | null>(null);
@@ -162,7 +168,60 @@ function openItemDetail(key: string) {
   openBoard(itemDetailPageUrl(data.settings.value.workspaceKey, { key }));
 }
 
+async function copyDayItems(mode: 'keys' | 'ai' | 'report', useToday = false) {
+  const targetDate = useToday ? plan.todayStr : plan.selected.value;
+  const targetItems = useToday
+    ? plan.todayEntries.value.map((e) => e.item)
+    : [...plan.selectedEntries.value.map((e) => e.item), ...plan.selectedUnplanned.value];
+
+  if (!targetItems.length) {
+    showToast(`${targetDate} 暂无可复制的事项`, 'info');
+    return;
+  }
+
+  const ctx = {
+    date: targetDate,
+    workspaceKey: data.settings.value.workspaceKey,
+    localHoursOf: (id: string) => state.logs[targetDate]?.[id] ?? 0,
+  };
+
+  const text =
+    mode === 'keys'
+      ? formatKeysList(targetItems)
+      : mode === 'ai'
+        ? formatAiVerifyPrompt(targetItems, ctx)
+        : formatDailyReport(targetItems, ctx);
+
+  await navigator.clipboard.writeText(text);
+  const label = mode === 'keys' ? 'Key + 标题清单' : mode === 'ai' ? 'AI 核查 Prompt' : '今日日报';
+  showToast(`已复制 ${targetItems.length} 条事项的「${label}」`);
+}
+
+function handlePaletteCommand(cmd: string) {
+  if (cmd === 'copy-keys') void copyDayItems('keys', true);
+  else if (cmd === 'copy-ai-prompt') void copyDayItems('ai', true);
+  else if (cmd === 'open-shutdown') shutdownOpen.value = true;
+  else if (cmd === 'plan-fcs') plan.planBySchedule();
+  else if (cmd === 'fill-today') plan.fillToday();
+  else if (cmd === 'clear-plans') plan.clearAllPlans();
+  else if (cmd === 'refresh') void data.refresh();
+  else if (cmd === 'tab-workspace') {
+    activeTab.value = 'workspace';
+    inspectorTab.value = 'detail';
+  } else if (cmd === 'tab-calendar') activeTab.value = 'calendar';
+  else if (cmd === 'tab-insights') activeTab.value = 'insights';
+  else if (cmd === 'open-reconcile') openReconcile();
+  else if (cmd === 'toggle-dark') toggleDark();
+  else if (cmd === 'open-settings') settingsOpen.value = true;
+}
+
 useEventListener(window, 'keydown', (e: KeyboardEvent) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    paletteOpen.value = !paletteOpen.value;
+    return;
+  }
+
   const target = e.target as HTMLElement | null;
   const inInput =
     target?.tagName === 'INPUT' ||
@@ -171,11 +230,19 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
 
   if (e.key === '/' && !inInput && activeTab.value === 'workspace') {
     e.preventDefault();
-    topNavRef.value?.focusSearch();
+    paletteOpen.value = true;
     return;
   }
 
-  if (inInput || settingsOpen.value || interruptTarget.value || handoffTarget.value || transitionTarget.value) {
+  if (
+    inInput ||
+    paletteOpen.value ||
+    shutdownOpen.value ||
+    settingsOpen.value ||
+    interruptTarget.value ||
+    handoffTarget.value ||
+    transitionTarget.value
+  ) {
     return;
   }
 
@@ -236,60 +303,93 @@ onMounted(async () => {
 
 <template>
   <TooltipProvider :delay-duration="150">
-    <div class="qoder-shell flex h-screen flex-col overflow-hidden transition-colors duration-200">
-      <TopNav
-        ref="topNavRef"
-        :popup="popup"
-        v-model:active-tab="activeTab"
-        v-model:search-query="plan.searchQuery.value"
-        :source="data.source.value"
-        :source-label="data.sourceLabel.value"
-        :synced-at="data.syncedAt.value"
-        :cache-age-label="data.cacheAgeLabel.value"
-        :is-cache-stale="data.isCacheStale.value"
-        :has-error="!!data.error.value"
+    <div class="qoder-shell flex h-screen overflow-hidden transition-colors duration-200">
+      <!-- Desktop Left Icon Navigation Rail (>=1024px) -->
+      <SidebarRail
+        :active-tab="activeTab"
+        :reconcile-active="activeTab === 'workspace' && inspectorTab === 'reconcile'"
+        :gap-count="actions.gapCount.value"
         :loading="data.loading.value"
         :is-dark="isDark"
-        :gap-count="actions.gapCount.value"
+        :is-cache-stale="data.isCacheStale.value"
+        :has-error="!!data.error.value"
+        :source="data.source.value"
+        @update:active-tab="
+          (v) => {
+            activeTab = v;
+            if (v === 'workspace' && inspectorTab === 'reconcile') inspectorTab = 'detail';
+          }
+        "
+        @open-reconcile="openReconcile"
+        @open-shutdown="shutdownOpen = true"
+        @open-palette="paletteOpen = true"
         @refresh="data.refresh()"
         @toggle-dark="toggleDark()"
         @open-settings="settingsOpen = true"
         @open-board="openBoard(REPAIR_BOARD)"
-        @open-full-page="openFullPage"
-        @open-reconcile="openReconcile"
       />
 
-      <TelemetryBar
-        v-if="activeTab !== 'insights'"
-        :progress="plan.progress.value"
-        :clearance="plan.clearance.value"
-        :wip="plan.wip.value"
-        :rest-today="plan.restToday.value"
-        :next-up="plan.nextUp.value"
-        :blocked-count="plan.backlogKinds.value.blocked"
-        :defect-count="openDefectCount"
-        :task-count="openTaskCount"
-        :bumped="plan.bumped.value"
-        :unlogged="plan.unlogged.value"
-        :gap-count="actions.gapCount.value"
-        :total-gap-hours="actions.totalGapHours.value"
-        @focus-next="focusNextUp"
-        @filter-blocked="filterAndFocus('blocked')"
-        @filter-bumped="filterAndFocus('bumped')"
-        @filter-kind="
-          (kind) => {
+      <!-- Main Column -->
+      <div class="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <!-- Narrow / Popup Top Navigation (<1024px) -->
+        <TopNav
+          ref="topNavRef"
+          :popup="popup"
+          v-model:active-tab="activeTab"
+          v-model:search-query="plan.searchQuery.value"
+          :source="data.source.value"
+          :source-label="data.sourceLabel.value"
+          :synced-at="data.syncedAt.value"
+          :cache-age-label="data.cacheAgeLabel.value"
+          :is-cache-stale="data.isCacheStale.value"
+          :has-error="!!data.error.value"
+          :loading="data.loading.value"
+          :is-dark="isDark"
+          :gap-count="actions.gapCount.value"
+          @refresh="data.refresh()"
+          @toggle-dark="toggleDark()"
+          @open-settings="settingsOpen = true"
+          @open-board="openBoard(REPAIR_BOARD)"
+          @open-full-page="openFullPage"
+          @open-reconcile="openReconcile"
+        />
+
+        <!-- Single Unified Telemetry + Command Bar -->
+        <TelemetryBar
+          :progress="plan.progress.value"
+          :clearance="plan.clearance.value"
+          :wip="plan.wip.value"
+          :rest-today="plan.restToday.value"
+          :next-up="plan.nextUp.value"
+          :blocked-count="plan.backlogKinds.value.blocked"
+          :defect-count="openDefectCount"
+          :task-count="openTaskCount"
+          :bumped="plan.bumped.value"
+          :unlogged="plan.unlogged.value"
+          :gap-count="actions.gapCount.value"
+          :total-gap-hours="actions.totalGapHours.value"
+          :cache-age-label="data.cacheAgeLabel.value"
+          :is-cache-stale="data.isCacheStale.value"
+          :loading="data.loading.value"
+          @focus-next="focusNextUp"
+          @filter-blocked="filterAndFocus('blocked')"
+          @filter-bumped="filterAndFocus('bumped')"
+          @filter-kind="
+            (kind) => {
+              activeTab = 'workspace';
+              mobilePane = 'backlog';
+              plan.backlogKind.value = plan.backlogKind.value === kind ? 'all' : kind;
+            }
+          "
+          @go-today="
             activeTab = 'workspace';
-            mobilePane = 'backlog';
-            plan.backlogKind.value = plan.backlogKind.value === kind ? 'all' : kind;
-          }
-        "
-        @go-today="
-          activeTab = 'workspace';
-          mobilePane = 'today';
-          plan.goToday();
-        "
-        @open-reconcile="openReconcile"
-      />
+            mobilePane = 'today';
+            plan.goToday();
+          "
+          @open-reconcile="openReconcile"
+          @open-palette="paletteOpen = true"
+          @refresh="data.refresh()"
+        />
 
       <!-- Slim Error Banner -->
       <div
@@ -319,6 +419,7 @@ onMounted(async () => {
         v-model:mobile-pane="mobilePane"
         v-model:search-query="plan.searchQuery.value"
         :open-drawer-tick="openDrawerTick"
+        :workspace-key="data.settings.value.workspaceKey"
         :loading="data.loading.value"
         :days="plan.days.value"
         :week-loads="plan.weekLoads.value"
@@ -359,6 +460,7 @@ onMounted(async () => {
         :writing-all="actions.writingAll.value"
         :saving-plan-hours="actions.savingPlanHours.value"
         :saving-solution="actions.savingSolution.value"
+        :is-snoozed="plan.isItemSnoozed"
         :needs-transition="plan.needsTransition"
         :local-hours="plan.localHours"
         :remote-hours="plan.remoteHours"
@@ -379,6 +481,7 @@ onMounted(async () => {
         @plan-to="({ objectId, date }) => plan.planTo(objectId, date)"
         @plan-range="({ objectId, startDate, endDate }) => plan.setPlanRange(objectId, startDate, endDate)"
         @unplan="plan.unplan"
+        @toggle-snooze="plan.toggleItemSnooze"
         @appetite="({ objectId, hours }) => plan.setAppetite(objectId, hours)"
         @log="({ objectId, delta }) => plan.logHours(objectId, delta)"
         @write="(objectId) => actions.writeHours(objectId, plan.selected.value, plan.localHours(objectId))"
@@ -390,6 +493,8 @@ onMounted(async () => {
         @interrupt="(item) => (interruptTarget = item)"
         @handoff="(entry) => (handoffTarget = entry)"
         @open-external="openItemDetail"
+        @copy-day="(mode) => copyDayItems(mode, false)"
+        @open-shutdown="shutdownOpen = true"
         @copy-pending="actions.copyPending"
         @write-row="(row) => actions.writeHours(row.objectId, row.date, row.local)"
         @dismiss-row="dismissReconcileRow"
@@ -452,6 +557,44 @@ onMounted(async () => {
       />
 
       <!-- Modals & Feedback -->
+      <CommandPalette
+        :open="paletteOpen"
+        :items="[...plan.openItems.value, ...plan.snoozedItems.value]"
+        @update:open="(v) => (paletteOpen = v)"
+        @select-item="
+          (id) => {
+            activeTab = 'workspace';
+            selectItem(id);
+            openDrawerTick++;
+          }
+        "
+        @plan-today="(id) => plan.planTo(id, plan.todayStr)"
+        @transition="(item) => (transitionTarget = item)"
+        @open-external="openItemDetail"
+        @command="handlePaletteCommand"
+      />
+
+      <ShutdownDialog
+        :open="shutdownOpen"
+        :today-str="plan.todayStr"
+        :today-load="plan.todayLoad.value"
+        :today-items="plan.todayEntries.value.map((e) => e.item)"
+        :all-items="data.items.value"
+        :reconcile-rows="actions.reconcileRows.value"
+        :writing-all="actions.writingAll.value"
+        :local-hours-of="(id) => state.logs[plan.todayStr]?.[id] ?? 0"
+        @update:open="(v) => (shutdownOpen = v)"
+        @log="({ objectId, delta }) => setLocalLog(state, plan.todayStr, objectId, Math.max(0, (state.logs[plan.todayStr]?.[objectId] ?? 0) + delta))"
+        @plan-today="(id) => plan.planTo(id, plan.todayStr)"
+        @transition="(item) => (transitionTarget = item)"
+        @write-row="(row) => actions.writeHours(row.objectId, row.date, row.local)"
+        @dismiss-row="dismissReconcileRow"
+        @write-all="actions.writeAllPending"
+        @copy-keys="copyDayItems('keys', true)"
+        @copy-ai-prompt="copyDayItems('ai', true)"
+        @copy-report="copyDayItems('report', true)"
+      />
+
       <SettingsDialog
         :open="settingsOpen"
         :settings="data.settings.value"
@@ -487,6 +630,7 @@ onMounted(async () => {
       />
 
       <Toast :show="toast.show" :message="toast.message" :type="toast.type" :icon="TOAST_ICONS[toast.type]" />
+      </div>
     </div>
   </TooltipProvider>
 </template>

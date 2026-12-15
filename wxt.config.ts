@@ -54,6 +54,7 @@ export default defineConfig({
     host_permissions: [
       'https://qoder.com/*',
       'https://aitop.anta.com/*',
+      'https://aitms.anta.com/*',
       'http://127.0.0.1:8787/*',
     ],
     commands: {

@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import { computed } from 'vue';
-import { Button, Progress, Tooltip } from '@/components/ui';
+import { Button, Kbd, Progress, Tooltip } from '@/components/ui';
 import { GOAL, type Clearance, type TodayProgress } from '@/services/aitop/goal';
 import { RULES, type PlanAlert, type WipStatus } from '@/services/aitop/plan';
 import type { AitopItem } from '@/types/aitop';
@@ -18,6 +18,9 @@ const props = defineProps<{
   unlogged: PlanAlert[];
   gapCount: number;
   totalGapHours: number;
+  cacheAgeLabel?: string;
+  isCacheStale?: boolean;
+  loading?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -27,6 +30,8 @@ const emit = defineEmits<{
   (e: 'filterKind', kind: 'defect' | 'task'): void;
   (e: 'goToday'): void;
   (e: 'openReconcile'): void;
+  (e: 'openPalette'): void;
+  (e: 'refresh'): void;
 }>();
 
 const pct = computed(() => {
@@ -190,11 +195,35 @@ const wipOver = computed(() => props.wip.overTask || props.wip.overDefect);
         variant="ghost"
         size="sm"
         icon="i-lucide-sparkles"
-        class="!h-6 !max-w-[220px] !rounded-md !bg-slate-200/70 !px-2 !text-[11px] hover:!bg-slate-200 dark:!bg-white/[0.08] dark:hover:!bg-white/[0.14]"
+        class="shrink-0 whitespace-nowrap !h-6 !max-w-[200px] !rounded-md !bg-slate-200/70 !px-2 !text-[11px] hover:!bg-slate-200 dark:!bg-white/[0.08] dark:hover:!bg-white/[0.14]"
         @click="emit('focusNext')"
       >
-        <span class="truncate">建议下一条：{{ nextUp.item.key }}</span>
+        <span class="truncate">下一条：{{ nextUp.item.key }}</span>
       </Button>
+
+      <!-- Desktop Unified Command Palette Trigger + Sync Freshness (>=1024px replaces TopNav) -->
+      <button
+        type="button"
+        class="hidden h-7 shrink-0 items-center gap-2 rounded-lg border border-slate-200/90 bg-white px-2.5 text-[11px] text-slate-500 transition-colors hover:border-slate-300 hover:text-slate-800 lg:inline-flex dark:border-white/[0.1] dark:bg-white/[0.04] dark:text-slate-300 dark:hover:bg-white/[0.08]"
+        @click="emit('openPalette')"
+      >
+        <i class="i-lucide-search h-3.5 w-3.5 opacity-60" />
+        <span>搜索或命令…</span>
+        <Kbd class="!text-[9px] opacity-70">⌘K</Kbd>
+      </button>
+
+      <button
+        v-if="cacheAgeLabel"
+        type="button"
+        class="hidden h-7 shrink-0 items-center gap-1.5 rounded-lg border border-slate-200/80 bg-white/80 px-2 font-mono text-[10px] transition-colors hover:bg-slate-100 lg:inline-flex dark:border-white/[0.08] dark:bg-white/[0.04] dark:hover:bg-white/[0.08]"
+        :class="isCacheStale ? 'text-amber-600 dark:text-amber-300' : 'opacity-70'"
+        :disabled="loading"
+        title="点击或按 R 键同步最新数据"
+        @click="emit('refresh')"
+      >
+        <i class="i-lucide-refresh-cw h-3 w-3" :class="loading ? 'animate-spin text-indigo-500' : ''" />
+        <span>{{ loading ? '同步中…' : cacheAgeLabel }}</span>
+      </button>
     </div>
   </div>
 </template>

@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import { computed, reactive, ref, watch } from 'vue';
 import dayjs from 'dayjs';
-import { Badge, Button, Empty, Input, SegmentedControl, Select, Skeleton, Tooltip } from '@/components/ui';
+import { Badge, Button, DropdownMenu, Empty, Input, SegmentedControl, Select, Skeleton, Tooltip } from '@/components/ui';
 import type { AitopItem, DayItem } from '@/types/aitop';
 import type { DayLoad } from '@/services/aitop/plan';
 import { isDefect, itemLoggedOn } from '@/services/aitop/plan';
@@ -23,6 +23,7 @@ export type MobilePane = 'today' | 'backlog' | 'reconcile';
 
 const props = defineProps<{
   loading?: boolean;
+  workspaceKey?: string;
   searchQuery?: string;
   mobilePane?: MobilePane;
   openDrawerTick?: number;
@@ -45,7 +46,7 @@ const props = defineProps<{
   backlogGroups: BacklogGroup[];
   backlogFilteredCount: number;
   backlogAllCount: number;
-  backlogKinds: { unplanned: number; later: number; bumped: number; blocked: number };
+  backlogKinds: { unplanned: number; later: number; bumped: number; blocked: number; snoozed: number };
   backlogHours: number;
   backlogNoEstimate: number;
   backlogNote: (e: BoardEntry) => { text: string; warn?: boolean } | undefined;
@@ -65,6 +66,7 @@ const props = defineProps<{
   writingAll: boolean;
   savingPlanHours: boolean;
   savingSolution: boolean;
+  isSnoozed: (objectId: string) => boolean;
   needsTransition: (item: AitopItem) => boolean;
   localHours: (objectId: string) => number;
   remoteHours: (item: AitopItem) => number;
@@ -90,6 +92,7 @@ const emit = defineEmits<{
   (e: 'planTo', payload: { objectId: string; date: string }): void;
   (e: 'planRange', payload: { objectId: string; startDate: string; endDate: string }): void;
   (e: 'unplan', objectId: string): void;
+  (e: 'toggleSnooze', objectId: string): void;
   (e: 'appetite', payload: { objectId: string; hours: number }): void;
   (e: 'log', payload: { objectId: string; delta: number }): void;
   (e: 'write', objectId: string): void;
@@ -101,6 +104,8 @@ const emit = defineEmits<{
   (e: 'interrupt', item: AitopItem): void;
   (e: 'handoff', entry: BoardEntry): void;
   (e: 'openExternal', key: string): void;
+  (e: 'copyDay', mode: 'keys' | 'ai' | 'report'): void;
+  (e: 'openShutdown'): void;
   (e: 'copyPending'): void;
   (e: 'writeRow', row: ReconcileItem): void;
   (e: 'dismissRow', row: ReconcileItem): void;
@@ -180,6 +185,9 @@ const FILTERS = computed<Array<{ key: BacklogFilter; label: string; count: numbe
   { key: 'bumped', label: '被顶', count: props.backlogKinds.bumped, warn: props.backlogKinds.bumped > 0 },
   { key: 'blocked', label: '待扭转', count: props.backlogKinds.blocked, warn: props.backlogKinds.blocked > 0 },
   { key: 'later', label: '已排以后', count: props.backlogKinds.later },
+  ...(props.backlogKinds.snoozed > 0
+    ? [{ key: 'snoozed' as BacklogFilter, label: '已挂起', count: props.backlogKinds.snoozed }]
+    : []),
 ]);
 
 const targetDateLabel = computed(() =>
@@ -392,7 +400,7 @@ function onDropToSelected(e: DragEvent) {
       />
 
       <!-- Day Execution Header -->
-      <div class="flex shrink-0 items-center justify-between gap-2 px-4 pt-3 pb-2">
+      <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 px-4 pt-3 pb-2">
         <div class="flex items-center gap-2">
           <h2 class="text-sm font-semibold tracking-tight">
             {{ selectedDate === todayStr ? '今日专注执行' : `${dayjs(selectedDate).format('M 月 D 日')} 排期` }}
@@ -401,10 +409,69 @@ function onDropToSelected(e: DragEvent) {
           <Badge v-if="selectedRest" variant="warning" class="!text-[10px]">休息日</Badge>
         </div>
 
-        <div class="flex items-center gap-3 font-mono text-[11px] opacity-70 tabular-nums">
-          <span>已排 {{ selectedLoad.planned }}h</span>
-          <span>本地 {{ selectedLoad.localLogged }}h</span>
-          <span>AITOP {{ selectedLoad.aitopLogged }}h</span>
+        <div class="flex items-center gap-2">
+          <div class="hidden items-center gap-2.5 font-mono text-[11px] opacity-65 tabular-nums sm:flex">
+            <span>排 {{ selectedLoad.planned }}h</span>
+            <span>实 {{ selectedLoad.aitopLogged }}h</span>
+          </div>
+
+          <div class="flex items-center gap-0.5">
+            <Tooltip content="一键复制当天所有事项 Key + 标题（application-148-xxxx 标题），方便发给 AI 核实">
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="i-lucide-copy"
+                class="shrink-0 whitespace-nowrap !h-6 !rounded-r-none !rounded-l-md !px-2 !text-[10px]"
+                :disabled="!selectedEntries.length && !selectedUnplanned.length"
+                @click="emit('copyDay', 'keys')"
+              >
+                复制 Key
+              </Button>
+            </Tooltip>
+            <DropdownMenu align="end">
+              <template #trigger>
+                <Button
+                  variant="secondary"
+                  size="icon-sm"
+                  icon="i-lucide-chevron-down"
+                  class="!h-6 !w-5 !rounded-l-none !rounded-r-md !border-l-0"
+                />
+              </template>
+              <button
+                type="button"
+                class="flex w-full items-center gap-2 rounded-[6px] px-2.5 py-1.5 text-left text-xs hover:bg-slate-100 dark:hover:bg-white/[0.06]"
+                @click="emit('copyDay', 'keys')"
+              >
+                <i class="i-lucide-copy h-3.5 w-3.5 opacity-70" />
+                <span>复制 Key + 标题清单</span>
+              </button>
+              <button
+                type="button"
+                class="flex w-full items-center gap-2 rounded-[6px] px-2.5 py-1.5 text-left text-xs hover:bg-slate-100 dark:hover:bg-white/[0.06]"
+                @click="emit('copyDay', 'ai')"
+              >
+                <i class="i-lucide-sparkles h-3.5 w-3.5 text-indigo-500" />
+                <span>复制 AI 核查 Prompt（含链接）</span>
+              </button>
+              <button
+                type="button"
+                class="flex w-full items-center gap-2 rounded-[6px] px-2.5 py-1.5 text-left text-xs hover:bg-slate-100 dark:hover:bg-white/[0.06]"
+                @click="emit('copyDay', 'report')"
+              >
+                <i class="i-lucide-file-text h-3.5 w-3.5 opacity-70" />
+                <span>复制今日日报 / 站会汇报</span>
+              </button>
+              <div class="my-1 border-t border-slate-200/70 dark:border-white/[0.08]" />
+              <button
+                type="button"
+                class="flex w-full items-center gap-2 rounded-[6px] px-2.5 py-1.5 text-left text-xs font-medium text-indigo-600 hover:bg-indigo-50 dark:text-indigo-300 dark:hover:bg-indigo-500/15"
+                @click="emit('openShutdown')"
+              >
+                <i class="i-lucide-sunset h-3.5 w-3.5" />
+                <span>晚间 10 秒收工 & Git 辅助</span>
+              </button>
+            </DropdownMenu>
+          </div>
         </div>
       </div>
 
@@ -598,6 +665,7 @@ function onDropToSelected(e: DragEvent) {
     >
       <TaskInspector
         :tab="activeMobilePane === 'reconcile' ? 'reconcile' : inspectorTab"
+        :workspace-key="workspaceKey"
         :item="selectedEntry?.item ?? null"
         :entry="selectedEntry?.entry"
         :selected-date="selectedDate"
@@ -613,6 +681,7 @@ function onDropToSelected(e: DragEvent) {
         :writing="selectedEntry ? isWriting(selectedEntry.item.objectId, selectedDate) : false"
         :saving-plan-hours="savingPlanHours"
         :saving-solution="savingSolution"
+        :snoozed="selectedEntry ? isSnoozed(selectedEntry.item.objectId) : false"
         :status-blocked="selectedEntry ? needsTransition(selectedEntry.item) : false"
         :required-status="selectedEntry ? requiredStatus(selectedEntry.item) : undefined"
         :can-interrupt="canInterrupt"
@@ -624,6 +693,7 @@ function onDropToSelected(e: DragEvent) {
         @plan="(date) => selectedEntry && emit('planTo', { objectId: selectedEntry.item.objectId, date })"
         @plan-range="({ startDate, endDate }) => selectedEntry && emit('planRange', { objectId: selectedEntry.item.objectId, startDate, endDate })"
         @unplan="selectedEntry && emit('unplan', selectedEntry.item.objectId)"
+        @toggle-snooze="selectedEntry && emit('toggleSnooze', selectedEntry.item.objectId)"
         @appetite="(hours) => selectedEntry && emit('appetite', { objectId: selectedEntry.item.objectId, hours })"
         @log="(delta) => selectedEntry && emit('log', { objectId: selectedEntry.item.objectId, delta })"
         @write="selectedEntry && emit('write', selectedEntry.item.objectId)"
@@ -658,6 +728,7 @@ function onDropToSelected(e: DragEvent) {
           <TaskInspector
             tab="detail"
             hide-tab-bar
+            :workspace-key="workspaceKey"
             :item="selectedEntry.item"
             :entry="selectedEntry.entry"
             :selected-date="selectedDate"
@@ -669,6 +740,7 @@ function onDropToSelected(e: DragEvent) {
             :writing="isWriting(selectedEntry.item.objectId, selectedDate)"
             :saving-plan-hours="savingPlanHours"
             :saving-solution="savingSolution"
+            :snoozed="isSnoozed(selectedEntry.item.objectId)"
             :status-blocked="needsTransition(selectedEntry.item)"
             :required-status="requiredStatus(selectedEntry.item)"
             :can-interrupt="canInterrupt"
@@ -678,6 +750,7 @@ function onDropToSelected(e: DragEvent) {
             :writing-all="writingAll"
             @plan="(date) => selectedEntry && emit('planTo', { objectId: selectedEntry.item.objectId, date })"
             @unplan="selectedEntry && emit('unplan', selectedEntry.item.objectId)"
+            @toggle-snooze="selectedEntry && emit('toggleSnooze', selectedEntry.item.objectId)"
             @appetite="(hours) => selectedEntry && emit('appetite', { objectId: selectedEntry.item.objectId, hours })"
             @log="(delta) => selectedEntry && emit('log', { objectId: selectedEntry.item.objectId, delta })"
             @write="selectedEntry && emit('write', selectedEntry.item.objectId)"

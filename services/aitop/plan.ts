@@ -30,6 +30,7 @@ const DEFAULT_STATE: BoardState = {
   logs: {},
   interrupts: [],
   restDays: [],
+  snoozed: [],
 };
 
 export function loadState(): BoardState {
@@ -42,6 +43,7 @@ export function loadState(): BoardState {
       logs: parsed.logs ?? {},
       interrupts: parsed.interrupts ?? [],
       restDays: parsed.restDays ?? [],
+      snoozed: parsed.snoozed ?? [],
     };
   } catch {
     return structuredClone(DEFAULT_STATE);
@@ -143,6 +145,21 @@ export function toggleRestDay(state: BoardState, date: string): void {
   const i = state.restDays.indexOf(date);
   if (i >= 0) state.restDays.splice(i, 1);
   else state.restDays.push(date);
+}
+
+export const isSnoozed = (state: BoardState, objectId: string): boolean =>
+  (state.snoozed ?? []).includes(objectId);
+
+export function toggleSnooze(state: BoardState, objectId: string): boolean {
+  if (!state.snoozed) state.snoozed = [];
+  const i = state.snoozed.indexOf(objectId);
+  if (i >= 0) {
+    state.snoozed.splice(i, 1);
+    return false;
+  }
+  state.snoozed.push(objectId);
+  delete state.plan[objectId];
+  return true;
 }
 
 export function aitopLoggedOn(items: AitopItem[], date: string): number {

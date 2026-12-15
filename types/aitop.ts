@@ -154,4 +154,6 @@ export interface BoardState {
   interrupts: InterruptRecord[];
   /** 本地标记的休息日 / 请假：当天不排活 */
   restDays: string[];
+  /** 本地挂起 / 延后（Someday）的事项 ID：移出活跃在办与自动排期，随时可恢复 */
+  snoozed?: string[];
 }

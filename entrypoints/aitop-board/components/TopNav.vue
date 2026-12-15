@@ -50,7 +50,7 @@ defineExpose({ focusSearch });
 
 <template>
   <header
-    class="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-slate-200/80 bg-white/85 px-3.5 backdrop-blur-md dark:border-white/[0.08] dark:bg-[#100e24]/90"
+    class="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-slate-200/80 bg-white/85 px-3 backdrop-blur-md lg:hidden dark:border-white/[0.08] dark:bg-[#100e24]/90"
   >
     <!-- Left: Brand + Primary Navigation -->
     <div class="flex min-w-0 items-center gap-2.5">

@@ -17,6 +17,7 @@ import {
   isClosed,
   isDefect,
   isRestDay,
+  isSnoozed,
   itemAgeDays,
   itemLoggedOn,
   monthGrid,
@@ -26,6 +27,7 @@ import {
   setPlan,
   today,
   toggleRestDay,
+  toggleSnooze,
   typeDistribution,
   unloggedEntries,
   weekDays,
@@ -46,7 +48,7 @@ import { isStatusBlocked } from '@/services/aitop/writable';
 
 export type PlannedBoardEntry = { item: AitopItem; entry: PlanEntry };
 export type BoardEntry = { item: AitopItem; entry?: PlanEntry };
-export type BacklogFilter = 'all' | 'unplanned' | 'later' | 'bumped' | 'blocked';
+export type BacklogFilter = 'all' | 'unplanned' | 'later' | 'bumped' | 'blocked' | 'snoozed';
 export type BacklogKind = 'all' | 'defect' | 'task';
 export type BacklogSort = 'smart' | 'rem_asc' | 'rem_desc' | 'age_desc';
 
@@ -85,7 +87,9 @@ export function useBoardPlan(
   const backlogSort = ref<BacklogSort>('smart');
 
   const byId = computed(() => new Map(items.value.map((i) => [i.objectId, i])));
-  const openItems = computed(() => items.value.filter(isOpen));
+  /** 活跃在办事项：自动排除本地已挂起（Someday）的历史僵尸单 */
+  const openItems = computed(() => items.value.filter((i) => isOpen(i) && !isSnoozed(state, i.objectId)));
+  const snoozedItems = computed(() => items.value.filter((i) => isOpen(i) && isSnoozed(state, i.objectId)));
   const days = computed(() => weekDays(anchor.value));
   const loads = computed(() => days.value.map((d) => dayLoad(state, items.value, d)));
   const weekLoads = computed<Record<string, DayLoad>>(() =>
@@ -182,7 +186,10 @@ export function useBoardPlan(
       else later++;
       if (needsTransition(e.item)) blocked++;
     }
-    return { unplanned, later, bumped, blocked };
+    const snoozed = snoozedItems.value.filter((i) =>
+      backlogKind.value === 'defect' ? isDefect(i) : backlogKind.value === 'task' ? !isDefect(i) : true,
+    ).length;
+    return { unplanned, later, bumped, blocked, snoozed };
   });
 
   function sortEntries(list: BoardEntry[]): BoardEntry[] {
@@ -200,7 +207,16 @@ export function useBoardPlan(
 
   const backlogFiltered = computed<BoardEntry[]>(() => {
     const q = searchQuery.value.trim().toLowerCase();
-    const filtered = backlogScoped.value.filter((e) => {
+    const baseList: BoardEntry[] =
+      backlogFilter.value === 'snoozed'
+        ? snoozedItems.value
+            .filter((i) =>
+              backlogKind.value === 'defect' ? isDefect(i) : backlogKind.value === 'task' ? !isDefect(i) : true,
+            )
+            .map((item) => ({ item }))
+        : backlogScoped.value;
+
+    const filtered = baseList.filter((e) => {
       if (backlogFilter.value === 'unplanned' && e.entry) return false;
       if (backlogFilter.value === 'later' && (!e.entry || e.entry.lane === 'resume')) return false;
       if (backlogFilter.value === 'bumped' && e.entry?.lane !== 'resume') return false;
@@ -724,6 +740,19 @@ export function useBoardPlan(
     showToast(was ? `${date} 已恢复为工作日` : `${date} 已标记为休息日`);
   }
 
+  function toggleItemSnooze(objectId: string) {
+    const nowSnoozed = toggleSnooze(state, objectId);
+    const item = byId.value.get(objectId);
+    showToast(
+      nowSnoozed
+        ? `已挂起 ${item?.key ?? ''}（移出活跃池与自动排期，可在「已挂起」恢复）`
+        : `已恢复 ${item?.key ?? ''} 到活跃待排期`,
+      'info',
+    );
+  }
+
+  const isItemSnoozed = (objectId: string) => isSnoozed(state, objectId);
+
   function applyInterrupt(
     incomingId: string,
     payload: {
@@ -783,6 +812,7 @@ export function useBoardPlan(
     backlogSort,
     byId,
     openItems,
+    snoozedItems,
     days,
     loads,
     weekLoads,
@@ -848,6 +878,8 @@ export function useBoardPlan(
     planBySchedule,
     clearAllPlans,
     toggleRest,
+    toggleItemSnooze,
+    isItemSnoozed,
     applyInterrupt,
     saveHandoff,
     shiftPeriod,

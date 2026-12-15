@@ -13,12 +13,14 @@ import {
   type AitopItemDetail,
 } from '@/services/aitop/source';
 import type { ReconcileItem, WriteCheck } from '@/services/aitop/writable';
+import { formatSingleItemForAi } from '../utils/exportText';
 
 export type InspectorTab = 'detail' | 'reconcile';
 
 const props = defineProps<{
   tab: InspectorTab;
   hideTabBar?: boolean;
+  workspaceKey?: string;
   item: AitopItem | null;
   entry?: PlanEntry;
   selectedDate: string;
@@ -30,6 +32,7 @@ const props = defineProps<{
   writing?: boolean;
   savingPlanHours?: boolean;
   savingSolution?: boolean;
+  snoozed?: boolean;
   statusBlocked?: boolean;
   requiredStatus?: string;
   canInterrupt: boolean;
@@ -44,6 +47,7 @@ const emit = defineEmits<{
   (e: 'plan', date: string): void;
   (e: 'planRange', payload: { startDate: string; endDate: string }): void;
   (e: 'unplan'): void;
+  (e: 'toggleSnooze'): void;
   (e: 'appetite', hours: number): void;
   (e: 'log', delta: number): void;
   (e: 'write'): void;
@@ -85,6 +89,16 @@ const remaining = computed(() => (props.item ? remainingHours(props.item) : null
 const severityVariant = computed(() =>
   props.item?.severity === '致命' ? 'destructive' : props.item?.severity === '严重' ? 'warning' : 'secondary',
 );
+
+const copiedForAi = ref(false);
+
+async function copyItemForAi() {
+  if (!props.item) return;
+  const text = formatSingleItemForAi(props.item, props.workspaceKey ?? '', detailData.value);
+  await navigator.clipboard.writeText(text);
+  copiedForAi.value = true;
+  setTimeout(() => (copiedForAi.value = false), 1500);
+}
 
 const APPETITES = [1, 2, 4, 8, 16];
 const SPAN_PRESETS = [1, 2, 3, 5];
@@ -285,12 +299,23 @@ watch(
             <Badge v-if="age !== null" variant="secondary" class="font-mono !px-1.5 !py-0 !text-[10px]">
               {{ age }}d
             </Badge>
+            <Tooltip content="复制该单据 Key、标题、状态、原单链接与描述，直接发给 AI 核实">
+              <Button
+                variant="secondary"
+                size="sm"
+                :icon="copiedForAi ? 'i-lucide-check' : 'i-lucide-sparkles'"
+                class="shrink-0 whitespace-nowrap !h-6 !rounded-md !px-1.5 !text-[10px]"
+                @click="copyItemForAi"
+              >
+                {{ copiedForAi ? '已复制' : '复制给 AI' }}
+              </Button>
+            </Tooltip>
             <Tooltip content="在新标签页打开 AITOP 原事项详情页">
               <Button
                 variant="secondary"
                 size="sm"
                 icon="i-lucide-external-link"
-                class="!h-6 !rounded-md !px-1.5 !text-[10px]"
+                class="shrink-0 whitespace-nowrap !h-6 !rounded-md !px-1.5 !text-[10px]"
                 @click="emit('openExternal')"
               >
                 原详情
@@ -409,6 +434,17 @@ watch(
             >
               移出
             </Button>
+            <Tooltip :content="snoozed ? '恢复到活跃在办池参与排期' : '本地挂起（移出活跃在办池与自动排期，不影响 AITOP）'">
+              <Button
+                variant="ghost"
+                size="sm"
+                :icon="snoozed ? 'i-lucide-sun' : 'i-lucide-moon-star'"
+                class="!h-7 !rounded-lg !text-[11px]"
+                @click="emit('toggleSnooze')"
+              >
+                {{ snoozed ? '恢复活跃' : '挂起' }}
+              </Button>
+            </Tooltip>
           </div>
 
           <!-- Start -> End Interval Controls -->
