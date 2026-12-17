@@ -58,6 +58,7 @@ export default defineConfig({
       'https://aitms.anta.com/*',
       'http://127.0.0.1:8787/*',
     ],
+    optional_host_permissions: ['https://*/*', 'http://*/*'],
     commands: {
       _execute_action: {
         suggested_key: {

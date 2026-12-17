@@ -91,7 +91,9 @@ const emit = defineEmits<{
   (e: 'toggleRest'): void;
   (e: 'fillToday'): void;
   (e: 'planBySchedule'): void;
+  (e: 'openInsertForecast'): void;
   (e: 'clearPlans'): void;
+  (e: 'writeSchedule', payload: { objectId: string; startDate: string; endDate: string; hours: number }): void;
   (e: 'planTo', payload: { objectId: string; date: string }): void;
   (e: 'planRange', payload: { objectId: string; startDate: string; endDate: string }): void;
   (e: 'unplan', objectId: string): void;
@@ -323,25 +325,34 @@ function onDropToSelected(e: DragEvent) {
             class="hidden w-full lg:flex"
             :options="RAIL_TAB_OPTIONS"
           />
-          <div class="flex items-center gap-1.5">
+          <div class="grid grid-cols-3 gap-1.5">
             <Button
               variant="secondary"
               size="sm"
               icon="i-lucide-calendar-range"
-              class="flex-1 !h-7 !rounded-lg !px-2 !text-[11px]"
+              class="!h-7 !rounded-lg !px-1.5 !text-[11px]"
               @click="emit('planBySchedule')"
             >
-              平准排 2 周
+              排 2 周
             </Button>
             <Button
               variant="primary"
               size="sm"
               icon="i-lucide-wand-2"
-              class="flex-1 !h-7 !rounded-lg !px-2 !text-[11px]"
+              class="!h-7 !rounded-lg !px-1.5 !text-[11px]"
               :disabled="restToday"
               @click="emit('fillToday')"
             >
-              补满今日
+              补今日
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              icon="i-lucide-dice-5"
+              class="!h-7 !rounded-lg !px-1.5 !text-[11px]"
+              @click="emit('openInsertForecast')"
+            >
+              插单试算
             </Button>
           </div>
         </div>
@@ -352,59 +363,57 @@ function onDropToSelected(e: DragEvent) {
           class="flex min-h-0 flex-1 flex-col overflow-hidden"
           :class="railTab === 'today' ? 'lg:flex' : 'lg:hidden'"
         >
-          <!-- Day Summary Subheader -->
-          <div class="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200/70 px-3 py-2 dark:border-white/[0.06]">
-            <div class="flex min-w-0 items-center gap-1.5">
-              <span class="truncate text-xs font-semibold">
-                {{ selectedDate === todayStr ? '今日执行' : `${dayjs(selectedDate).format('M月D日')} 排期` }}
-              </span>
-              <Badge v-if="selectedRest" variant="warning" class="!px-1.5 !py-0 !text-[10px]">休息</Badge>
-              <span class="font-mono text-[11px] opacity-60 tabular-nums">
+          <!-- Day Summary Subheader + Flat Quick Actions (No ... Dropdown) -->
+          <div class="shrink-0 space-y-1.5 border-b border-slate-200/70 px-3 py-2 dark:border-white/[0.06]">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex min-w-0 items-center gap-1.5">
+                <span class="truncate text-xs font-semibold">
+                  {{ selectedDate === todayStr ? '今日执行' : `${dayjs(selectedDate).format('M月D日')} 排期` }}
+                </span>
+                <Badge v-if="selectedRest" variant="warning" class="!px-1.5 !py-0 !text-[10px]">休息</Badge>
+              </div>
+              <span class="shrink-0 font-mono text-[11px] opacity-65 tabular-nums">
                 排 {{ selectedLoad.planned }}h · 实 {{ Math.max(selectedLoad.aitopLogged, selectedLoad.localLogged) }}h
               </span>
             </div>
 
-            <div class="flex shrink-0 items-center gap-1">
-              <DropdownMenu>
-                <template #trigger>
-                  <Button variant="ghost" size="icon-sm" icon="i-lucide-more-horizontal" class="!h-6 !w-6" title="导出与快捷操作" />
-                </template>
-                <div class="flex flex-col gap-0.5 p-1">
-                  <button
-                    type="button"
-                    class="flex items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs hover:bg-slate-100 dark:hover:bg-white/[0.08]"
-                    @click="emit('copyDay', 'keys')"
-                  >
-                    <i class="i-lucide-copy h-3.5 w-3.5 opacity-70" />
-                    <span>复制今日 Key</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="flex items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs hover:bg-slate-100 dark:hover:bg-white/[0.08]"
-                    @click="emit('copyDay', 'ai')"
-                  >
-                    <i class="i-lucide-sparkles h-3.5 w-3.5 text-indigo-500" />
-                    <span>导出 AI 核查 Prompt</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="flex items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs hover:bg-slate-100 dark:hover:bg-white/[0.08]"
-                    @click="emit('copyDay', 'report')"
-                  >
-                    <i class="i-lucide-file-text h-3.5 w-3.5 opacity-70" />
-                    <span>复制今日日报</span>
-                  </button>
-                  <div class="my-0.5 h-px bg-slate-200/80 dark:bg-white/[0.08]" />
-                  <button
-                    type="button"
-                    class="flex items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs hover:bg-slate-100 dark:hover:bg-white/[0.08]"
-                    @click="emit('openShutdown')"
-                  >
-                    <i class="i-lucide-sunset h-3.5 w-3.5 text-amber-500" />
-                    <span>晚间 10 秒收工</span>
-                  </button>
-                </div>
-              </DropdownMenu>
+            <div class="grid grid-cols-4 gap-1">
+              <Button
+                variant="ghost"
+                size="sm"
+                icon="i-lucide-copy"
+                class="!h-6 !rounded-md border border-slate-200/70 !px-1 !text-[10px] dark:border-white/[0.08]"
+                @click="emit('copyDay', 'keys')"
+              >
+                Key
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                icon="i-lucide-file-text"
+                class="!h-6 !rounded-md border border-slate-200/70 !px-1 !text-[10px] dark:border-white/[0.08]"
+                @click="emit('copyDay', 'report')"
+              >
+                日报
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                icon="i-lucide-sparkles"
+                class="!h-6 !rounded-md border border-slate-200/70 !px-1 !text-[10px] dark:border-white/[0.08]"
+                @click="emit('copyDay', 'ai')"
+              >
+                核查
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                icon="i-lucide-sunset"
+                class="!h-6 !rounded-md border border-slate-200/70 !px-1 !text-[10px] text-amber-600 dark:border-white/[0.08] dark:text-amber-400"
+                @click="emit('openShutdown')"
+              >
+                收工
+              </Button>
             </div>
           </div>
 
@@ -617,16 +626,25 @@ function onDropToSelected(e: DragEvent) {
           :class="railTab === 'backlog' ? 'lg:flex' : 'lg:hidden'"
         >
           <div class="shrink-0 space-y-2 border-b border-slate-200/75 px-3 py-2 dark:border-white/[0.07]">
-            <div class="flex flex-wrap items-center justify-between gap-1.5">
-              <span class="font-mono text-[11px] opacity-65">待排剩余 {{ backlogHours }}h</span>
+            <!-- Row 1: Inline Search + Sort Select (No Overlap) -->
+            <div class="grid grid-cols-[minmax(0,1fr)_104px] items-center gap-1.5">
+              <Input
+                :model-value="searchQuery ?? ''"
+                icon="i-lucide-search"
+                placeholder="搜标题 / Key…"
+                clearable
+                class="!h-7 !rounded-lg !text-[11px]"
+                @update:model-value="emit('update:searchQuery', String($event ?? ''))"
+              />
               <Select
                 :model-value="backlogSort"
                 :options="SORT_OPTIONS"
-                class="!h-7 !w-[108px] !rounded-lg !px-2 !text-[11px]"
+                class="!h-7 w-full !rounded-lg !px-2 !text-[10px]"
                 @update:model-value="(v) => v && emit('update:backlogSort', v as BacklogSort)"
               />
             </div>
 
+            <!-- Row 2: Kind Switcher (Dedicated Row, Full Width) -->
             <SegmentedControl
               :model-value="backlogKind"
               class="w-full"
@@ -634,6 +652,7 @@ function onDropToSelected(e: DragEvent) {
               @update:model-value="(v) => v && emit('update:backlogKind', v as BacklogKind)"
             />
 
+            <!-- Row 3: State Filter Pills + Remaining Hours -->
             <div class="flex flex-wrap items-center gap-1">
               <button
                 v-for="f in FILTERS"
@@ -652,6 +671,7 @@ function onDropToSelected(e: DragEvent) {
                 <span>{{ f.label }}</span>
                 <span class="font-mono opacity-80">{{ f.count }}</span>
               </button>
+              <span class="ml-auto font-mono text-[10px] opacity-55">剩 {{ backlogHours }}h</span>
             </div>
           </div>
 
@@ -746,6 +766,7 @@ function onDropToSelected(e: DragEvent) {
           @update:tab="handleInspectorTab"
           @plan="(date) => selectedEntry && emit('planTo', { objectId: selectedEntry.item.objectId, date })"
           @plan-range="({ startDate, endDate }) => selectedEntry && emit('planRange', { objectId: selectedEntry.item.objectId, startDate, endDate })"
+          @write-schedule="({ startDate, endDate, hours }) => selectedEntry && emit('writeSchedule', { objectId: selectedEntry.item.objectId, startDate, endDate, hours })"
           @unplan="selectedEntry && emit('unplan', selectedEntry.item.objectId)"
           @toggle-snooze="selectedEntry && emit('toggleSnooze', selectedEntry.item.objectId)"
           @appetite="(hours) => selectedEntry && emit('appetite', { objectId: selectedEntry.item.objectId, hours })"

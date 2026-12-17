@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import dayjs from 'dayjs';
 import DOMPurify from 'dompurify';
-import { Badge, Button, DropdownMenu, Empty, Input, Kbd, SegmentedControl, Select, Skeleton, Tooltip } from '@/components/ui';
+import { Badge, Button, Empty, Input, Kbd, SegmentedControl, Select, Skeleton, Tooltip } from '@/components/ui';
 import type { AitopItem, PlanEntry } from '@/types/aitop';
 import type { AgingInfo } from '@/services/aitop/flowMetrics';
 import { entryActiveDays, entryEndDate, isClosed, isDefect, itemAgeDays } from '@/services/aitop/plan';
@@ -52,6 +52,7 @@ const emit = defineEmits<{
   (e: 'update:tab', v: InspectorTab): void;
   (e: 'plan', date: string): void;
   (e: 'planRange', payload: { startDate: string; endDate: string }): void;
+  (e: 'writeSchedule', payload: { startDate: string; endDate: string; hours: number }): void;
   (e: 'unplan'): void;
   (e: 'toggleSnooze'): void;
   (e: 'appetite', hours: number): void;
@@ -333,150 +334,145 @@ watch(
   <section
     class="flex h-full min-h-0 flex-col bg-white/85 dark:bg-[#100d24]/85"
   >
-    <!-- Top Bar: Mode Switcher + Global Item Links -->
+    <!-- Unified Single-Row Top Command Bar -->
     <div
-      v-if="!hideTabBar"
-      class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 px-4 py-2 dark:border-white/[0.07]"
+      class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 bg-slate-50/70 px-4 py-2 dark:border-white/[0.07] dark:bg-white/[0.02]"
     >
-      <SegmentedControl
-        :model-value="tab"
-        class="!w-auto"
-        :options="TAB_OPTIONS"
-        @update:model-value="(v) => v && emit('update:tab', v as InspectorTab)"
-      />
+      <!-- Left: Tab Switcher + Status + Focus Timer -->
+      <div class="flex flex-wrap items-center gap-2">
+        <SegmentedControl
+          v-if="!hideTabBar"
+          :model-value="tab"
+          class="!w-auto"
+          :options="TAB_OPTIONS"
+          @update:model-value="(v) => v && emit('update:tab', v as InspectorTab)"
+        />
 
-      <div v-if="tab === 'detail' && item" class="flex items-center gap-1.5">
-        <Tooltip content="重新从 AITOP 拉取该事项描述与评论">
+        <template v-if="tab === 'detail' && item">
+          <div class="hidden h-4 w-px bg-slate-200 sm:block dark:bg-white/[0.1]" />
+          <Button
+            :variant="statusBlocked ? 'primary' : 'secondary'"
+            size="sm"
+            icon="i-lucide-git-branch"
+            class="!h-7 !rounded-lg !px-2.5 !text-[11px]"
+            @click="emit('transition')"
+          >
+            {{ item.status }}
+            <span v-if="statusBlocked" class="ml-1 opacity-85">→ {{ requiredStatus }}</span>
+          </Button>
+
+          <Button
+            :variant="timerRunning ? 'primary' : 'secondary'"
+            size="sm"
+            :icon="timerRunning ? 'i-lucide-pause' : 'i-lucide-timer'"
+            class="!h-7 !rounded-lg !px-2.5 !text-[11px] font-mono tabular-nums"
+            @click="emit('toggleTimer')"
+          >
+            {{ timerActive ? (timerRunning ? `暂停 ${timerText}` : `继续 ${timerText}`) : '计时' }}
+          </Button>
+          <Button
+            v-if="timerActive"
+            variant="secondary"
+            size="sm"
+            icon="i-lucide-check-circle-2"
+            class="!h-7 !rounded-lg !px-2 !text-[11px] text-emerald-600 dark:text-emerald-400"
+            @click="emit('finishTimer')"
+          >
+            记时
+          </Button>
+        </template>
+      </div>
+
+      <!-- Right: Time Log + Writeback + Utility Actions -->
+      <div v-if="tab === 'detail' && item" class="flex flex-wrap items-center gap-1.5">
+        <div class="flex items-center gap-1 rounded-lg border border-slate-200/80 bg-white px-1 py-0.5 dark:border-white/[0.1] dark:bg-white/[0.04]">
+          <span class="pl-1 font-mono text-[10px] opacity-55">{{ selectedDate.slice(5) }}</span>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            icon="i-lucide-minus"
+            class="!h-6 !w-6 !rounded-md"
+            @click="emit('log', -0.5)"
+          />
+          <span class="w-10 text-center font-mono text-xs font-bold tabular-nums">{{ localHours }}h</span>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            icon="i-lucide-plus"
+            class="!h-6 !w-6 !rounded-md"
+            @click="emit('log', 0.5)"
+          />
+        </div>
+
+        <Button
+          variant="primary"
+          size="sm"
+          icon="i-lucide-cloud-upload"
+          class="!h-7 !rounded-lg !px-2.5 !text-[11px]"
+          :disabled="writing || localHours <= 0 || localHours === remoteHours || !writeCheck?.ok"
+          @click="emit('write')"
+        >
+          {{ writing ? '写回中…' : `写回 (${remoteHours}h)` }}
+        </Button>
+
+        <Tooltip v-if="remoteHours > 0" :content="`清除 AITOP 在 ${selectedDate} 的已登工时记录`">
           <Button
             variant="ghost"
             size="sm"
-            icon="i-lucide-refresh-cw"
-            class="!h-7 !rounded-lg !px-2 !text-[11px]"
-            :class="detailLoading ? '[&_i]:animate-spin' : ''"
-            :disabled="detailLoading"
-            @click="loadRemoteDetail(item.objectId, true)"
+            class="!h-7 !rounded-lg !px-1.5 !text-[11px] text-rose-600 hover:bg-rose-500/10 dark:text-rose-400"
+            :disabled="writing"
+            @click="emit('clearHours')"
           >
-            刷新详情
+            清远端
           </Button>
         </Tooltip>
+
+        <div class="hidden h-4 w-px bg-slate-200 sm:block dark:bg-white/[0.1]" />
+
         <Tooltip content="复制该单据 Key、标题、状态、原单链接与描述，直接发给 AI 核实">
           <Button
             variant="secondary"
             size="sm"
             :icon="copiedForAi ? 'i-lucide-check' : 'i-lucide-sparkles'"
-            class="!h-7 !rounded-lg !px-2.5 !text-[11px]"
+            class="!h-7 !rounded-lg !px-2 !text-[11px]"
             @click="copyItemForAi"
           >
-            {{ copiedForAi ? '已复制' : '复制给 AI' }}
+            {{ copiedForAi ? '已复制' : 'AI' }}
           </Button>
         </Tooltip>
         <Tooltip content="在新标签页打开 AITOP 原事项详情页">
           <Button
             variant="secondary"
-            size="sm"
+            size="icon-sm"
             icon="i-lucide-external-link"
-            class="!h-7 !rounded-lg !px-2.5 !text-[11px]"
+            class="!h-7 !w-7 !rounded-lg"
             @click="emit('openExternal')"
-          >
-            原详情
-          </Button>
+          />
+        </Tooltip>
+        <Tooltip content="重新从 AITOP 拉取该事项描述与评论">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            icon="i-lucide-refresh-cw"
+            class="!h-7 !w-7 !rounded-lg"
+            :class="detailLoading ? '[&_i]:animate-spin' : ''"
+            :disabled="detailLoading"
+            @click="loadRemoteDetail(item.objectId, true)"
+          />
         </Tooltip>
       </div>
+
+      <p
+        v-if="tab === 'detail' && item && localHours > 0 && localHours !== remoteHours && writeCheck && !writeCheck.ok"
+        class="w-full text-[11px] text-amber-600 dark:text-amber-400"
+      >
+        {{ writeCheck.reason }}
+      </p>
     </div>
 
     <!-- Tab 1: Wide Linear-Style Command Canvas (Zero Collapsibles) -->
     <div v-if="tab === 'detail'" class="flex min-h-0 flex-1 flex-col overflow-hidden">
       <template v-if="item">
-        <!-- Unified Action Strip (Single Source of Action) -->
-        <div
-          class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200/75 bg-slate-50/75 px-4 py-2.5 dark:border-white/[0.07] dark:bg-white/[0.02]"
-        >
-          <!-- Left: Status + Focus Timer -->
-          <div class="flex flex-wrap items-center gap-2">
-            <Button
-              :variant="statusBlocked ? 'primary' : 'secondary'"
-              size="sm"
-              icon="i-lucide-git-branch"
-              class="!h-7 !rounded-lg !text-[11px]"
-              @click="emit('transition')"
-            >
-              {{ item.status }}
-              <span v-if="statusBlocked" class="ml-1 opacity-85">→ {{ requiredStatus }}</span>
-            </Button>
-
-            <Button
-              :variant="timerRunning ? 'primary' : 'secondary'"
-              size="sm"
-              :icon="timerRunning ? 'i-lucide-pause' : 'i-lucide-timer'"
-              class="!h-7 !rounded-lg !text-[11px] font-mono tabular-nums"
-              @click="emit('toggleTimer')"
-            >
-              {{ timerActive ? (timerRunning ? `暂停 ${timerText}` : `继续 ${timerText}`) : '开始计时' }}
-            </Button>
-            <Button
-              v-if="timerActive"
-              variant="secondary"
-              size="sm"
-              icon="i-lucide-check-circle-2"
-              class="!h-7 !rounded-lg !text-[11px] text-emerald-600 dark:text-emerald-400"
-              @click="emit('finishTimer')"
-            >
-              结束并记时
-            </Button>
-          </div>
-
-          <!-- Right: Time Log & Writeback -->
-          <div class="flex flex-wrap items-center gap-2">
-            <span class="text-[11px] opacity-60">{{ selectedDate.slice(5) }} 工时</span>
-            <div class="flex items-center gap-1 rounded-lg border border-slate-200/80 bg-white px-1 py-0.5 dark:border-white/[0.1] dark:bg-white/[0.04]">
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                icon="i-lucide-minus"
-                class="!h-6 !w-6 !rounded-md"
-                @click="emit('log', -0.5)"
-              />
-              <span class="w-11 text-center font-mono text-xs font-bold tabular-nums">{{ localHours }}h</span>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                icon="i-lucide-plus"
-                class="!h-6 !w-6 !rounded-md"
-                @click="emit('log', 0.5)"
-              />
-            </div>
-
-            <Button
-              variant="primary"
-              size="sm"
-              icon="i-lucide-cloud-upload"
-              class="!h-7 !rounded-lg !text-[11px]"
-              :disabled="writing || localHours <= 0 || localHours === remoteHours || !writeCheck?.ok"
-              @click="emit('write')"
-            >
-              {{ writing ? '写回中…' : `写回 AITOP (远端 ${remoteHours}h)` }}
-            </Button>
-
-            <Tooltip v-if="remoteHours > 0" :content="`清除 AITOP 在 ${selectedDate} 的已登工时记录`">
-              <Button
-                variant="ghost"
-                size="sm"
-                class="!h-7 !rounded-lg !px-2 !text-[11px] text-rose-600 hover:bg-rose-500/10 dark:text-rose-400"
-                :disabled="writing"
-                @click="emit('clearHours')"
-              >
-                清远端
-              </Button>
-            </Tooltip>
-          </div>
-
-          <p
-            v-if="localHours > 0 && localHours !== remoteHours && writeCheck && !writeCheck.ok"
-            class="w-full text-[11px] text-amber-600 dark:text-amber-400"
-          >
-            {{ writeCheck.reason }}
-          </p>
-        </div>
 
         <!-- Two-Column Linear-Style Body: Wide Narrative Left + Compact Properties Rail Right -->
         <div class="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto xl:grid-cols-[minmax(0,1fr)_280px] xl:overflow-hidden">
@@ -742,7 +738,7 @@ watch(
               </div>
             </div>
 
-            <!-- Section 2: Local Schedule Interval (Apple HIG Components, Zero Collapsibles) -->
+            <!-- Section 2: Local Schedule Interval (Zero Hidden Menus, Flat HIG Controls) -->
             <div class="mt-4 border-t border-slate-200/80 pt-3.5 dark:border-white/[0.08]">
               <div class="flex items-center justify-between">
                 <span class="text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
@@ -753,59 +749,37 @@ watch(
                 </span>
               </div>
 
-              <!-- Primary Schedule Actions + More Dropdown -->
-              <div class="mt-2 flex items-center gap-1.5">
+              <!-- Row 1: Direct Schedule Placement (Today / Tomorrow / Interrupt) -->
+              <div class="mt-2 grid grid-cols-3 gap-1.5">
                 <Button
                   variant="secondary"
                   size="sm"
                   icon="i-lucide-calendar-check"
-                  class="flex-1 !h-7 !rounded-lg !px-2 !text-[11px]"
+                  class="!h-7 !rounded-lg !px-1.5 !text-[11px]"
                   @click="emit('plan', selectedDate)"
                 >
-                  {{ selectedDate === todayStr ? '排今天' : `排 ${selectedDate.slice(5)}` }}
+                  {{ selectedDate === todayStr ? '排今天' : selectedDate.slice(5) }}
                 </Button>
                 <Button
                   variant="secondary"
                   size="sm"
                   icon="i-lucide-calendar-arrow-up"
-                  class="flex-1 !h-7 !rounded-lg !px-2 !text-[11px]"
+                  class="!h-7 !rounded-lg !px-1.5 !text-[11px]"
                   @click="emit('plan', tomorrowStr)"
                 >
                   排明天
                 </Button>
-                <DropdownMenu>
-                  <template #trigger>
-                    <Button variant="secondary" size="icon-sm" icon="i-lucide-more-horizontal" class="!h-7 !w-7 shrink-0 !rounded-lg" />
-                  </template>
-                  <div class="flex flex-col gap-0.5 p-1">
-                    <button
-                      type="button"
-                      class="flex items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs hover:bg-slate-100 disabled:opacity-40 dark:hover:bg-white/[0.08]"
-                      :disabled="!canInterrupt"
-                      @click="emit('interrupt')"
-                    >
-                      <i class="i-lucide-zap h-3.5 w-3.5 text-amber-500" />
-                      <span>插单（顶出今日 1 条）</span>
-                    </button>
-                    <button
-                      v-if="entry"
-                      type="button"
-                      class="flex items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs hover:bg-slate-100 dark:hover:bg-white/[0.08]"
-                      @click="emit('unplan')"
-                    >
-                      <i class="i-lucide-calendar-x h-3.5 w-3.5 text-rose-500" />
-                      <span>移出排期</span>
-                    </button>
-                    <button
-                      type="button"
-                      class="flex items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs hover:bg-slate-100 dark:hover:bg-white/[0.08]"
-                      @click="emit('toggleSnooze')"
-                    >
-                      <i :class="snoozed ? 'i-lucide-sun text-amber-500' : 'i-lucide-moon-star opacity-70'" class="h-3.5 w-3.5" />
-                      <span>{{ snoozed ? '恢复活跃池' : '本地挂起' }}</span>
-                    </button>
-                  </div>
-                </DropdownMenu>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  icon="i-lucide-zap"
+                  class="!h-7 !rounded-lg !px-1.5 !text-[11px]"
+                  :disabled="!canInterrupt"
+                  title="插单将顶掉今日已排的一条事项"
+                  @click="emit('interrupt')"
+                >
+                  插单
+                </Button>
               </div>
 
               <div v-if="entry" class="mt-2.5 space-y-2.5">
@@ -815,7 +789,7 @@ watch(
                     <Select
                       :model-value="entry.date"
                       :options="DATE_SELECT_OPTIONS"
-                      class="!h-7 w-[168px] !text-[11px]"
+                      class="!h-7 w-[172px] !text-[11px]"
                       @update:model-value="(v) => v && handleStartDateSelect(String(v))"
                     />
                   </div>
@@ -824,7 +798,7 @@ watch(
                     <Select
                       :model-value="entryEnd"
                       :options="DATE_SELECT_OPTIONS"
-                      class="!h-7 w-[168px] !text-[11px]"
+                      class="!h-7 w-[172px] !text-[11px]"
                       @update:model-value="(v) => v && handleEndDateSelect(String(v))"
                     />
                   </div>
@@ -849,6 +823,39 @@ watch(
                     @update:model-value="(v) => v && emit('appetite', Number(v))"
                   />
                 </div>
+
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon="i-lucide-cloud-upload"
+                  class="w-full !h-7 !rounded-lg !text-[11px]"
+                  @click="emit('writeSchedule', { startDate: entry.date, endDate: entryEnd, hours: entry.appetite })"
+                >
+                  将此排期同步写回 AITOP
+                </Button>
+              </div>
+
+              <!-- Row Bottom: Unplan & Snooze (Always Directly Visible, Zero Dropdown) -->
+              <div class="mt-2.5 grid gap-1.5" :class="entry ? 'grid-cols-2' : 'grid-cols-1'">
+                <Button
+                  v-if="entry"
+                  variant="ghost"
+                  size="sm"
+                  icon="i-lucide-calendar-x"
+                  class="!h-7 !rounded-lg border border-slate-200/75 !text-[11px] text-rose-600 hover:bg-rose-500/10 dark:border-white/[0.08] dark:text-rose-400"
+                  @click="emit('unplan')"
+                >
+                  移出排期
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  :icon="snoozed ? 'i-lucide-sun' : 'i-lucide-moon-star'"
+                  class="!h-7 !rounded-lg border border-slate-200/75 !text-[11px] dark:border-white/[0.08]"
+                  @click="emit('toggleSnooze')"
+                >
+                  {{ snoozed ? '恢复活跃' : '本地挂起' }}
+                </Button>
               </div>
             </div>
 

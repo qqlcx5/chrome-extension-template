@@ -5,6 +5,17 @@ import { useDark, useEventListener, useToggle } from '@vueuse/core';
 import { Button, Toast, TooltipProvider } from '@/components/ui';
 import type { AitopItem, BoardState, Handoff, Priority, TriageAnswers } from '@/types/aitop';
 import { isDefect, loadState, saveState, setLocalLog } from '@/services/aitop/plan';
+import {
+  DEFAULT_WEBDAV_CONFIG,
+  loadLocalPinnedIds,
+  loadWebDavConfig,
+  mergeBoardStates,
+  saveLocalPinnedIds,
+  saveWebDavConfig,
+  uploadBackupToWebDav,
+  type WebDavBackupPayload,
+  type WebDavConfig,
+} from '@/services/aitop/webdav';
 import { computeAgingMap, computeCalibrationProfile } from '@/services/aitop/flowMetrics';
 import { itemDetailPageUrl } from '@/services/aitop/source';
 import { requiredStatus } from '@/services/aitop/writable';
@@ -27,6 +38,8 @@ import TransitionDialog from './components/TransitionDialog.vue';
 import ScheduleReviewDialog from './components/ScheduleReviewDialog.vue';
 import InsertForecastDialog from './components/InsertForecastDialog.vue';
 import WorkspaceView, { type MobilePane } from './views/WorkspaceView.vue';
+import PlanningBlueprintView from './views/PlanningBlueprintView.vue';
+import PriorityMapView from './views/PriorityMapView.vue';
 import CalendarView from './views/CalendarView.vue';
 import InsightsView from './views/InsightsView.vue';
 
@@ -38,7 +51,61 @@ const OWNER_BOARD =
   'https://aitop.anta.com/ANTA/application-148/proxima/boards/08ec7614-0e33-460c-9b58-c3e8b3390fa3?board=08ec7614-0e33-460c-9b58-c3e8b3390fa3&component=Hierarchy&iql=%27%E5%BC%80%E5%8F%91%E8%B4%9F%E8%B4%A3%E4%BA%BA%27%20in%20%5B%22W2025051497%22%5D%20order%20by%20%E7%8A%B6%E6%80%81%20asc&pageIndex=1&tenant=ANTA&view=7OH2TdmRoj&workspace=application-148';
 
 const state = reactive<BoardState>(loadState());
-watch(state, () => saveState(state), { deep: true });
+const webdavConfig = ref<WebDavConfig>({ ...DEFAULT_WEBDAV_CONFIG });
+let autoSyncTimer: ReturnType<typeof setTimeout> | null = null;
+let suppressAutoSync = false;
+
+function scheduleWebDavAutoSync() {
+  if (suppressAutoSync) return;
+  const cfg = webdavConfig.value;
+  if (!cfg.enabled || !cfg.autoSync || !cfg.url.trim()) return;
+  if (autoSyncTimer) clearTimeout(autoSyncTimer);
+  autoSyncTimer = setTimeout(async () => {
+    const res = await uploadBackupToWebDav(webdavConfig.value, state, false);
+    if (res.ok) {
+      const next: WebDavConfig = {
+        ...webdavConfig.value,
+        lastSyncAt: res.at,
+        lastSyncStatus: 'ok',
+        lastSyncMessage: '自动备份成功',
+      };
+      webdavConfig.value = next;
+      await saveWebDavConfig(next);
+    }
+  }, 15_000);
+}
+
+watch(
+  state,
+  () => {
+    saveState(state);
+    scheduleWebDavAutoSync();
+  },
+  { deep: true },
+);
+
+function handleRestoreWebdav(payload: { data: WebDavBackupPayload; mode: 'merge' | 'overwrite' }) {
+  suppressAutoSync = true;
+  const nextState =
+    payload.mode === 'merge' ? mergeBoardStates(state, payload.data.boardState) : payload.data.boardState;
+  state.plan = nextState.plan;
+  state.logs = nextState.logs;
+  state.interrupts = nextState.interrupts;
+  state.restDays = nextState.restDays;
+  state.snoozed = nextState.snoozed ?? [];
+  saveState(state);
+
+  const nextPins =
+    payload.mode === 'merge'
+      ? [...new Set([...loadLocalPinnedIds(), ...(payload.data.pinnedIds ?? [])])]
+      : (payload.data.pinnedIds ?? []);
+  saveLocalPinnedIds(nextPins);
+
+  setTimeout(() => {
+    suppressAutoSync = false;
+  }, 500);
+  showToast(payload.mode === 'merge' ? '已合并云端数据到本地' : '已用云端备份覆盖本地数据');
+}
 
 const isDark = useDark({ initialValue: 'light' });
 const toggleDark = useToggle(isDark);
@@ -310,6 +377,9 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
 });
 
 onMounted(async () => {
+  void loadWebDavConfig().then((cfg) => {
+    webdavConfig.value = cfg;
+  });
   await data.initData();
   if (!plan.selectedItemId.value) {
     const first = plan.selectedEntries.value[0] ?? plan.backlogFiltered.value[0];
@@ -495,7 +565,9 @@ onMounted(async () => {
         @toggle-rest="plan.toggleRest()"
         @fill-today="plan.fillToday"
         @plan-by-schedule="scheduleReviewOpen = true"
+        @open-insert-forecast="insertForecastOpen = true"
         @clear-plans="plan.clearAllPlans"
+        @write-schedule="(payload) => actions.writeItemSchedule(payload)"
         @plan-to="({ objectId, date }) => plan.planTo(objectId, date)"
         @plan-range="({ objectId, startDate, endDate }) => plan.setPlanRange(objectId, startDate, endDate)"
         @unplan="plan.unplan"
@@ -517,6 +589,66 @@ onMounted(async () => {
         @write-row="(row) => actions.writeHours(row.objectId, row.date, row.local)"
         @dismiss-row="dismissReconcileRow"
         @write-all="actions.writeAllPending"
+      />
+
+      <PlanningBlueprintView
+        v-else-if="activeTab === 'blueprint'"
+        :open-items="plan.openItems.value"
+        :done-items="plan.doneItems.value"
+        :plan-map="state.plan"
+        :today-str="plan.todayStr"
+        :tomorrow-str="plan.tomorrowStr"
+        @plan-to="({ objectId, date }) => plan.planTo(objectId, date)"
+        @batch-plan-to="
+          ({ objectIds, date, label }) => {
+            objectIds.forEach((id) => plan.planTo(id, date));
+            showToast(`已排期：${label}`);
+          }
+        "
+        @unplan="plan.unplan"
+        @transition="(item) => (transitionTarget = item)"
+        @open-in-workspace="
+          (id) => {
+            activeTab = 'workspace';
+            selectItem(id);
+            openDrawerTick++;
+          }
+        "
+        @open-external="openItemDetail"
+        @plan-by-schedule="scheduleReviewOpen = true"
+      />
+
+      <PriorityMapView
+        v-else-if="activeTab === 'priority'"
+        :items="plan.openItems.value"
+        :plan-map="state.plan"
+        :today-str="plan.todayStr"
+        :tomorrow-str="plan.tomorrowStr"
+        :aging-map="agingMap"
+        :selected-item-id="plan.selectedItemId.value"
+        @plan-to="({ objectId, date }) => plan.planTo(objectId, date)"
+        @batch-plan-today="
+          (ids) => {
+            ids.forEach((id) => plan.planTo(id, plan.todayStr));
+            showToast(`已按排序图将前 ${ids.length} 条排入今日`);
+          }
+        "
+        @batch-snooze="
+          (ids) => {
+            ids.forEach((id) => plan.toggleItemSnooze(id));
+            showToast(`已批量挂起 ${ids.length} 条 Q4 低紧迫大单`);
+          }
+        "
+        @open-in-workspace="
+          (id) => {
+            activeTab = 'workspace';
+            selectItem(id);
+            openDrawerTick++;
+          }
+        "
+        @toggle-snooze="plan.toggleItemSnooze"
+        @open-external="openItemDetail"
+        @plan-by-schedule="scheduleReviewOpen = true"
       />
 
       <CalendarView
@@ -619,8 +751,13 @@ onMounted(async () => {
       <SettingsDialog
         :open="settingsOpen"
         :settings="data.settings.value"
+        :board-state="state"
+        :webdav-config="webdavConfig"
         @update:open="(v) => (settingsOpen = v)"
         @save="data.saveSetting"
+        @update:webdav-config="(v) => (webdavConfig = v)"
+        @restore-webdav="handleRestoreWebdav"
+        @notify="(msg, type) => showToast(msg, type)"
       />
 
       <InterruptDialog
