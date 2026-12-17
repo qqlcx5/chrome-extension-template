@@ -5,6 +5,7 @@ import { useDark, useEventListener, useToggle } from '@vueuse/core';
 import { Button, Toast, TooltipProvider } from '@/components/ui';
 import type { AitopItem, BoardState, Handoff, Priority, TriageAnswers } from '@/types/aitop';
 import { isDefect, loadState, saveState, setLocalLog } from '@/services/aitop/plan';
+import { computeAgingMap, computeCalibrationProfile } from '@/services/aitop/flowMetrics';
 import { itemDetailPageUrl } from '@/services/aitop/source';
 import { requiredStatus } from '@/services/aitop/writable';
 import type { TransitionOption } from '@/services/aitop/transition';
@@ -23,6 +24,8 @@ import SettingsDialog from './components/SettingsDialog.vue';
 import InterruptDialog from './components/InterruptDialog.vue';
 import HandoffDialog from './components/HandoffDialog.vue';
 import TransitionDialog from './components/TransitionDialog.vue';
+import ScheduleReviewDialog from './components/ScheduleReviewDialog.vue';
+import InsertForecastDialog from './components/InsertForecastDialog.vue';
 import WorkspaceView, { type MobilePane } from './views/WorkspaceView.vue';
 import CalendarView from './views/CalendarView.vue';
 import InsightsView from './views/InsightsView.vue';
@@ -60,6 +63,20 @@ const openDrawerTick = ref(0);
 const settingsOpen = ref(false);
 const paletteOpen = ref(false);
 const shutdownOpen = ref(false);
+const scheduleReviewOpen = ref(false);
+const insertForecastOpen = ref(false);
+
+const calibrationProfile = computed(() =>
+  computeCalibrationProfile(data.items.value, plan.todayStr),
+);
+const agingMap = computed(() =>
+  computeAgingMap(data.items.value, plan.todayStr),
+);
+const activePlannedHours = computed(() =>
+  Math.round(
+    Object.values(state.plan).reduce((s, e) => s + (e.appetite || 0), 0) * 10,
+  ) / 10,
+);
 const interruptTarget = ref<AitopItem | null>(null);
 const handoffTarget = ref<BoardEntry | null>(null);
 const transitionTarget = ref<AitopItem | null>(null);
@@ -466,6 +483,7 @@ onMounted(async () => {
         :remote-hours="plan.remoteHours"
         :write-check="actions.writeCheck"
         :is-writing="actions.isWriting"
+        :aging-map="agingMap"
         @update:backlog-filter="(v) => (plan.backlogFilter.value = v)"
         @update:backlog-kind="(v) => (plan.backlogKind.value = v)"
         @update:backlog-sort="(v) => (plan.backlogSort.value = v)"
@@ -476,7 +494,7 @@ onMounted(async () => {
         @go-today="plan.goToday"
         @toggle-rest="plan.toggleRest()"
         @fill-today="plan.fillToday"
-        @plan-by-schedule="plan.planBySchedule"
+        @plan-by-schedule="scheduleReviewOpen = true"
         @clear-plans="plan.clearAllPlans"
         @plan-to="({ objectId, date }) => plan.planTo(objectId, date)"
         @plan-range="({ objectId, startDate, endDate }) => plan.setPlanRange(objectId, startDate, endDate)"
@@ -520,11 +538,13 @@ onMounted(async () => {
         :interrupt-by-date="plan.interruptByDate.value"
         :rest-days="state.restDays"
         :selected-rest="plan.selectedRest.value"
+        :open-items="plan.openItems.value"
+        :planned-ids="Object.keys(state.plan)"
         @select="(date, syncMonth) => plan.selectDate(date, syncMonth)"
         @shift="(delta, unit) => plan.shiftPeriod(delta, unit)"
         @go-today="plan.goToday"
         @toggle-rest="plan.toggleRest()"
-        @plan-by-schedule="plan.planBySchedule"
+        @plan-by-schedule="scheduleReviewOpen = true"
         @clear-plans="plan.clearAllPlans"
         @drop-item="({ objectId, date }) => plan.planTo(objectId, date)"
         @shift-interval="({ objectId, startDelta, endDelta }) => plan.shiftInterval(objectId, startDelta, endDelta)"
@@ -541,6 +561,7 @@ onMounted(async () => {
           }
         "
         @open-external="openItemDetail"
+        @open-insert-forecast="insertForecastOpen = true"
       />
 
       <InsightsView
@@ -627,6 +648,29 @@ onMounted(async () => {
         @update:open="(v) => !v && (transitionTarget = null)"
         @confirm="handleConfirmTransition"
         @open-aitop="transitionTarget ? openItemDetail(transitionTarget.key) : openBoard(REPAIR_BOARD)"
+      />
+
+      <ScheduleReviewDialog
+        :open="scheduleReviewOpen"
+        :calibration="calibrationProfile"
+        :generate-draft="plan.generateScheduleDraft"
+        :write-item-schedule="actions.writeItemSchedule"
+        @update:open="(v) => (scheduleReviewOpen = v)"
+        @apply-local="(d) => plan.applyDraftItem(d)"
+        @apply-all-local="(list) => list.forEach((d) => plan.applyDraftItem(d))"
+        @snooze-item="(id) => plan.toggleItemSnooze(id)"
+        @open-external="openItemDetail"
+        @notify="(msg, type) => showToast(msg, type)"
+      />
+
+      <InsertForecastDialog
+        :open="insertForecastOpen"
+        :items="data.items.value"
+        :existing-planned-hours="activePlannedHours"
+        :rest-days="state.restDays"
+        :today-str="plan.todayStr"
+        @update:open="(v) => (insertForecastOpen = v)"
+        @notify="(msg, type) => showToast(msg, type)"
       />
 
       <Toast :show="toast.show" :message="toast.message" :type="toast.type" :icon="TOAST_ICONS[toast.type]" />

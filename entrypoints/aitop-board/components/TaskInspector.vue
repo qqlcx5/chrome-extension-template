@@ -9,11 +9,12 @@ import { remainingHours } from '@/services/aitop/goal';
 import {
   fetchItemComments,
   fetchItemDetail,
+  itemDetailPageUrl,
   type AitopComment,
   type AitopItemDetail,
 } from '@/services/aitop/source';
+import { buildAiDevContextPack, loadAitmsExportContext } from '@/services/aitop/aiContextPack';
 import type { ReconcileItem, WriteCheck } from '@/services/aitop/writable';
-import { formatSingleItemForAi } from '../utils/exportText';
 
 export type InspectorTab = 'detail' | 'reconcile';
 
@@ -94,7 +95,15 @@ const copiedForAi = ref(false);
 
 async function copyItemForAi() {
   if (!props.item) return;
-  const text = formatSingleItemForAi(props.item, props.workspaceKey ?? '', detailData.value);
+  const aitmsContext = await loadAitmsExportContext();
+  const text = buildAiDevContextPack({
+    item: props.item,
+    itemUrl: itemDetailPageUrl(props.workspaceKey ?? '', props.item),
+    entry: props.entry,
+    detail: detailData.value,
+    comments: commentsData.value,
+    aitmsContext,
+  });
   await navigator.clipboard.writeText(text);
   copiedForAi.value = true;
   setTimeout(() => (copiedForAi.value = false), 1500);
@@ -204,6 +213,11 @@ const detailLoading = ref(false);
 const detailData = ref<AitopItemDetail | null>(null);
 const commentsData = ref<AitopComment[]>([]);
 const detailError = ref('');
+
+// 右侧 Inspector 低频区块默认折叠（高频「状态流转 + 工时登记」始终展开）
+const showIntervalSection = ref(false);
+const showMetaSection = ref(false);
+const showDetailSection = ref(false);
 
 const safeDescriptionHtml = computed(() =>
   detailData.value?.descriptionHtml ? DOMPurify.sanitize(detailData.value.descriptionHtml) : '',
@@ -377,10 +391,17 @@ watch(
           </Button>
         </div>
 
-        <!-- Quick Schedule Interval & Appetite -->
-        <div class="mt-3 rounded-xl border border-slate-200/80 bg-slate-50/60 p-3 dark:border-white/[0.08] dark:bg-white/[0.03]">
-          <div class="flex items-center justify-between text-[11px]">
-            <span class="font-medium opacity-75">区间排期</span>
+        <!-- Quick Schedule Interval & Appetite (Collapsible Accordion) -->
+        <div class="mt-3 rounded-xl border border-slate-200/80 bg-slate-50/60 dark:border-white/[0.08] dark:bg-white/[0.03]">
+          <button
+            type="button"
+            class="flex w-full cursor-pointer items-center justify-between border-0 bg-transparent px-3 py-2.5 text-left text-[11px]"
+            @click="showIntervalSection = !showIntervalSection"
+          >
+            <span class="flex items-center gap-1.5 font-medium opacity-80">
+              <i :class="showIntervalSection ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'" class="h-3.5 w-3.5 opacity-60" />
+              区间排期微调
+            </span>
             <span class="font-mono text-[10px] opacity-60 tabular-nums">
               {{
                 !entry
@@ -388,13 +409,14 @@ watch(
                   : entry.lane === 'resume'
                     ? `被顶 ${entry.bumpedCount} 次`
                     : entryEnd > entry.date
-                      ? `${entry.date.slice(5)} ~ ${entryEnd.slice(5)} · 日均 ${entryDailySplit}h`
-                      : `单日 ${entry.date.slice(5)}`
+                      ? `${entry.date.slice(5)} ~ ${entryEnd.slice(5)} · ${entry.appetite}h`
+                      : `单日 ${entry.date.slice(5)} · ${entry.appetite}h`
               }}
             </span>
-          </div>
+          </button>
 
-          <div class="mt-2 flex flex-wrap gap-1.5">
+          <div v-if="showIntervalSection" class="border-t border-slate-200/70 px-3 pt-2.5 pb-3 dark:border-white/[0.06]">
+          <div class="flex flex-wrap gap-1.5">
             <Button
               variant="secondary"
               size="sm"
@@ -511,6 +533,7 @@ watch(
               </div>
             </div>
           </div>
+          </div>
         </div>
 
         <!-- Time Logging & Writeback -->
@@ -611,8 +634,26 @@ watch(
           </div>
         </div>
 
-        <!-- Estimate Reason & Handoff -->
-        <div v-if="entry" class="mt-3 flex flex-col gap-2.5">
+        <!-- Estimate Reason & Handoff (Collapsible Accordion) -->
+        <div
+          v-if="entry"
+          class="mt-3 rounded-xl border border-slate-200/80 bg-slate-50/60 dark:border-white/[0.08] dark:bg-white/[0.03]"
+        >
+          <button
+            type="button"
+            class="flex w-full cursor-pointer items-center justify-between border-0 bg-transparent px-3 py-2.5 text-left text-[11px]"
+            @click="showMetaSection = !showMetaSection"
+          >
+            <span class="flex items-center gap-1.5 font-medium opacity-80">
+              <i :class="showMetaSection ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'" class="h-3.5 w-3.5 opacity-60" />
+              估时理由 & 交接单 (SBAR)
+            </span>
+            <span class="text-[10px] opacity-55">
+              {{ entry.handoff || entry.nextStep || entry.reason ? '已填写' : '可选' }}
+            </span>
+          </button>
+
+          <div v-if="showMetaSection" class="flex flex-col gap-2.5 border-t border-slate-200/70 px-3 pt-2.5 pb-3 dark:border-white/[0.06]">
           <div>
             <div class="mb-1 text-[11px] opacity-60">估时理由（复盘对照用）</div>
             <Input
@@ -623,7 +664,7 @@ watch(
             />
           </div>
 
-          <div class="rounded-xl border border-slate-200/80 bg-slate-50/60 p-3 dark:border-white/[0.08] dark:bg-white/[0.03]">
+          <div class="rounded-xl border border-slate-200/80 bg-white/70 p-2.5 dark:border-white/[0.08] dark:bg-white/[0.03]">
             <div class="flex items-center justify-between">
               <span class="text-[11px] font-medium opacity-75">交接单（SBAR）</span>
               <Button
@@ -651,12 +692,17 @@ watch(
             </p>
             <p v-else class="mt-1 text-[11px] opacity-50">被插单打断时写下回来第一步，减少重新回忆成本</p>
           </div>
+          </div>
         </div>
 
-        <!-- Live AITOP Detail & Comments -->
-        <div class="mt-3 rounded-xl border border-slate-200/80 bg-slate-50/60 p-3 dark:border-white/[0.08] dark:bg-white/[0.03]">
-          <div class="flex items-center justify-between gap-2">
-            <span class="flex items-center gap-1.5 text-[11px] font-medium opacity-75">
+        <!-- Live AITOP Detail & Comments (Collapsible Accordion) -->
+        <div class="mt-3 rounded-xl border border-slate-200/80 bg-slate-50/60 dark:border-white/[0.08] dark:bg-white/[0.03]">
+          <div
+            class="flex cursor-pointer items-center justify-between gap-2 px-3 py-2.5"
+            @click="showDetailSection = !showDetailSection"
+          >
+            <span class="flex items-center gap-1.5 text-[11px] font-medium opacity-80">
+              <i :class="showDetailSection ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'" class="h-3.5 w-3.5 opacity-60" />
               <i class="i-lucide-file-text h-3.5 w-3.5 text-indigo-500" />
               AITOP 详情与评论
             </span>
@@ -668,12 +714,13 @@ watch(
                 class="!h-6 !w-6"
                 :class="detailLoading ? 'animate-spin' : ''"
                 :disabled="detailLoading"
-                @click="item && loadRemoteDetail(item.objectId, true)"
+                @click.stop="showDetailSection = true; item && loadRemoteDetail(item.objectId, true)"
               />
             </Tooltip>
           </div>
 
-          <div v-if="detailLoading" class="mt-2 space-y-1.5">
+          <div v-if="showDetailSection" class="border-t border-slate-200/70 px-3 pt-2 pb-3 dark:border-white/[0.06]">
+          <div v-if="detailLoading" class="space-y-1.5">
             <Skeleton class="h-4 w-3/4" />
             <Skeleton class="h-14 w-full" />
           </div>
@@ -734,6 +781,7 @@ watch(
               </div>
             </div>
           </template>
+          </div>
         </div>
       </template>
 

@@ -1,6 +1,24 @@
 import { computed, ref, type Ref } from 'vue';
 import dayjs from 'dayjs';
 import type { AitopItem, BoardState, DayItem, Handoff, PlanEntry, Priority, TriageAnswers } from '@/types/aitop';
+
+export interface ScheduleDraftItem {
+  objectId: string;
+  key: string;
+  name: string;
+  itemType: string;
+  status: string;
+  defect: boolean;
+  origStart?: string;
+  origEnd?: string;
+  origHours?: number;
+  startDate: string;
+  endDate: string;
+  hours: number;
+  canWriteRemote: boolean;
+  reviewState: 'pending' | 'confirmed' | 'writing' | 'written' | 'error';
+  errorMsg?: string;
+}
 import {
   baselineWeeklyHours,
   bumpedAlerts,
@@ -613,6 +631,134 @@ export function useBoardPlan(
    * - 每天严格 ≤ 8h：缺陷急诊轨 2h/天 + 研发主轨 6h/天（某轨空闲时另一轨可借用，仍严守总计 ≤ 8h）；
    * - 自动生成连续跨天区间，日均分摊工时不超载。
    */
+  /**
+   * 无副作用生成未来 10 个工作日的平准排期草稿，供用户在「一键规划确认台」里
+   * 逐条审核、修改起止日/工时、删除不需要的任务，确认后再写回 AITOP 或应用到本地。
+   */
+  function generateScheduleDraft(options?: { includeStale?: boolean }): ScheduleDraftItem[] {
+    const windowDays: string[] = [];
+    let cursor = dayjs(todayStr);
+    let guard = 0;
+    while (windowDays.length < 10 && guard < 40) {
+      const ds = cursor.format('YYYY-MM-DD');
+      const dow = cursor.day();
+      if (dow !== 0 && dow !== 6 && !state.restDays.includes(ds)) {
+        windowDays.push(ds);
+      }
+      cursor = cursor.add(1, 'day');
+      guard++;
+    }
+    if (!windowDays.length) return [];
+
+    const totalCap: number[] = windowDays.map(() => Number(GOAL.dailyHours));
+    const defectCap: number[] = windowDays.map(() => 2);
+    const taskCap: number[] = windowDays.map(() => Number(GOAL.dailyHours) - 2);
+    const includeStale = !!options?.includeStale;
+
+    const isStale = (item: AitopItem) => {
+      if (!item.planEnd) return false;
+      const d = dayjs(item.planEnd);
+      return d.isValid() && d.diff(dayjs(todayStr), 'day') < -14;
+    };
+
+    const pool = includeStale ? openItems.value : openItems.value.filter((i) => !isStale(i));
+    const openDefects = pool.filter(isDefect).sort(compareForWork);
+    const openTasks = pool.filter((i) => !isDefect(i)).sort((a, b) => {
+      const pa = a.planStart || '9999-12-31';
+      const pb = b.planStart || '9999-12-31';
+      if (pa !== pb) return pa.localeCompare(pb);
+      return compareForWork(a, b);
+    });
+
+    const drafts: ScheduleDraftItem[] = [];
+
+    function tryAllocate(item: AitopItem, trackCap: number[], maxPerDay: number, defaultHours: number) {
+      const rawRem = remainingHours(item);
+      if (rawRem === 0) return;
+      const need = Math.round(Math.max(0.5, Math.min(32, rawRem ?? defaultHours)) * 10) / 10;
+
+      let minIdx = 0;
+      if (item.planStart && item.planStart > windowDays[0]!) {
+        const idx = windowDays.findIndex((d) => d >= item.planStart!);
+        if (idx === -1) return;
+        minIdx = idx;
+      }
+
+      const startIdx = windowDays.findIndex(
+        (_, i) => i >= minIdx && trackCap[i]! >= 0.5 && totalCap[i]! >= 0.5,
+      );
+      if (startIdx === -1) return;
+
+      let left = need;
+      let endIdx = startIdx;
+      let allocated = 0;
+
+      for (let i = startIdx; i < windowDays.length && left > 0.01; i++) {
+        const avail = Math.min(trackCap[i]!, totalCap[i]!, maxPerDay);
+        if (avail < 0.5) {
+          if (allocated > 0) break;
+          continue;
+        }
+        const take = Math.round(Math.min(left, avail) * 10) / 10;
+        trackCap[i] = Math.round((trackCap[i]! - take) * 10) / 10;
+        totalCap[i] = Math.round((totalCap[i]! - take) * 10) / 10;
+        left = Math.round((left - take) * 10) / 10;
+        allocated = Math.round((allocated + take) * 10) / 10;
+        endIdx = i;
+      }
+
+      if (allocated <= 0) return;
+      const defect = isDefect(item);
+      drafts.push({
+        objectId: item.objectId,
+        key: item.key,
+        name: item.name,
+        itemType: item.itemType,
+        status: item.status,
+        defect,
+        origStart: item.planStart,
+        origEnd: item.planEnd,
+        origHours: item.planHours,
+        startDate: windowDays[startIdx]!,
+        endDate: windowDays[endIdx]!,
+        hours: allocated,
+        canWriteRemote: !defect,
+        reviewState: 'pending',
+      });
+    }
+
+    for (const d of openDefects) tryAllocate(d, defectCap, 2, 1);
+    for (const t of openTasks) tryAllocate(t, taskCap, 6, 4);
+    for (const d of openDefects) {
+      if (!drafts.some((x) => x.objectId === d.objectId)) tryAllocate(d, totalCap, 4, 1);
+    }
+    for (const t of openTasks) {
+      if (!drafts.some((x) => x.objectId === t.objectId)) tryAllocate(t, totalCap, 6, 4);
+    }
+
+    return drafts.sort((a, b) => a.startDate.localeCompare(b.startDate));
+  }
+
+  function applyDraftItem(draft: Pick<ScheduleDraftItem, 'objectId' | 'startDate' | 'endDate' | 'hours'>) {
+    const start = draft.startDate;
+    const end = draft.endDate >= start ? draft.endDate : start;
+    const existing = state.plan[draft.objectId];
+    setPlan(state, draft.objectId, {
+      date: start,
+      endDate: end > start ? end : undefined,
+      appetite: Math.max(0.5, Number(draft.hours) || 1),
+      lane: start <= todayStr && end >= todayStr ? 'doing' : 'backlog',
+      ...(existing
+        ? {
+            handoff: existing.handoff,
+            nextStep: existing.nextStep,
+            reason: existing.reason,
+            bumpedCount: existing.bumpedCount,
+          }
+        : {}),
+    });
+  }
+
   function planBySchedule() {
     // 1. 生成未来 10 个有效工作日窗口
     const windowDays: string[] = [];
@@ -876,6 +1022,8 @@ export function useBoardPlan(
     logHours,
     fillToday,
     planBySchedule,
+    generateScheduleDraft,
+    applyDraftItem,
     clearAllPlans,
     toggleRest,
     toggleItemSnooze,

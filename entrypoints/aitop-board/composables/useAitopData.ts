@@ -1,6 +1,6 @@
 import { computed, onUnmounted, ref } from 'vue';
 import dayjs from 'dayjs';
-import type { AitopItem, BoardState } from '@/types/aitop';
+import type { AitopItem, AitopManHour, BoardState } from '@/types/aitop';
 import {
   CACHE_TTL_MS,
   fetchItems,
@@ -79,16 +79,39 @@ export function useAitopData(
   }
 
   /**
-   * 原子无闪烁同步：
-   * 1. 先在后台拉全量事项 + 工时明细，不清空当前视图；
-   * 2. Token 过期或拉取失败时保留现有本地缓存，只给出柔和提示；
-   * 3. 全部就绪后一次性原子替换，彻底避免「刚打开先闪 0h 几秒后再跳出来」。
+   * 按 workDate 合并单条事项的工时明细：
+   * - 最新拉取到的同日期记录替换旧值；
+   * - 保留旧缓存中已有的历史日期记录，避免偶发空响应或截断导致历史工时丢失。
    */
-  async function refresh(options?: { silent?: boolean }) {
+  function mergeManHours(prev: AitopManHour[], fresh: AitopManHour[]): AitopManHour[] {
+    if (!fresh.length) return prev;
+    const byDate = new Map<string, number>();
+    for (const r of prev) {
+      if (r.workDate && r.hours > 0) byDate.set(r.workDate, r.hours);
+    }
+    for (const r of fresh) {
+      if (!r.workDate) continue;
+      if (r.hours > 0) byDate.set(r.workDate, r.hours);
+      else byDate.delete(r.workDate);
+    }
+    return Array.from(byDate.entries())
+      .map(([workDate, hours]) => ({ workDate, hours }))
+      .sort((a, b) => a.workDate.localeCompare(b.workDate));
+  }
+
+  /**
+   * 原子无闪烁增量合并同步：
+   * 1. 先在后台拉最新事项 + 工时明细，不清空当前视图；
+   * 2. 按 objectId 增量合并：最新拉取到的同 ID 事项替换旧数据，未在本次返回但有历史工时/排期的旧事项予以保留；
+   * 3. 工时明细按 workDate 合并，最新同日工时替换旧值，历史日期记录不被意外覆盖。
+   */
+  async function refresh(options?: { silent?: boolean; replaceAll?: boolean }) {
     if (loading.value) return;
     loading.value = true;
 
-    const prevById = new Map(items.value.map((i) => [i.objectId, i]));
+    const prevById = options?.replaceAll
+      ? new Map<string, AitopItem>()
+      : new Map(items.value.map((i) => [i.objectId, i]));
     const res = await fetchItems();
 
     if (!res.items.length) {
@@ -100,10 +123,25 @@ export function useAitopData(
       return;
     }
 
-    // 先继承旧缓存里已有工时，再拉最新工时覆盖
-    let nextItems = res.items.map((it) => {
+    // 1. 以旧缓存为底，按 objectId 用最新拉取到的事项替换对应旧项（保留旧项已有 manHours 供后续按日期合并）
+    const mergedById = new Map<string, AitopItem>(prevById);
+    const freshIds = new Set<string>();
+    for (const it of res.items) {
+      freshIds.add(it.objectId);
       const prev = prevById.get(it.objectId);
-      return prev?.manHours.length ? { ...it, manHours: prev.manHours } : it;
+      mergedById.set(
+        it.objectId,
+        prev?.manHours.length ? { ...it, manHours: prev.manHours } : it,
+      );
+    }
+
+    // 2. 清理既不在最新拉取中、又无历史工时且无本地排期/日志的无效残留项；其余历史有工时/排期的项完整保留
+    let nextItems = Array.from(mergedById.values()).filter((it) => {
+      if (freshIds.has(it.objectId)) return true;
+      if (it.manHours.length > 0) return true;
+      if (state.plan[it.objectId]) return true;
+      if (Object.values(state.logs).some((per) => per[it.objectId] != null)) return true;
+      return false;
     });
 
     const ids = hoursTargets(nextItems);
@@ -113,7 +151,8 @@ export function useAitopData(
       if (Object.keys(manHours).length) {
         nextItems = nextItems.map((it) => {
           const fresh = manHours[it.objectId];
-          return fresh ? { ...it, manHours: fresh } : it;
+          if (!fresh) return it;
+          return { ...it, manHours: mergeManHours(it.manHours, fresh) };
         });
       }
       hoursOk = ok || nextItems.some((i) => i.manHours.length > 0);
@@ -128,7 +167,13 @@ export function useAitopData(
     loading.value = false;
 
     if (!options?.silent) {
-      showToast?.(`已同步 ${nextItems.length} 条事项`, 'success');
+      const preserved = nextItems.length - freshIds.size;
+      showToast?.(
+        preserved > 0
+          ? `已合并同步 ${freshIds.size} 条最新事项（保留 ${preserved} 条历史记录）`
+          : `已合并同步 ${nextItems.length} 条事项`,
+        'success',
+      );
     }
   }
 
@@ -156,9 +201,12 @@ export function useAitopData(
   }
 
   async function saveSetting(next?: BoardSettings) {
+    const scopeChanged =
+      !!next &&
+      (next.jobNum !== settings.value.jobNum || next.workspaceKey !== settings.value.workspaceKey);
     if (next) settings.value = { ...next };
     await saveSettings(settings.value);
-    await refresh();
+    await refresh({ replaceAll: scopeChanged });
   }
 
   function patchItem(objectId: string, patch: Partial<AitopItem>) {

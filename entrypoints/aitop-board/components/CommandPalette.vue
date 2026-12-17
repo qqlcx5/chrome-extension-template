@@ -124,7 +124,7 @@ function onKeydown(e: KeyboardEvent) {
 <template>
   <DialogRoot :open="open" @update:open="emit('update:open', $event)">
     <DialogContent
-      class="!top-[14%] !flex !max-h-[min(520px,calc(100vh-4rem))] !w-[min(580px,calc(100vw-2rem))] !max-w-none !-translate-y-0 !flex-col !gap-0 !overflow-hidden !border-slate-200/90 !bg-white/95 !p-0 !shadow-2xl backdrop-blur-xl dark:!border-white/[0.12] dark:!bg-[#14112c]/95"
+      class="!flex !max-h-[min(520px,calc(100vh-4rem))] !w-[min(580px,calc(100vw-2rem))] !max-w-none !flex-col !gap-0 !overflow-hidden !border-slate-200/90 !bg-white/95 !p-0 !shadow-2xl backdrop-blur-xl dark:!border-white/[0.12] dark:!bg-[#14112c]/95"
       @keydown="onKeydown"
     >
       <DialogTitle class="sr-only">全局命令面板</DialogTitle>

@@ -5,8 +5,10 @@ import { Badge, Button, DropdownMenu, Empty, Input, SegmentedControl, Select, Sk
 import type { AitopItem, DayItem } from '@/types/aitop';
 import type { DayLoad } from '@/services/aitop/plan';
 import { isDefect, itemLoggedOn } from '@/services/aitop/plan';
+import type { AgingInfo } from '@/services/aitop/flowMetrics';
 import type { ReconcileItem, WriteCheck } from '@/services/aitop/writable';
 import { requiredStatus } from '@/services/aitop/writable';
+import { useFocusTimer } from '../composables/useFocusTimer';
 import type {
   BacklogFilter,
   BacklogGroup,
@@ -72,6 +74,7 @@ const props = defineProps<{
   remoteHours: (item: AitopItem) => number;
   writeCheck: (item: AitopItem, date: string, hours: number) => WriteCheck;
   isWriting: (objectId: string, date: string) => boolean;
+  agingMap?: Map<string, AgingInfo>;
 }>();
 
 const emit = defineEmits<{
@@ -193,6 +196,49 @@ const FILTERS = computed<Array<{ key: BacklogFilter; label: string; count: numbe
 const targetDateLabel = computed(() =>
   props.selectedDate === props.todayStr ? '今天' : dayjs(props.selectedDate).format('M/D'),
 );
+
+// === 中间主区：此刻正在做（Now Focus Card） + 持久化心流计时器 ===
+const focusTimer = useFocusTimer();
+
+const nowFocusEntry = computed<PlannedBoardEntry | null>(() => {
+  if (!props.selectedEntries.length) return null;
+  if (props.selectedItemId) {
+    const matched = props.selectedEntries.find((e) => e.item.objectId === props.selectedItemId);
+    if (matched) return matched;
+  }
+  const inProgress = props.selectedEntries.find(
+    (e) => e.item.statusType === 'InProgress' || /进行中|处理中|修复中/.test(e.item.status),
+  );
+  return inProgress ?? props.selectedEntries[0] ?? null;
+});
+
+const nowFocusAging = computed<AgingInfo | null>(() => {
+  const id = nowFocusEntry.value?.item.objectId;
+  if (!id || !props.agingMap) return null;
+  return props.agingMap.get(id) ?? null;
+});
+
+const isTimerOnFocus = computed(
+  () =>
+    !!nowFocusEntry.value &&
+    focusTimer.activeObjectId.value === nowFocusEntry.value.item.objectId,
+);
+
+function handleToggleFocusTimer() {
+  if (!nowFocusEntry.value) return;
+  const id = nowFocusEntry.value.item.objectId;
+  if (focusTimer.activeObjectId.value === id && focusTimer.isRunning.value) {
+    focusTimer.pause();
+  } else {
+    focusTimer.start(id);
+  }
+}
+
+function handleFinishFocusTimer() {
+  const collected = focusTimer.stopAndCollect();
+  if (!collected) return;
+  emit('log', { objectId: collected.objectId, delta: collected.hours });
+}
 
 const defectsPlannedHours = computed(
   () => Math.round(props.selectedDefects.reduce((s, e) => s + e.entry.appetite, 0) * 10) / 10,
@@ -484,6 +530,158 @@ function onDropToSelected(e: DragEvent) {
         @drop="onDropToSelected"
       >
         <div v-if="selectedEntries.length" class="space-y-4">
+          <!-- Now Focus Card（此刻唯一主线：把执行、状态流转、快速记时合二为一） -->
+          <div
+            v-if="nowFocusEntry"
+            class="rounded-2xl border border-indigo-300/80 bg-gradient-to-br from-indigo-50/90 via-white to-white p-3.5 shadow-[0_6px_20px_rgba(79,70,229,0.08)] dark:border-indigo-500/35 dark:from-indigo-500/15 dark:via-[#161333] dark:to-[#13102b]"
+          >
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="inline-flex items-center gap-1 rounded-full bg-indigo-500 px-2 py-0.5 text-[10px] font-semibold text-white">
+                  <i class="i-lucide-crosshair h-3 w-3" />
+                  此刻正在做
+                </span>
+                <span class="font-mono text-[11px] opacity-65">{{ nowFocusEntry.item.key }}</span>
+                <Badge :variant="isDefect(nowFocusEntry.item) ? 'destructive' : 'secondary'" class="!px-1.5 !py-0 !text-[10px]">
+                  {{ nowFocusEntry.item.status }}
+                </Badge>
+                <Tooltip
+                  v-if="nowFocusAging?.isAging"
+                  :content="`在制老化雷达：该事项已持续推进 ${nowFocusAging.agingDays} 天，超过你的历史 P85 完成周期（${nowFocusAging.p85Threshold} 天），建议拆分或同步阻塞`"
+                >
+                  <Badge variant="warning" class="!px-1.5 !py-0 !text-[10px]">
+                    <i class="i-lucide-hourglass mr-0.5 h-2.5 w-2.5" />
+                    滞留 {{ nowFocusAging.agingDays }}d (P85 {{ nowFocusAging.p85Threshold }}d)
+                  </Badge>
+                </Tooltip>
+                <span class="font-mono text-[11px] opacity-65">
+                  已记 {{ localHours(nowFocusEntry.item.objectId) }}h / 计划 {{ nowFocusEntry.entry.appetite }}h
+                </span>
+              </div>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                icon="i-lucide-external-link"
+                class="!h-6 !w-6 opacity-60 hover:!opacity-100"
+                title="在 AITOP 打开原详情页"
+                @click="emit('openExternal', nowFocusEntry.item.key)"
+              />
+            </div>
+
+            <h3 class="mt-2 text-sm font-semibold leading-snug text-slate-900 dark:text-white">
+              {{ nowFocusEntry.item.name }}
+            </h3>
+
+            <p
+              v-if="nowFocusEntry.entry.nextStep || nowFocusEntry.entry.handoff?.recommendation"
+              class="mt-1.5 flex items-center gap-1.5 rounded-lg bg-amber-500/10 px-2.5 py-1 text-[11px] text-amber-800 dark:text-amber-200"
+            >
+              <i class="i-lucide-bookmark h-3.5 w-3.5 shrink-0" />
+              <span class="truncate">
+                断点：{{ nowFocusEntry.entry.nextStep || nowFocusEntry.entry.handoff?.recommendation }}
+              </span>
+            </p>
+
+            <!-- Context-Aware Primary Action Bar + Persistent Focus Timer -->
+            <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <Button
+                  v-if="needsTransition(nowFocusEntry.item)"
+                  variant="primary"
+                  size="sm"
+                  icon="i-lucide-play"
+                  class="!h-7 !rounded-lg !text-[11px]"
+                  @click="emit('transition', nowFocusEntry.item)"
+                >
+                  开始处理（流转进行中）
+                </Button>
+
+                <!-- 轻量持久化心流计时器 -->
+                <Button
+                  :variant="isTimerOnFocus && focusTimer.isRunning.value ? 'destructive' : 'secondary'"
+                  size="sm"
+                  :icon="isTimerOnFocus && focusTimer.isRunning.value ? 'i-lucide-pause' : 'i-lucide-timer'"
+                  class="!h-7 !rounded-lg !px-2.5 !font-mono !text-[11px]"
+                  title="持久化专注计时（刷新不丢失），结束后自动按 0.5h 步进计入今日工时"
+                  @click="handleToggleFocusTimer"
+                >
+                  {{
+                    isTimerOnFocus
+                      ? `${focusTimer.isRunning.value ? '计时中' : '已暂停'} ${focusTimer.formattedElapsed.value}`
+                      : '开始计时'
+                  }}
+                </Button>
+                <Button
+                  v-if="isTimerOnFocus && focusTimer.elapsedSec.value > 0"
+                  variant="primary"
+                  size="sm"
+                  icon="i-lucide-check"
+                  class="!h-7 !rounded-lg !px-2 !text-[11px]"
+                  title="结束计时并按 0.5h 步进自动记入今日工时"
+                  @click="handleFinishFocusTimer"
+                >
+                  结束并记 +{{ focusTimer.suggestedHours.value || 0.5 }}h
+                </Button>
+
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  class="!h-7 !rounded-lg !px-2 !font-mono !text-[11px]"
+                  @click="emit('log', { objectId: nowFocusEntry.item.objectId, delta: 0.5 })"
+                >
+                  +0.5h
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  class="!h-7 !rounded-lg !px-2 !font-mono !text-[11px]"
+                  @click="emit('log', { objectId: nowFocusEntry.item.objectId, delta: 1 })"
+                >
+                  +1h
+                </Button>
+                <Button
+                  v-if="
+                    localHours(nowFocusEntry.item.objectId) > 0 &&
+                    localHours(nowFocusEntry.item.objectId) !== remoteHours(nowFocusEntry.item)
+                  "
+                  variant="primary"
+                  size="sm"
+                  icon="i-lucide-cloud-upload"
+                  class="!h-7 !rounded-lg !text-[11px]"
+                  :disabled="
+                    isWriting(nowFocusEntry.item.objectId, selectedDate) ||
+                    !writeCheck(nowFocusEntry.item, selectedDate, localHours(nowFocusEntry.item.objectId)).ok
+                  "
+                  @click="emit('write', nowFocusEntry.item.objectId)"
+                >
+                  写回 AITOP
+                </Button>
+              </div>
+
+              <div class="flex items-center gap-1">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  icon="i-lucide-pause-circle"
+                  class="!h-7 !rounded-lg !px-2 !text-[11px]"
+                  title="记录当前断点，方便被插单打断后 10 秒恢复"
+                  @click="emit('handoff', nowFocusEntry)"
+                >
+                  记断点
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  icon="i-lucide-git-branch"
+                  class="!h-7 !rounded-lg !px-2 !text-[11px]"
+                  @click="emit('transition', nowFocusEntry.item)"
+                >
+                  流转状态
+                </Button>
+              </div>
+            </div>
+          </div>
+
           <!-- Defects Section -->
           <div v-if="selectedDefects.length" class="space-y-1.5">
             <div class="flex items-center justify-between px-1 text-[11px] font-semibold text-rose-600 dark:text-rose-400">

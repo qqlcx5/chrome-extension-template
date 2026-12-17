@@ -231,6 +231,38 @@ export function useBoardActions(deps: {
     return true;
   }
 
+  async function writeItemSchedule(input: {
+    objectId: string;
+    startDate: string;
+    endDate: string;
+    hours: number;
+  }): Promise<{ ok: boolean; error?: string }> {
+    const item = deps.byId.value.get(input.objectId);
+    if (!item) return { ok: false, error: '事项不存在' };
+    const startMs = dayjs(input.startDate).startOf('day').valueOf();
+    const endMs = dayjs(input.endDate >= input.startDate ? input.endDate : input.startDate)
+      .startOf('day')
+      .valueOf();
+    const planHours = Math.round(Math.max(0.5, Math.min(24, Number(input.hours) || 1)) * 10) / 10;
+
+    const values: Record<string, number> = {
+      PlanStartTime: startMs,
+      PlanFinishTime: endMs,
+      PlanTime: planHours,
+    };
+    const res = await updateItemFields({ objectId: input.objectId, values });
+    if (!res.ok) {
+      return { ok: false, error: res.error ?? '写回 AITOP 失败' };
+    }
+    deps.patchItem(input.objectId, {
+      planStart: input.startDate,
+      planEnd: input.endDate >= input.startDate ? input.endDate : input.startDate,
+      planHours,
+    });
+    await deps.persist();
+    return { ok: true };
+  }
+
   async function copyPending() {
     await navigator.clipboard.writeText(pendingText.value);
     copied.value = true;
@@ -255,6 +287,7 @@ export function useBoardActions(deps: {
     clearHours,
     updatePlanHours,
     updateSolution,
+    writeItemSchedule,
     writeAllPending,
     confirmTransition,
     copyPending,

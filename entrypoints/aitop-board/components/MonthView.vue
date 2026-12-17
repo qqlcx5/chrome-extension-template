@@ -62,6 +62,26 @@ const taskBarPct = (d: string) => {
   const h = (props.dayItems[d] ?? []).filter((i) => i.planned && !i.defect).reduce((s, i) => s + i.appetite, 0);
   return Math.min(100 - used, (h / GOAL.dailyMax) * 100);
 };
+const loggedOnlyBarPct = (d: string) => {
+  if (isRest(d)) return 0;
+  if ((load(d)?.planned ?? 0) > 0) return 0;
+  const h = load(d)?.aitopLogged ?? 0;
+  return h > 0 ? Math.min(100, (h / GOAL.dailyMax) * 100) : 0;
+};
+
+/** 某天有实填工时但未被本地排期横条覆盖的事项（用于历史月份如 11 月展示真实工作记录） */
+function loggedOnlyItems(d: string, row: WeekRowData): DayItem[] {
+  const col = row.days.findIndex((x) => x.date === d) + 1;
+  const hasPlannedBarsOnDay =
+    col > 0 && row.visibleBars.some((b) => col >= b.startCol && col < b.startCol + b.spanCols);
+  if (hasPlannedBarsOnDay) return [];
+  const items = (props.dayItems[d] ?? []).filter((i) => {
+    if (props.kindFilter === 'defect' && !i.defect) return false;
+    if (props.kindFilter === 'task' && i.defect) return false;
+    return !i.planned && i.logged > 0;
+  });
+  return items;
+}
 
 interface MonthBar {
   item: AitopItem;
@@ -319,19 +339,31 @@ onBeforeUnmount(unbindAll);
               </div>
             </div>
 
-            <!-- Spacer reserved for spanning interval bars -->
-            <div class="h-[68px]" />
+            <!-- Spacer reserved for spanning interval bars (or logged-only items on historical months) -->
+            <div class="flex h-[68px] flex-col gap-0.5 overflow-hidden pt-0.5">
+              <button
+                v-for="li in loggedOnlyItems(c.date, row).slice(0, 3)"
+                :key="li.objectId"
+                type="button"
+                class="flex h-5 w-full cursor-pointer items-center gap-1 rounded-md border-0 border-l-2 border-l-emerald-500 bg-emerald-500/12 px-1.5 text-left text-[10px] font-medium text-emerald-800 transition-colors hover:bg-emerald-500/22 dark:bg-emerald-500/20 dark:text-emerald-100"
+                :title="`${li.key} ${li.name}（实填 ${li.logged}h）`"
+                @click.stop="emit('openItem', li.objectId)"
+              >
+                <span class="min-w-0 flex-1 truncate">{{ li.name || li.key }}</span>
+                <span class="shrink-0 font-mono text-[9px] opacity-75">{{ li.logged }}h</span>
+              </button>
+            </div>
 
             <!-- Bottom: Overflow Pill + Dual-Color Stacked Capacity Bar -->
             <div class="shrink-0">
               <div class="mb-0.5 flex items-center justify-between">
                 <button
-                  v-if="row.overflowByDate[c.date]"
+                  v-if="row.overflowByDate[c.date] || loggedOnlyItems(c.date, row).length > 3"
                   type="button"
                   class="inline-flex items-center rounded bg-slate-200/80 px-1 py-0 font-mono text-[9px] font-medium text-slate-700 hover:bg-indigo-500 hover:text-white dark:bg-white/10 dark:text-slate-200"
                   @click.stop="emit('openDay', c.date)"
                 >
-                  +{{ row.overflowByDate[c.date] }} 条
+                  +{{ row.overflowByDate[c.date] || (loggedOnlyItems(c.date, row).length - 3) }} 条
                 </button>
                 <span v-else />
               </div>
@@ -339,6 +371,7 @@ onBeforeUnmount(unbindAll);
               <div class="relative flex h-1 w-full overflow-hidden rounded-full bg-slate-200/80 dark:bg-white/10">
                 <div class="h-full bg-rose-500 transition-all duration-200" :style="{ width: `${defectBarPct(c.date)}%` }" />
                 <div class="h-full bg-indigo-500 transition-all duration-200" :style="{ width: `${taskBarPct(c.date)}%` }" />
+                <div class="h-full bg-emerald-500/80 transition-all duration-200" :style="{ width: `${loggedOnlyBarPct(c.date)}%` }" />
                 <span v-if="!isRest(c.date)" class="absolute inset-y-0 w-px bg-slate-500/70 dark:bg-white/50" style="left: 80%" />
               </div>
               <div class="mt-0.5 flex items-center justify-between font-mono text-[9px] tabular-nums opacity-65">

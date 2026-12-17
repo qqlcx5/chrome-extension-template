@@ -1,8 +1,10 @@
 <script lang="ts" setup>
 import { computed, ref, watch } from 'vue';
+import dayjs from 'dayjs';
 import {
   Badge,
   Button,
+  Checkbox,
   DialogClose,
   DialogContent,
   DialogDescription,
@@ -134,6 +136,39 @@ function submit() {
 
   emit('confirm', { workflowId: workflowId.value, option, extraFields });
 }
+
+const efbSelfTested = ref(false);
+const efbCopied = ref(false);
+
+const selectedOptionObj = computed(() => options.value.find((o) => o.id === picked.value) ?? null);
+const showEfbChecklist = computed(() => {
+  const target = selectedOptionObj.value?.targetName || selectedOptionObj.value?.name || '';
+  return /待测试|已解决|已完成|处理完成|已处理|关闭|验证|提测/.test(target);
+});
+
+const itemTodayLogged = computed(() => {
+  if (!props.item) return 0;
+  const today = dayjs().format('YYYY-MM-DD');
+  return props.item.manHours
+    .filter((r) => r.workDate === today)
+    .reduce((s, r) => s + (r.hours || 0), 0);
+});
+
+async function copyEfbHandoffNote() {
+  if (!props.item) return;
+  const target = selectedOptionObj.value?.targetName || '待测试';
+  const text = [
+    `【提测 / 流转核对】${props.item.key} ${props.item.name}`,
+    `- 流转：${props.item.status} → ${target}`,
+    `- 今日已登工时：${itemTodayLogged.value}h`,
+    `- 核心路径自测：${efbSelfTested.value ? '已完成 ✓' : '待补充'}`,
+  ].join('\n');
+  try {
+    await navigator.clipboard.writeText(text);
+    efbCopied.value = true;
+    setTimeout(() => (efbCopied.value = false), 1600);
+  } catch {}
+}
 </script>
 
 <template>
@@ -226,6 +261,40 @@ function submit() {
             打开 AITOP
           </Button>
         </Empty>
+
+        <!-- 航空 EFB 流转前 3 秒防错检查单（提测 / 解决 / 完成类流转自动亮起） -->
+        <div
+          v-if="showEfbChecklist && item"
+          class="mt-3 space-y-2 rounded-xl border border-amber-300/70 bg-amber-50/60 p-3 text-[11px] dark:border-amber-500/30 dark:bg-amber-500/10"
+        >
+          <div class="flex items-center justify-between">
+            <span class="flex items-center gap-1.5 font-semibold text-amber-800 dark:text-amber-200">
+              <i class="i-lucide-clipboard-check h-3.5 w-3.5" />
+              EFB 提测 / 收尾防错检查单
+            </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              :icon="efbCopied ? 'i-lucide-check' : 'i-lucide-copy'"
+              class="!h-6 !rounded-md !px-1.5 !text-[10px]"
+              @click="copyEfbHandoffNote"
+            >
+              {{ efbCopied ? '已复制' : '复制提测摘要' }}
+            </Button>
+          </div>
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="opacity-80">1. 今日 AITOP 工时记录</span>
+              <Badge :variant="itemTodayLogged > 0 ? 'success' : 'warning'" class="!px-1.5 !py-0 !text-[10px]">
+                {{ itemTodayLogged > 0 ? `已写回 ${itemTodayLogged}h ✓` : '今日尚未写回工时' }}
+              </Badge>
+            </div>
+            <label class="flex cursor-pointer items-center justify-between gap-2">
+              <span class="opacity-80">2. 已完成核心路径自测 / 代码分支已确认</span>
+              <Checkbox v-model="efbSelfTested" />
+            </label>
+          </div>
+        </div>
 
         <!-- 收尾流转必填字段补齐（处理完成 / 已处理） -->
         <div

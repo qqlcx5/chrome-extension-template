@@ -64,27 +64,6 @@ const NAVS: Array<{ key: MainTab; label: string; icon: string }> = [
         </button>
       </Tooltip>
 
-      <Tooltip :content="gapCount > 0 ? `工时对账（${gapCount} 条待写回）` : '工时对账'" side="right">
-        <button
-          type="button"
-          class="relative flex h-9 w-9 items-center justify-center rounded-xl transition-colors"
-          :class="
-            reconcileActive
-              ? 'bg-indigo-500/15 text-indigo-600 dark:bg-indigo-500/25 dark:text-indigo-300'
-              : 'text-slate-500 hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/[0.08] dark:hover:text-slate-100'
-          "
-          @click="emit('openReconcile')"
-        >
-          <i class="i-lucide-scale h-[18px] w-[18px]" />
-          <span
-            v-if="gapCount > 0"
-            class="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 font-mono text-[9px] font-bold text-white"
-          >
-            {{ gapCount }}
-          </span>
-        </button>
-      </Tooltip>
-
       <Tooltip content="晚间 10 秒收工模式 & Git 提交辅助" side="right">
         <button
           type="button"

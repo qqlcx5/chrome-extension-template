@@ -17,6 +17,7 @@ import {
   buildMarkdownFilename,
   generateTestCaseMarkdown,
 } from '@/services/aitms/markdown';
+import { saveAitmsExportContext } from '@/services/aitop/aiContextPack';
 import {
   DEFAULT_AITMS_EXPORT_OPTIONS,
   type AitmsExportOptions,
@@ -233,12 +234,13 @@ function onClickCapture(e: MouseEvent) {
 function extractTreeNodeLabel(treeNodeEl: Element): string {
   const content = treeNodeEl.querySelector(':scope > .el-tree-node__content');
   if (!content) return '';
-  // Prefer dedicated title/label span if present, fallback to first non-numeric line of innerText
-  const titleEl = content.querySelector('.node-title, .custom-tree-node > span:first-child, .el-tree-node__label');
-  const raw = (titleEl?.textContent || content.textContent || '').trim();
+  const titleEl = content.querySelector('.node-title, .el-tree-node__label');
+  if (titleEl?.textContent?.trim()) {
+    return titleEl.textContent.trim();
+  }
+  const raw = (content.textContent || '').trim();
   if (!raw) return '';
-  // Strip trailing case count (e.g. "市场一般投诉 285" or "市场一般投诉\n285")
-  return raw.replace(/[\s\n]+\d+\s*$/, '').trim();
+  return raw.replace(/[\s\n]*\d+\s*$/, '').trim();
 }
 
 function readSelectedModuleFromDom(): AitmsSelectedModule | null {
@@ -255,7 +257,6 @@ function readSelectedModuleFromDom(): AitmsSelectedModule | null {
 
   if (segments.length === 0) return null;
 
-  // Remove root wrapper "全部用例" if it is just the root parent
   const leafName = segments[segments.length - 1] ?? '全部用例';
   if (leafName === '全部用例') {
     const allMod = modules.value.find((m) => m.isAll);
@@ -275,19 +276,20 @@ function readSelectedModuleFromDom(): AitmsSelectedModule | null {
   const fullPath = `/${normalizedSegments.join('/')}`;
 
   // Match against API-loaded module tree for exact id & descendantIds
-  const exactPathMatch = modules.value.find((m) => m.path === fullPath);
+  const exactPathMatch = modules.value.find((m) => !m.isAll && m.path === fullPath);
   if (exactPathMatch) return exactPathMatch;
 
   const suffixMatch = modules.value.find(
-    (m) => m.name === leafName && m.path.endsWith(fullPath),
+    (m) => !m.isAll && m.name === leafName && m.path.endsWith(fullPath),
   );
   if (suffixMatch) return suffixMatch;
 
-  const nameMatch = modules.value.find((m) => m.name === leafName);
+  const nameMatch = modules.value.find((m) => !m.isAll && m.name === leafName);
   if (nameMatch) return nameMatch;
 
+  // Use empty id (never '-1') so an unresolved module can never silently fall back to "全部用例"
   return {
-    id: '-1',
+    id: '',
     name: leafName,
     path: fullPath,
     caseNum: 0,
@@ -330,19 +332,30 @@ async function loadModuleTree(silent = false) {
 }
 
 function resolveTargetNodeIds(mod: AitmsSelectedModule): string[] {
-  if (mod.isAll || mod.id === '-1') return [];
+  if (mod.isAll) return [];
+
+  // Re-resolve against loaded module tree if id or descendants are missing
+  let resolved = mod;
+  if (!resolved.id || (options.value.includeSubmodules && resolved.descendantIds.length === 0)) {
+    const matched =
+      (resolved.id && modules.value.find((m) => !m.isAll && m.id === resolved.id)) ||
+      modules.value.find((m) => !m.isAll && m.path === resolved.path) ||
+      modules.value.find((m) => !m.isAll && m.name === resolved.name);
+    if (matched) resolved = matched;
+  }
+
+  if (!resolved.id || resolved.id === '-1') {
+    throw new Error(`未能定位模块「${mod.name}」的节点 ID，请在面板中点击「切换模块」选择或刷新页面`);
+  }
+
   if (!options.value.includeSubmodules) {
-    return [mod.id];
+    return [resolved.id];
   }
-  if (mod.descendantIds.length > 0) {
-    return mod.descendantIds;
+
+  if (resolved.descendantIds.length > 0) {
+    return resolved.descendantIds;
   }
-  // Fallback to API-fetched tree if bridge only had partial data
-  const fromTree = modules.value.find((m) => m.id === mod.id);
-  if (fromTree && fromTree.descendantIds.length > 0) {
-    return fromTree.descendantIds;
-  }
-  return [mod.id];
+  return [resolved.id];
 }
 
 function triggerMarkdownDownload(markdown: string, filename: string) {
@@ -381,22 +394,27 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
 async function runExport(mode: 'download' | 'copy') {
   if (exporting.value) return;
 
-  // Sync latest selected node first
-  requestPageSelectedModule();
-  const target = activeModule.value;
-
   exporting.value = true;
   cancelCollapse();
-  progress.value = { loaded: 0, total: target.caseNum || 0, page: 0, totalPages: 1 };
+  progress.value = { loaded: 0, total: activeModule.value.caseNum || 0, page: 0, totalPages: 1 };
 
   const controller = new AbortController();
   activeAbortController = controller;
 
   try {
-    // Ensure tree is loaded when descendantIds might be needed
-    if (!target.isAll && options.value.includeSubmodules && target.descendantIds.length === 0 && modules.value.length === 0) {
+    // 1. Always ensure the module tree is loaded BEFORE resolving the selected module
+    if (modules.value.length === 0) {
       await loadModuleTree(true);
     }
+
+    // 2. Re-sync from current DOM selection unless user manually picked a module in the panel
+    if (!manualModuleId.value) {
+      syncSelectedModuleFromDom();
+    }
+
+    // 3. Read the freshly resolved target module AFTER tree load & DOM sync
+    const target = activeModule.value;
+    progress.value = { loaded: 0, total: target.caseNum || 0, page: 0, totalPages: 1 };
 
     const ctx = readAitmsPageContext();
     const nodeIds = resolveTargetNodeIds(target);
@@ -425,6 +443,15 @@ async function runExport(mode: 'download' | 'copy') {
       markdown,
       filename,
     };
+
+    // 同步保存最近一次导出的测试用例摘要，供 AITOP 看板「复制给 AI」一键拼装上下文包
+    void saveAitmsExportContext({
+      moduleName: target.name,
+      modulePath: target.path,
+      count: cases.length,
+      markdownExcerpt: markdown.slice(0, 2600),
+      exportedAt: new Date().toISOString(),
+    });
 
     if (mode === 'download') {
       triggerMarkdownDownload(markdown, filename);
