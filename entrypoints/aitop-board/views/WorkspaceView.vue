@@ -314,15 +314,36 @@ function onDropToSelected(e: DragEvent) {
         class="min-h-0 flex-col border-r border-slate-200/80 bg-slate-50/55 lg:flex dark:border-white/[0.07] dark:bg-[#0f0c22]/65"
         :class="activeMobilePane === 'reconcile' ? 'hidden' : 'flex'"
       >
-        <!-- Desktop Rail Tab Switcher -->
+        <!-- Desktop Rail Tab Switcher + Always-Visible Planning Bar -->
         <div
-          class="hidden shrink-0 items-center justify-between gap-2 border-b border-slate-200/75 px-3 py-2 lg:flex dark:border-white/[0.07]"
+          class="shrink-0 space-y-2 border-b border-slate-200/75 px-3 py-2 dark:border-white/[0.07]"
         >
           <SegmentedControl
             v-model="railTab"
-            class="w-full"
+            class="hidden w-full lg:flex"
             :options="RAIL_TAB_OPTIONS"
           />
+          <div class="flex items-center gap-1.5">
+            <Button
+              variant="secondary"
+              size="sm"
+              icon="i-lucide-calendar-range"
+              class="flex-1 !h-7 !rounded-lg !px-2 !text-[11px]"
+              @click="emit('planBySchedule')"
+            >
+              平准排 2 周
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              icon="i-lucide-wand-2"
+              class="flex-1 !h-7 !rounded-lg !px-2 !text-[11px]"
+              :disabled="restToday"
+              @click="emit('fillToday')"
+            >
+              补满今日
+            </Button>
+          </div>
         </div>
 
         <!-- PANE A: Today Execution Queue -->
@@ -597,34 +618,13 @@ function onDropToSelected(e: DragEvent) {
         >
           <div class="shrink-0 space-y-2 border-b border-slate-200/75 px-3 py-2 dark:border-white/[0.07]">
             <div class="flex flex-wrap items-center justify-between gap-1.5">
-              <span class="font-mono text-[11px] opacity-65">剩 {{ backlogHours }}h</span>
-              <div class="flex items-center gap-1">
-                <Select
-                  :model-value="backlogSort"
-                  :options="SORT_OPTIONS"
-                  class="!h-6 !w-[92px] !rounded-md !px-1.5 !text-[10px]"
-                  @update:model-value="(v) => v && emit('update:backlogSort', v as BacklogSort)"
-                />
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  icon="i-lucide-calendar-range"
-                  class="!h-6 !rounded-md !px-1.5 !text-[10px]"
-                  @click="emit('planBySchedule')"
-                >
-                  排 2 周
-                </Button>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  icon="i-lucide-wand-2"
-                  class="!h-6 !rounded-md !px-1.5 !text-[10px]"
-                  :disabled="restToday"
-                  @click="emit('fillToday')"
-                >
-                  补今日
-                </Button>
-              </div>
+              <span class="font-mono text-[11px] opacity-65">待排剩余 {{ backlogHours }}h</span>
+              <Select
+                :model-value="backlogSort"
+                :options="SORT_OPTIONS"
+                class="!h-7 !w-[108px] !rounded-lg !px-2 !text-[11px]"
+                @update:model-value="(v) => v && emit('update:backlogSort', v as BacklogSort)"
+              />
             </div>
 
             <SegmentedControl

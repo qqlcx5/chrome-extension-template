@@ -129,7 +129,8 @@ function submit() {
       extraFields.solution = [solution.value];
     }
     const parsedHours = Number(completionHours.value);
-    if (completionHours.value.trim() !== '' && Number.isFinite(parsedHours) && parsedHours >= 0) {
+    const rawHoursStr = String(completionHours.value ?? '').trim();
+    if (rawHoursStr !== '' && Number.isFinite(parsedHours) && parsedHours >= 0) {
       extraFields.Completion_time = Math.round(parsedHours * 10) / 10;
     }
   }

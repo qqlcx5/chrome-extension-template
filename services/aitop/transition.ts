@@ -46,6 +46,9 @@ export function toTransitionOptions(
     const isClosing =
       node?.key === 'Finished' ||
       /已处理|已完成|已解决|已关闭|处理完成|待验证|提交测试|修复完成/.test(`${t.name} ${targetName}`);
+    const isStarting =
+      !isClosing &&
+      /进行中|处理中|修复中|开始处理|开始研发|开工/.test(`${t.name} ${targetName}`);
     const hasScript = !!t.parameters?.scriptValidator;
     const hasScreen = !!t.parameters?.screen?.key;
 
@@ -62,10 +65,13 @@ export function toTransitionOptions(
       if (isClosing) {
         runnable = true;
         hint = check.message ? `流转前将自动补齐前置字段（平台提示：${check.message}）` : '流转前请先填写下方收尾字段';
+      } else if (isStarting) {
+        runnable = true;
+        hint = check.message ? `流转前将自动补齐实际开始时间（平台提示：${check.message}）` : '流转前将自动补齐实际开始时间';
       } else {
         reason = check.message ?? '平台不允许现在做这条流转';
       }
-    } else if (hasScreen && !isClosing) {
+    } else if (hasScreen && !isClosing && !isStarting) {
       reason = '这条流转要补自定义表单，得在 AITOP 页面里做';
     } else {
       runnable = true;

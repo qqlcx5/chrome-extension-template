@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import dayjs from 'dayjs';
 import DOMPurify from 'dompurify';
-import { Badge, Button, Empty, Input, Kbd, SegmentedControl, Select, Skeleton, Tooltip } from '@/components/ui';
+import { Badge, Button, DropdownMenu, Empty, Input, Kbd, SegmentedControl, Select, Skeleton, Tooltip } from '@/components/ui';
 import type { AitopItem, PlanEntry } from '@/types/aitop';
 import type { AgingInfo } from '@/services/aitop/flowMetrics';
 import { entryActiveDays, entryEndDate, isClosed, isDefect, itemAgeDays } from '@/services/aitop/plan';
@@ -116,8 +116,41 @@ async function copyItemForAi() {
   setTimeout(() => (copiedForAi.value = false), 1500);
 }
 
-const APPETITES = [1, 2, 4, 8, 16];
-const SPAN_PRESETS = [1, 2, 3, 5];
+const SPAN_OPTIONS = [
+  { value: '1', label: '1天' },
+  { value: '2', label: '2天' },
+  { value: '3', label: '3天' },
+  { value: '5', label: '5天' },
+];
+
+const APPETITE_OPTIONS = [
+  { value: '1', label: '1h' },
+  { value: '2', label: '2h' },
+  { value: '4', label: '4h' },
+  { value: '8', label: '8h' },
+  { value: '16', label: '16h' },
+];
+
+const WEEKDAY_ZH = ['日', '一', '二', '三', '四', '五', '六'];
+
+function formatDateOptionLabel(d: string): string {
+  const prefix = d === props.todayStr ? '今天 ' : d === props.tomorrowStr ? '明天 ' : '';
+  return `${prefix}${d.slice(5)} (周${WEEKDAY_ZH[dayjs(d).day()]})`;
+}
+
+const DATE_SELECT_OPTIONS = computed(() => {
+  const base = dayjs(props.todayStr);
+  const set = new Set<string>();
+  for (let i = -3; i <= 14; i++) {
+    set.add(base.add(i, 'day').format('YYYY-MM-DD'));
+  }
+  if (props.selectedDate) set.add(props.selectedDate);
+  if (props.entry?.date) set.add(props.entry.date);
+  if (entryEnd.value) set.add(entryEnd.value);
+  return [...set]
+    .sort()
+    .map((d) => ({ value: d, label: formatDateOptionLabel(d) }));
+});
 
 const entryEnd = computed(() => (props.entry ? entryEndDate(props.entry) : ''));
 const entryWorkDays = computed(() => (props.entry ? entryActiveDays(props.entry).length : 0));
@@ -127,24 +160,31 @@ const entryDailySplit = computed(() =>
     : 0,
 );
 
+const currentSpanValue = computed(() => {
+  if (!props.entry) return '';
+  const diff = dayjs(entryEnd.value).diff(dayjs(props.entry.date), 'day') + 1;
+  return ['1', '2', '3', '5'].includes(String(diff)) ? String(diff) : '';
+});
+
+const currentAppetiteValue = computed(() => {
+  if (!props.entry) return '';
+  return ['1', '2', '4', '8', '16'].includes(String(props.entry.appetite)) ? String(props.entry.appetite) : '';
+});
+
 function setSpanDays(spanDays: number) {
   if (!props.entry) return;
   const end = dayjs(props.entry.date).add(Math.max(0, spanDays - 1), 'day').format('YYYY-MM-DD');
   emit('planRange', { startDate: props.entry.date, endDate: end });
 }
 
-function onStartDateChange(e: Event) {
-  if (!props.entry) return;
-  const val = (e.target as HTMLInputElement).value;
-  if (!val) return;
+function handleStartDateSelect(val: string) {
+  if (!props.entry || !val) return;
   const curEnd = entryEndDate(props.entry);
   emit('planRange', { startDate: val, endDate: curEnd < val ? val : curEnd });
 }
 
-function onEndDateChange(e: Event) {
-  if (!props.entry) return;
-  const val = (e.target as HTMLInputElement).value;
-  if (!val) return;
+function handleEndDateSelect(val: string) {
+  if (!props.entry || !val) return;
   emit('planRange', { startDate: props.entry.date, endDate: val < props.entry.date ? props.entry.date : val });
 }
 
@@ -702,7 +742,7 @@ watch(
               </div>
             </div>
 
-            <!-- Section 2: Local Schedule Interval (Always Visible, Zero Collapsibles) -->
+            <!-- Section 2: Local Schedule Interval (Apple HIG Components, Zero Collapsibles) -->
             <div class="mt-4 border-t border-slate-200/80 pt-3.5 dark:border-white/[0.08]">
               <div class="flex items-center justify-between">
                 <span class="text-[11px] font-semibold tracking-wide text-slate-500 uppercase dark:text-slate-400">
@@ -713,12 +753,13 @@ watch(
                 </span>
               </div>
 
-              <div class="mt-2 flex flex-wrap gap-1.5">
+              <!-- Primary Schedule Actions + More Dropdown -->
+              <div class="mt-2 flex items-center gap-1.5">
                 <Button
                   variant="secondary"
                   size="sm"
                   icon="i-lucide-calendar-check"
-                  class="!h-7 !rounded-lg !px-2 !text-[11px]"
+                  class="flex-1 !h-7 !rounded-lg !px-2 !text-[11px]"
                   @click="emit('plan', selectedDate)"
                 >
                   {{ selectedDate === todayStr ? '排今天' : `排 ${selectedDate.slice(5)}` }}
@@ -727,106 +768,86 @@ watch(
                   variant="secondary"
                   size="sm"
                   icon="i-lucide-calendar-arrow-up"
-                  class="!h-7 !rounded-lg !px-2 !text-[11px]"
+                  class="flex-1 !h-7 !rounded-lg !px-2 !text-[11px]"
                   @click="emit('plan', tomorrowStr)"
                 >
                   排明天
                 </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  icon="i-lucide-zap"
-                  class="!h-7 !rounded-lg !px-2 !text-[11px]"
-                  :disabled="!canInterrupt"
-                  title="插单将顶掉今日已排的一条事项"
-                  @click="emit('interrupt')"
-                >
-                  插单
-                </Button>
-                <Button
-                  v-if="entry"
-                  variant="ghost"
-                  size="sm"
-                  icon="i-lucide-x"
-                  class="!h-7 !rounded-lg !px-2 !text-[11px]"
-                  @click="emit('unplan')"
-                >
-                  移出
-                </Button>
-                <Tooltip :content="snoozed ? '恢复到活跃在办池参与排期' : '本地挂起（移出活跃在办池与自动排期，不影响 AITOP）'">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    :icon="snoozed ? 'i-lucide-sun' : 'i-lucide-moon-star'"
-                    class="!h-7 !rounded-lg !px-2 !text-[11px]"
-                    @click="emit('toggleSnooze')"
-                  >
-                    {{ snoozed ? '恢复' : '挂起' }}
-                  </Button>
-                </Tooltip>
+                <DropdownMenu>
+                  <template #trigger>
+                    <Button variant="secondary" size="icon-sm" icon="i-lucide-more-horizontal" class="!h-7 !w-7 shrink-0 !rounded-lg" />
+                  </template>
+                  <div class="flex flex-col gap-0.5 p-1">
+                    <button
+                      type="button"
+                      class="flex items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs hover:bg-slate-100 disabled:opacity-40 dark:hover:bg-white/[0.08]"
+                      :disabled="!canInterrupt"
+                      @click="emit('interrupt')"
+                    >
+                      <i class="i-lucide-zap h-3.5 w-3.5 text-amber-500" />
+                      <span>插单（顶出今日 1 条）</span>
+                    </button>
+                    <button
+                      v-if="entry"
+                      type="button"
+                      class="flex items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs hover:bg-slate-100 dark:hover:bg-white/[0.08]"
+                      @click="emit('unplan')"
+                    >
+                      <i class="i-lucide-calendar-x h-3.5 w-3.5 text-rose-500" />
+                      <span>移出排期</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="flex items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs hover:bg-slate-100 dark:hover:bg-white/[0.08]"
+                      @click="emit('toggleSnooze')"
+                    >
+                      <i :class="snoozed ? 'i-lucide-sun text-amber-500' : 'i-lucide-moon-star opacity-70'" class="h-3.5 w-3.5" />
+                      <span>{{ snoozed ? '恢复活跃池' : '本地挂起' }}</span>
+                    </button>
+                  </div>
+                </DropdownMenu>
               </div>
 
-              <div v-if="entry" class="mt-2.5 space-y-2">
-                <div class="grid grid-cols-2 gap-1.5">
-                  <label class="flex flex-col gap-0.5 text-[10px] opacity-65">
-                    <span>开始日</span>
-                    <input
-                      type="date"
-                      :value="entry.date"
-                      class="h-7 rounded-lg border border-slate-200/90 bg-white px-2 font-mono text-[11px] text-slate-800 outline-none focus:border-indigo-500 dark:border-white/[0.12] dark:bg-[#171433] dark:text-slate-100"
-                      @change="onStartDateChange"
+              <div v-if="entry" class="mt-2.5 space-y-2.5">
+                <div class="space-y-1.5">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="shrink-0 text-[11px] opacity-60">开始日</span>
+                    <Select
+                      :model-value="entry.date"
+                      :options="DATE_SELECT_OPTIONS"
+                      class="!h-7 w-[168px] !text-[11px]"
+                      @update:model-value="(v) => v && handleStartDateSelect(String(v))"
                     />
-                  </label>
-                  <label class="flex flex-col gap-0.5 text-[10px] opacity-65">
-                    <span>结束日</span>
-                    <input
-                      type="date"
-                      :value="entryEnd"
-                      :min="entry.date"
-                      class="h-7 rounded-lg border border-slate-200/90 bg-white px-2 font-mono text-[11px] text-slate-800 outline-none focus:border-indigo-500 dark:border-white/[0.12] dark:bg-[#171433] dark:text-slate-100"
-                      @change="onEndDateChange"
+                  </div>
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="shrink-0 text-[11px] opacity-60">结束日</span>
+                    <Select
+                      :model-value="entryEnd"
+                      :options="DATE_SELECT_OPTIONS"
+                      class="!h-7 w-[168px] !text-[11px]"
+                      @update:model-value="(v) => v && handleEndDateSelect(String(v))"
                     />
-                  </label>
-                </div>
-
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-[11px] opacity-60">跨度</span>
-                  <div class="flex items-center gap-1">
-                    <button
-                      v-for="n in SPAN_PRESETS"
-                      :key="n"
-                      type="button"
-                      class="rounded-md px-2 py-0.5 font-mono text-[10px] transition-colors"
-                      :class="
-                        dayjs(entryEnd).diff(dayjs(entry.date), 'day') + 1 === n
-                          ? 'bg-indigo-500 font-semibold text-white'
-                          : 'bg-white text-slate-600 hover:bg-slate-200/70 dark:bg-white/[0.06] dark:text-slate-300'
-                      "
-                      @click="setSpanDays(n)"
-                    >
-                      {{ n }}天
-                    </button>
                   </div>
                 </div>
 
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-[11px] opacity-60">总工时</span>
-                  <div class="flex items-center gap-1">
-                    <button
-                      v-for="h in APPETITES"
-                      :key="h"
-                      type="button"
-                      class="rounded-md px-1.5 py-0.5 font-mono text-[10px] transition-colors"
-                      :class="
-                        entry.appetite === h
-                          ? 'bg-indigo-500 font-semibold text-white'
-                          : 'bg-white text-slate-600 hover:bg-slate-200/70 dark:bg-white/[0.06] dark:text-slate-300'
-                      "
-                      @click="emit('appetite', h)"
-                    >
-                      {{ h }}h
-                    </button>
-                  </div>
+                <div>
+                  <div class="mb-1 text-[10px] opacity-55">快捷跨度</div>
+                  <SegmentedControl
+                    :model-value="currentSpanValue"
+                    :options="SPAN_OPTIONS"
+                    class="w-full"
+                    @update:model-value="(v) => v && setSpanDays(Number(v))"
+                  />
+                </div>
+
+                <div>
+                  <div class="mb-1 text-[10px] opacity-55">区间总工时</div>
+                  <SegmentedControl
+                    :model-value="currentAppetiteValue"
+                    :options="APPETITE_OPTIONS"
+                    class="w-full"
+                    @update:model-value="(v) => v && emit('appetite', Number(v))"
+                  />
                 </div>
               </div>
             </div>
