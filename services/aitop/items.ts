@@ -1,3 +1,4 @@
+import dayjs from 'dayjs';
 import type { AitopItem, AitopRole } from '@/types/aitop';
 
 type Row = Record<string, any>;
@@ -5,7 +6,7 @@ type Row = Record<string, any>;
 const isObj = (v: unknown): v is Row => !!v && typeof v === 'object' && !Array.isArray(v);
 
 const day = (v: unknown): string | undefined => {
-  if (typeof v === 'number' && v > 0) return new Date(v).toISOString().slice(0, 10);
+  if (typeof v === 'number' && v > 0) return dayjs(v).format('YYYY-MM-DD');
   if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v)) return v.slice(0, 10);
   return undefined;
 };

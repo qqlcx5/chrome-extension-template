@@ -432,6 +432,10 @@ export async function fetchItemValue(
 
 export interface AitopItemDetail {
   descriptionHtml: string;
+  taskType?: string;
+  owner?: string;
+  sprint?: string;
+  version?: string;
   environment?: string;
   testPhase?: string;
   belongSystem?: string;
@@ -489,16 +493,25 @@ export async function fetchItemDetail(
   const htmlMap = (values.__editor__html ?? {}) as Record<string, unknown>;
   const rawHtml =
     (typeof htmlMap.Defect_description === 'string' && htmlMap.Defect_description) ||
+    (typeof htmlMap.Task_description === 'string' && htmlMap.Task_description) ||
+    (typeof htmlMap.Transaction_description === 'string' && htmlMap.Transaction_description) ||
     (typeof htmlMap.desc === 'string' && htmlMap.desc) ||
     (typeof htmlMap.description === 'string' && htmlMap.description) ||
     '';
 
-  const fallbackText =
-    !rawHtml
-      ? slateToText(values.Defect_description) ||
-        slateToText(values.desc) ||
-        (typeof values.desc === 'string' ? values.desc : '')
-      : '';
+  const extractText = (v: unknown): string => {
+    if (typeof v === 'string' && v.trim()) return v.trim();
+    if (Array.isArray(v)) return slateToText(v).trim();
+    return '';
+  };
+
+  const fallbackText = !rawHtml
+    ? extractText(values.Defect_description) ||
+      extractText(values.Task_description) ||
+      extractText(values.Transaction_description) ||
+      extractText(values.desc) ||
+      extractText(values.description)
+    : '';
 
   const descriptionHtml =
     rawHtml ||
@@ -510,6 +523,10 @@ export async function fetchItemDetail(
     ok: true,
     detail: {
       descriptionHtml,
+      taskType: firstStr(values.Task_type) || firstStr(values.Transaction_type),
+      owner: firstStr(values.Head_of_development) || firstStr(values.headOfAffairs) || firstStr(values.assignee),
+      sprint: firstStr(values.sprint),
+      version: firstStr(values.CustomVersion) || firstStr(values.version),
       environment: firstStr(values.environment),
       testPhase: firstStr(values.Test_phase),
       belongSystem: firstStr(values.belongSystem),
