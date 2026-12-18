@@ -1,24 +1,6 @@
-import { computed, ref, type Ref } from 'vue';
+import { computed, getCurrentScope, onScopeDispose, ref, type Ref } from 'vue';
 import dayjs from 'dayjs';
 import type { AitopItem, BoardState, DayItem, Handoff, PlanEntry, Priority, TriageAnswers } from '@/types/aitop';
-
-export interface ScheduleDraftItem {
-  objectId: string;
-  key: string;
-  name: string;
-  itemType: string;
-  status: string;
-  defect: boolean;
-  origStart?: string;
-  origEnd?: string;
-  origHours?: number;
-  startDate: string;
-  endDate: string;
-  hours: number;
-  canWriteRemote: boolean;
-  reviewState: 'pending' | 'confirmed' | 'writing' | 'written' | 'error';
-  errorMsg?: string;
-}
 import {
   baselineWeeklyHours,
   bumpedAlerts,
@@ -55,14 +37,44 @@ import {
 } from '@/services/aitop/plan';
 import {
   GOAL,
+  PINS_STORAGE_KEY,
+  PRESET_STORAGE_KEY,
   clearanceForecast,
-  compareForWork,
+  compareByDecisionSpine,
   isOpen,
+  loadPinnedIds,
+  loadPriorityPreset,
   remainingHours,
+  savePinnedIds,
+  savePriorityPreset,
+  subscribePriorityPolicy,
   todayProgress,
   workReasons,
+  type PriorityContext,
+  type PriorityPresetKey,
 } from '@/services/aitop/goal';
+import { computeAgingMap } from '@/services/aitop/flowMetrics';
 import { isStatusBlocked } from '@/services/aitop/writable';
+
+export interface ScheduleDraftItem {
+  objectId: string;
+  key: string;
+  name: string;
+  itemType: string;
+  status: string;
+  defect: boolean;
+  origStart?: string;
+  origEnd?: string;
+  origHours?: number;
+  startDate: string;
+  endDate: string;
+  hours: number;
+  canWriteRemote: boolean;
+  reviewState: 'pending' | 'confirmed' | 'writing' | 'written' | 'error';
+  errorMsg?: string;
+  /** 主题/前缀聚类键（供 UI 与切换税诊断使用） */
+  contextKey?: string;
+}
 
 export type PlannedBoardEntry = { item: AitopItem; entry: PlanEntry };
 export type BoardEntry = { item: AitopItem; entry?: PlanEntry };
@@ -88,26 +100,552 @@ export type RingItem = {
   hint?: string;
 };
 
+export interface DayContextSwitchInfo {
+  date: string;
+  /** 当日去重后的异构上下文（主题/模块前缀）列表 */
+  contexts: string[];
+  /** 异构上下文数量 */
+  contextCount: number;
+  /** 上下文切换损耗工时：同日异构上下文 >3 个时计 0.5h，否则 0 */
+  taxHours: number;
+  /** 是否触发切换税 */
+  hasTax: boolean;
+}
+
+export type GhostMutation =
+  | {
+      type: 'upsert';
+      objectId: string;
+      date: string;
+      endDate?: string;
+      appetite: number;
+      /** 可选：模拟尚未写入 items 的新插单 */
+      virtualItem?: Pick<AitopItem, 'objectId' | 'key' | 'name' | 'itemType' | 'version' | 'status'>;
+    }
+  | { type: 'remove'; objectId: string };
+
+export type GhostLoadLevel = 'ok' | 'buffer' | 'stretch' | 'over' | 'rest';
+
+export interface GhostDayProjection {
+  date: string;
+  isRest: boolean;
+  /** 预演前当日排期工时 */
+  beforePlanned: number;
+  /** 预演后当日排期工时 */
+  afterPlanned: number;
+  /** 工时变化量 (after - before) */
+  deltaPlanned: number;
+  /** 预演后当日上下文切换税（0 或 0.5h） */
+  switchTaxHours: number;
+  /** 预演后有效负载 = afterPlanned + switchTaxHours */
+  effectiveLoad: number;
+  /** 水位状态：ok(<=7h) / buffer(7~8h吃缓冲) / stretch(8~10h琥珀) / over(>10h溢出) / rest */
+  level: GhostLoadLevel;
+  /** 预演后当日异构上下文数量 */
+  contextCount: number;
+}
+
+export interface GhostProbeResult {
+  days: GhostDayProjection[];
+  hasOverflow: boolean;
+  hasSwitchTax: boolean;
+  maxEffectiveLoad: number;
+}
+
+export interface HeijunkaScheduleOptions {
+  /** 是否包含超过 14 天未动的历史旧计划单 */
+  includeStale?: boolean;
+  /** 滚动窗口工作日数，默认 10 天 */
+  workdays?: number;
+  /** 每日可排期容量（默认 7h = 8h 基准 - 1h 插单缓冲槽） */
+  dailyPlannableHours?: number;
+  /** 缺陷急诊轨每日保底额度（默认 2h） */
+  defectTrackHours?: number;
+}
+
+const CONTEXT_SWITCH_THRESHOLD = 3;
+const CONTEXT_SWITCH_TAX_HOURS = 0.5;
+
+const round1 = (n: number): number => Math.round(n * 10) / 10;
+const roundHalf = (n: number): number => Math.round(n * 2) / 2;
+
+/**
+ * 提取事项的「主题/前缀」上下文键，用于：
+ * 1) Heijunka 同主题聚类（减少同日上下文切换）；
+ * 2) 计算单日异构上下文数及切换税（>3 个计 0.5h）。
+ */
+export function extractItemContext(
+  item: Pick<AitopItem, 'name' | 'key' | 'version' | 'itemType'>,
+): string {
+  const name = (item.name || '').trim();
+  const bracketMatch = name.match(/^[【\[]([^】\]]{1,20})[】\]]/);
+  if (bracketMatch?.[1]) return bracketMatch[1].trim().toLowerCase();
+
+  if (item.version && item.version.trim()) {
+    return `ver:${item.version.trim().toLowerCase()}`;
+  }
+
+  const sepMatch = name.match(/^([^\s:：\-/—]{2,16})\s*[:：\-/—]/);
+  if (sepMatch?.[1]) return sepMatch[1].trim().toLowerCase();
+
+  const keyPrefix = (item.key || '').split('-')[0]?.trim().toLowerCase();
+  if (keyPrefix) return `${keyPrefix}:${item.itemType.includes('缺陷') ? 'defect' : 'task'}`;
+
+  return item.itemType || 'general';
+}
+
+/**
+ * 纯函数计算单日上下文切换税：同日异构上下文 >3 个时计 0.5h 切换损耗。
+ */
+export function computeContextSwitchTax(
+  items: ReadonlyArray<Pick<AitopItem, 'name' | 'key' | 'version' | 'itemType'>>,
+  date: string,
+): DayContextSwitchInfo {
+  const set = new Set<string>();
+  for (const item of items) {
+    set.add(extractItemContext(item));
+  }
+  const contexts = Array.from(set);
+  const contextCount = contexts.length;
+  const hasTax = contextCount > CONTEXT_SWITCH_THRESHOLD;
+  return {
+    date,
+    contexts,
+    contextCount,
+    taxHours: hasTax ? CONTEXT_SWITCH_TAX_HOURS : 0,
+    hasTax,
+  };
+}
+
+/**
+ * 纯函数计算准确的「在排剩余工时」（蒙特卡洛插单试算基数）：
+ * 仅统计仍在办、未关闭、未过期、非被顶（lane !== 'resume'）、非挂起项的未来剩余排期工时。
+ */
+export function computeActivePlannedHours(
+  state: BoardState,
+  items: readonly AitopItem[],
+  todayStr: string,
+): number {
+  const byId = new Map(items.map((i) => [i.objectId, i]));
+  let total = 0;
+
+  for (const [objectId, entry] of Object.entries(state.plan)) {
+    if (entry.lane === 'resume') continue;
+    if (isSnoozed(state, objectId)) continue;
+
+    const item = byId.get(objectId);
+    if (!item || !isOpen(item) || isClosed(item)) continue;
+
+    const end = entryEndDate(entry);
+    if (end < todayStr) continue;
+
+    const activeDays = entryActiveDays(entry, state.restDays);
+    const futureDays = activeDays.filter((d) => d >= todayStr);
+    if (futureDays.length === 0) continue;
+
+    const ratio = activeDays.length > 0 ? futureDays.length / activeDays.length : 1;
+    let portion = Math.max(0, (entry.appetite || 0) * ratio);
+
+    const rem = remainingHours(item);
+    if (rem !== null) {
+      if (rem <= 0) continue;
+      portion = Math.min(portion, rem);
+    }
+
+    total += portion;
+  }
+
+  return round1(total);
+}
+
+/**
+ * 单一纯函数 Heijunka 10 工作日平准排期引擎（合并原 generateScheduleDraft 与 planBySchedule）：
+ * - 严格消费全站唯一单脊柱决策器（pinnedIds > EEVDF 老化 > WSPT）；
+ * - 每日基准 8h = 7h 排期 + 1h 插单缓冲槽（避免 100% 满排被首个插单击穿）；
+ * - 按 0.5h/1h/2h Pitch 节拍块分配，双轨（缺陷 2h + 任务 5h，空轨可借用且总计 <= 7h）；
+ * - 同主题/前缀聚类：在相近窗口优先落位到已有同上下文的工作日，并尽量规避单日 >3 个异构上下文。
+ */
+export function buildHeijunkaSchedule(params: {
+  items: readonly AitopItem[];
+  todayStr: string;
+  restDays: readonly string[];
+  priorityCtx?: PriorityContext;
+  options?: HeijunkaScheduleOptions;
+}): ScheduleDraftItem[] {
+  const targetDays = params.options?.workdays ?? 10;
+  const dailyPlannable = Math.max(
+    1,
+    Math.min(GOAL.dailyHours, params.options?.dailyPlannableHours ?? GOAL.dailyPlannableHours),
+  );
+  const defectDailyCap = Math.min(dailyPlannable, params.options?.defectTrackHours ?? 2);
+  const taskDailyCap = Math.max(0, round1(dailyPlannable - defectDailyCap));
+  const includeStale = !!params.options?.includeStale;
+
+  const windowDays: string[] = [];
+  let cursor = dayjs(params.todayStr);
+  let guard = 0;
+  while (windowDays.length < targetDays && guard < targetDays * 4 + 10) {
+    const ds = cursor.format('YYYY-MM-DD');
+    const dow = cursor.day();
+    if (dow !== 0 && dow !== 6 && !params.restDays.includes(ds)) {
+      windowDays.push(ds);
+    }
+    cursor = cursor.add(1, 'day');
+    guard++;
+  }
+  if (!windowDays.length) return [];
+
+  const totalCap: number[] = windowDays.map(() => dailyPlannable);
+  const defectCap: number[] = windowDays.map(() => defectDailyCap);
+  const taskCap: number[] = windowDays.map(() => taskDailyCap);
+  const dayContexts: Array<Set<string>> = windowDays.map(() => new Set<string>());
+
+  const isStale = (item: AitopItem) => {
+    if (!item.planEnd) return false;
+    const d = dayjs(item.planEnd);
+    return d.isValid() && d.diff(dayjs(params.todayStr), 'day') < -14;
+  };
+
+  const pinnedSet = new Set(params.priorityCtx?.pinnedIds ?? []);
+  const pool = includeStale
+    ? [...params.items]
+    : params.items.filter((i) => pinnedSet.has(i.objectId) || !isStale(i));
+
+  const sortedAll = [...pool].sort((a, b) => compareByDecisionSpine(a, b, params.priorityCtx));
+  const openDefects = sortedAll.filter(isDefect);
+  const openTasks = sortedAll.filter((i) => !isDefect(i));
+
+  const drafts: ScheduleDraftItem[] = [];
+  const scheduledIds = new Set<string>();
+
+  function chooseStartIdx(
+    minIdx: number,
+    trackCap: number[],
+    ctxKey: string,
+    isPinned: boolean,
+  ): number {
+    const firstEligible = windowDays.findIndex(
+      (_, i) => i >= minIdx && trackCap[i]! >= 0.5 && totalCap[i]! >= 0.5,
+    );
+    if (firstEligible === -1 || isPinned) return firstEligible;
+
+    // 1. 同主题聚类：若未来 2 个工作日内已有同上下文且容量充足，优先聚拢减少切换
+    const clusterLimit = Math.min(windowDays.length - 1, firstEligible + 2);
+    for (let i = firstEligible; i <= clusterLimit; i++) {
+      if (trackCap[i]! >= 0.5 && totalCap[i]! >= 0.5 && dayContexts[i]!.has(ctxKey)) {
+        return i;
+      }
+    }
+
+    // 2. 若首个可用日已达 3 个异构上下文且本项为新上下文，尽量顺延至邻近不触发切换税的工作日
+    if (dayContexts[firstEligible]!.size >= CONTEXT_SWITCH_THRESHOLD) {
+      for (let i = firstEligible + 1; i <= clusterLimit; i++) {
+        if (
+          trackCap[i]! >= 0.5 &&
+          totalCap[i]! >= 0.5 &&
+          (dayContexts[i]!.has(ctxKey) || dayContexts[i]!.size < CONTEXT_SWITCH_THRESHOLD)
+        ) {
+          return i;
+        }
+      }
+    }
+
+    return firstEligible;
+  }
+
+  function tryAllocate(item: AitopItem, trackCap: number[], maxPerDay: number, defaultHours: number) {
+    if (scheduledIds.has(item.objectId)) return;
+    const rawRem = remainingHours(item);
+    if (rawRem === 0) return;
+
+    // Pitch 节拍块量化到 0.5h 步进
+    const need = Math.max(0.5, Math.min(32, roundHalf(rawRem ?? defaultHours)));
+    const isPinned = pinnedSet.has(item.objectId);
+    const ctxKey = extractItemContext(item);
+
+    let minIdx = 0;
+    if (!isPinned && item.planStart && item.planStart > windowDays[0]!) {
+      const idx = windowDays.findIndex((d) => d >= item.planStart!);
+      if (idx === -1) return;
+      minIdx = idx;
+    }
+
+    const startIdx = chooseStartIdx(minIdx, trackCap, ctxKey, isPinned);
+    if (startIdx === -1) return;
+
+    let left = need;
+    let endIdx = startIdx;
+    let allocated = 0;
+
+    for (let i = startIdx; i < windowDays.length && left > 0.01; i++) {
+      const avail = Math.min(trackCap[i]!, totalCap[i]!, maxPerDay);
+      if (avail < 0.5) {
+        if (allocated > 0) break;
+        continue;
+      }
+      const rawTake = Math.min(left, avail);
+      const take = Math.max(0.5, Math.min(avail, roundHalf(rawTake)));
+      trackCap[i] = round1(trackCap[i]! - take);
+      totalCap[i] = round1(totalCap[i]! - take);
+      dayContexts[i]!.add(ctxKey);
+      left = round1(left - take);
+      allocated = round1(allocated + take);
+      endIdx = i;
+    }
+
+    if (allocated <= 0) return;
+    scheduledIds.add(item.objectId);
+    const defect = isDefect(item);
+    drafts.push({
+      objectId: item.objectId,
+      key: item.key,
+      name: item.name,
+      itemType: item.itemType,
+      status: item.status,
+      defect,
+      origStart: item.planStart,
+      origEnd: item.planEnd,
+      origHours: item.planHours,
+      startDate: windowDays[startIdx]!,
+      endDate: windowDays[endIdx]!,
+      hours: allocated,
+      canWriteRemote: !defect,
+      reviewState: 'pending',
+      contextKey: ctxKey,
+    });
+  }
+
+  // Pass 0: AMAN 置顶项绝对优先落位（不限轨，仍严守每日 <= dailyPlannableHours）
+  for (const item of sortedAll) {
+    if (!pinnedSet.has(item.objectId)) continue;
+    const defect = isDefect(item);
+    tryAllocate(item, totalCap, defect ? Math.min(4, dailyPlannable) : Math.min(taskDailyCap || 5, dailyPlannable), defect ? 1.5 : 4);
+  }
+
+  // Pass 1: 缺陷急诊轨（默认 2h/天）与研发主轨（默认 5h/天）
+  for (const d of openDefects) tryAllocate(d, defectCap, defectDailyCap, 1.5);
+  for (const t of openTasks) tryAllocate(t, taskCap, taskDailyCap || dailyPlannable, 4);
+
+  // Pass 2: 空轨借用（仍严守总计 <= dailyPlannableHours，绝不侵占 1h 插单缓冲槽）
+  for (const item of sortedAll) {
+    if (scheduledIds.has(item.objectId)) continue;
+    const defect = isDefect(item);
+    tryAllocate(item, totalCap, defect ? Math.min(4, dailyPlannable) : dailyPlannable, defect ? 1.5 : 4);
+  }
+
+  return drafts.sort((a, b) => a.startDate.localeCompare(b.startDate));
+}
+
+/**
+ * Ghost 沙盒冲突探针预演函数（纯函数，绝不修改真实 state / items）：
+ * 输入拖拽/试插变动列表，返回未来 5 日（默认）水位形变与切换税预警。
+ */
+export function previewGhostSchedule(params: {
+  state: BoardState;
+  items: readonly AitopItem[];
+  mutations: readonly GhostMutation[];
+  startDate: string;
+  horizonDays?: number;
+}): GhostProbeResult {
+  const horizon = Math.max(1, Math.min(14, params.horizonDays ?? 5));
+  const simPlan: Record<string, PlanEntry> = { ...params.state.plan };
+  const byId = new Map<string, Pick<AitopItem, 'objectId' | 'key' | 'name' | 'itemType' | 'version' | 'status'>>(
+    params.items.map((i) => [i.objectId, i]),
+  );
+
+  for (const m of params.mutations) {
+    if (m.type === 'remove') {
+      delete simPlan[m.objectId];
+    } else {
+      const prev = simPlan[m.objectId];
+      const safeEnd = m.endDate && m.endDate >= m.date ? m.endDate : undefined;
+      simPlan[m.objectId] = {
+        date: m.date,
+        endDate: safeEnd && safeEnd > m.date ? safeEnd : undefined,
+        appetite: Math.max(0.5, round1(m.appetite)),
+        lane: m.date <= params.startDate && (safeEnd ?? m.date) >= params.startDate ? 'doing' : 'backlog',
+        bumpedCount: prev?.bumpedCount ?? 0,
+        priority: prev?.priority,
+        nextStep: prev?.nextStep,
+        handoff: prev?.handoff,
+        reason: prev?.reason,
+      };
+      if (m.virtualItem && !byId.has(m.objectId)) {
+        byId.set(m.objectId, m.virtualItem);
+      }
+    }
+  }
+
+  const closedIds = new Set(params.items.filter(isClosed).map((i) => i.objectId));
+  const simState: BoardState = {
+    ...params.state,
+    plan: simPlan,
+  };
+
+  function calcPlannedAndItems(planMap: Record<string, PlanEntry>, date: string) {
+    let planned = 0;
+    const dayItemsList: Array<Pick<AitopItem, 'name' | 'key' | 'version' | 'itemType'>> = [];
+    for (const [id, entry] of Object.entries(planMap)) {
+      if (entry.lane === 'resume') continue;
+      if (closedIds.has(id)) continue;
+      if (!entryCoversDate(entry, date, params.state.restDays)) continue;
+      planned += entryDailyHours(entry, date, params.state.restDays);
+      const item = byId.get(id);
+      if (item) dayItemsList.push(item);
+    }
+    return { planned: round1(planned), items: dayItemsList };
+  }
+
+  const days: GhostDayProjection[] = [];
+  let hasOverflow = false;
+  let hasSwitchTax = false;
+  let maxEffectiveLoad = 0;
+
+  for (let i = 0; i < horizon; i++) {
+    const d = dayjs(params.startDate).add(i, 'day');
+    const ds = d.format('YYYY-MM-DD');
+    const dow = d.day();
+    const isRest = dow === 0 || dow === 6 || isRestDay(simState, ds);
+
+    const before = calcPlannedAndItems(params.state.plan, ds);
+    const after = calcPlannedAndItems(simPlan, ds);
+    const switchInfo = computeContextSwitchTax(after.items, ds);
+    const effectiveLoad = round1(after.planned + switchInfo.taxHours);
+
+    let level: GhostLoadLevel = 'ok';
+    if (isRest && after.planned === 0) {
+      level = 'rest';
+    } else if (effectiveLoad > GOAL.dailyMax) {
+      level = 'over';
+    } else if (effectiveLoad > GOAL.dailyHours) {
+      level = 'stretch';
+    } else if (effectiveLoad > GOAL.dailyPlannableHours) {
+      level = 'buffer';
+    }
+
+    if (level === 'over') hasOverflow = true;
+    if (switchInfo.hasTax) hasSwitchTax = true;
+    if (effectiveLoad > maxEffectiveLoad) maxEffectiveLoad = effectiveLoad;
+
+    days.push({
+      date: ds,
+      isRest,
+      beforePlanned: before.planned,
+      afterPlanned: after.planned,
+      deltaPlanned: round1(after.planned - before.planned),
+      switchTaxHours: switchInfo.taxHours,
+      effectiveLoad,
+      level,
+      contextCount: switchInfo.contextCount,
+    });
+  }
+
+  return {
+    days,
+    hasOverflow,
+    hasSwitchTax,
+    maxEffectiveLoad,
+  };
+}
+
 export function useBoardPlan(
   state: BoardState,
   items: Ref<AitopItem[]>,
   showToast: (msg: string, type?: 'success' | 'info' | 'warning' | 'error') => void,
 ) {
-  const todayStr = today();
-  const tomorrowStr = dayjs(todayStr).add(1, 'day').format('YYYY-MM-DD');
+  // === 跨午夜响应式日期：60s 定时轮询 + visibilitychange 自动刷新 ===
+  const todayStrRef = ref(today());
+  const tomorrowStrRef = computed(() =>
+    dayjs(todayStrRef.value).add(1, 'day').format('YYYY-MM-DD'),
+  );
 
-  const anchor = ref(todayStr);
-  const selected = ref(todayStr);
+  const anchor = ref(todayStrRef.value);
+  const selected = ref(todayStrRef.value);
   const selectedItemId = ref<string | null>(null);
   const searchQuery = ref('');
   const backlogFilter = ref<BacklogFilter>('all');
   const backlogKind = ref<BacklogKind>('all');
   const backlogSort = ref<BacklogSort>('smart');
 
+  function refreshToday(): boolean {
+    const next = today();
+    if (next === todayStrRef.value) return false;
+    const prev = todayStrRef.value;
+    todayStrRef.value = next;
+    if (selected.value === prev) selected.value = next;
+    if (anchor.value === prev) anchor.value = next;
+    return true;
+  }
+
+  // === 单脊柱策略状态（与 PriorityMapView 实时双向同步） ===
+  const pinnedIds = ref<string[]>(loadPinnedIds());
+  const priorityPreset = ref<PriorityPresetKey>(loadPriorityPreset());
+
+  function syncPriorityPolicy() {
+    pinnedIds.value = loadPinnedIds();
+    priorityPreset.value = loadPriorityPreset();
+  }
+
+  function setPinnedIds(ids: string[]) {
+    savePinnedIds(ids);
+  }
+
+  function setPriorityPreset(preset: PriorityPresetKey) {
+    savePriorityPreset(preset);
+  }
+
+  const unsubPolicy = subscribePriorityPolicy(syncPriorityPolicy);
+
+  let midnightTimer: ReturnType<typeof setInterval> | null = null;
+  const onVisibilityChange = () => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+      refreshToday();
+    }
+  };
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === PINS_STORAGE_KEY || e.key === PRESET_STORAGE_KEY) {
+      syncPriorityPolicy();
+    }
+  };
+
+  if (typeof window !== 'undefined') {
+    midnightTimer = setInterval(refreshToday, 60_000);
+    window.addEventListener('storage', onStorage);
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', onVisibilityChange);
+  }
+
+  if (getCurrentScope()) {
+    onScopeDispose(() => {
+      unsubPolicy();
+      if (midnightTimer) clearInterval(midnightTimer);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('storage', onStorage);
+      }
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
+    });
+  }
+
   const byId = computed(() => new Map(items.value.map((i) => [i.objectId, i])));
   /** 活跃在办事项：自动排除本地已挂起（Someday）的历史僵尸单 */
   const openItems = computed(() => items.value.filter((i) => isOpen(i) && !isSnoozed(state, i.objectId)));
   const snoozedItems = computed(() => items.value.filter((i) => isOpen(i) && isSnoozed(state, i.objectId)));
+
+  /** 内部老化雷达与单脊柱上下文，保证全站排序/排期/nextUp 口径唯一 */
+  const agingMap = computed(() => computeAgingMap(items.value, todayStrRef.value));
+  const priorityContext = computed<PriorityContext>(() => ({
+    pinnedIds: pinnedIds.value,
+    agingMap: agingMap.value,
+    preset: priorityPreset.value,
+    planMap: state.plan,
+  }));
+
+  const compareSpine = (a: AitopItem, b: AitopItem) =>
+    compareByDecisionSpine(a, b, priorityContext.value);
+
   const days = computed(() => weekDays(anchor.value));
   const loads = computed(() => days.value.map((d) => dayLoad(state, items.value, d)));
   const weekLoads = computed<Record<string, DayLoad>>(() =>
@@ -123,12 +661,25 @@ export function useBoardPlan(
       .filter(([, e]) => pred(e))
       .map(([objectId, entry]) => ({ item: byId.value.get(objectId), entry }))
       .filter((x): x is PlannedBoardEntry => !!x.item && isOpen(x.item))
-      .sort((a, b) => compareForWork(a.item, b.item));
+      .sort((a, b) => compareSpine(a.item, b.item));
   }
 
   const entriesByDay = computed<Record<string, PlannedBoardEntry[]>>(() =>
     Object.fromEntries(
       days.value.map((d) => [d, laneEntries((e) => e.lane !== 'resume' && entryCoversDate(e, d, state.restDays))]),
+    ),
+  );
+
+  /** 当前周每日上下文切换税（同日异构上下文 >3 计 0.5h） */
+  const contextSwitchTaxByDay = computed<Record<string, DayContextSwitchInfo>>(() =>
+    Object.fromEntries(
+      days.value.map((d) => [
+        d,
+        computeContextSwitchTax(
+          (entriesByDay.value[d] ?? []).map((e) => e.item),
+          d,
+        ),
+      ]),
     ),
   );
 
@@ -149,11 +700,24 @@ export function useBoardPlan(
   });
 
   const todayEntries = computed(() =>
-    laneEntries((e) => e.lane !== 'resume' && entryCoversDate(e, todayStr, state.restDays)),
+    laneEntries((e) => e.lane !== 'resume' && entryCoversDate(e, todayStrRef.value, state.restDays)),
   );
   const selectedEntries = computed(() =>
     laneEntries((e) => e.lane !== 'resume' && entryCoversDate(e, selected.value, state.restDays)),
   );
+  const todayContextSwitchTax = computed(() =>
+    computeContextSwitchTax(
+      todayEntries.value.map((e) => e.item),
+      todayStrRef.value,
+    ),
+  );
+  const selectedContextSwitchTax = computed(() =>
+    computeContextSwitchTax(
+      selectedEntries.value.map((e) => e.item),
+      selected.value,
+    ),
+  );
+
   const selectedDefects = computed(() => selectedEntries.value.filter((e) => isDefect(e.item)));
   const selectedTasks = computed(() => selectedEntries.value.filter((e) => !isDefect(e.item)));
 
@@ -174,7 +738,7 @@ export function useBoardPlan(
       if (entry && entry.lane !== 'resume' && entryCoversDate(entry, selected.value, state.restDays)) continue;
       out.push({ item, entry });
     }
-    return out.sort((a, b) => compareForWork(a.item, b.item));
+    return out.sort((a, b) => compareSpine(a.item, b.item));
   });
 
   const backlogCountsByKind = computed(() => {
@@ -249,7 +813,7 @@ export function useBoardPlan(
   });
 
   const sumRemHours = (list: BoardEntry[]) =>
-    Math.round(list.reduce((s, e) => s + (remainingHours(e.item) ?? 0), 0) * 10) / 10;
+    round1(list.reduce((s, e) => s + (remainingHours(e.item) ?? 0), 0));
 
   const backlogGroups = computed<BacklogGroup[]>(() => {
     const list = backlogFiltered.value;
@@ -289,7 +853,7 @@ export function useBoardPlan(
   });
 
   const backlogHours = computed(() =>
-    Math.round(backlogAll.value.reduce((a, e) => a + (remainingHours(e.item) ?? 0), 0) * 10) / 10,
+    round1(backlogAll.value.reduce((a, e) => a + (remainingHours(e.item) ?? 0), 0)),
   );
   const backlogNoEstimate = computed(() => backlogAll.value.filter((e) => remainingHours(e.item) === null).length);
 
@@ -309,7 +873,7 @@ export function useBoardPlan(
         if (!isClosed(i)) return false;
         if (state.plan[i.objectId] || itemLoggedOn(i, selected.value) > 0) return true;
         const closedAt = i.actualEnd || i.updatedAt;
-        return !!closedAt && dayjs(closedAt).isAfter(dayjs().subtract(14, 'day'));
+        return !!closedAt && dayjs(closedAt).isAfter(dayjs(todayStrRef.value).subtract(14, 'day'));
       })
       .sort((a, b) => (b.actualEnd ?? b.updatedAt ?? '').localeCompare(a.actualEnd ?? a.updatedAt ?? ''))
       .slice(0, 30),
@@ -323,28 +887,39 @@ export function useBoardPlan(
   });
 
   const wip = computed(() => wipStatus(state, items.value));
-  const todayLoad = computed(() => dayLoad(state, items.value, todayStr));
+  const todayLoad = computed(() => dayLoad(state, items.value, todayStrRef.value));
   const selectedLoad = computed(() => dayLoad(state, items.value, selected.value));
-  const weekPlanned = computed(() => Math.round(loads.value.reduce((a, l) => a + l.planned, 0) * 10) / 10);
+  const weekPlanned = computed(() => round1(loads.value.reduce((a, l) => a + l.planned, 0)));
   const baseline = computed(() => baselineWeeklyHours(items.value));
   const fill = computed(() => fillRate(items.value));
   const coverage = computed(() => estimateCoverage(items.value));
   const reconcile = computed(() => reconciliation(state, items.value));
-  const restToday = computed(() => isRestDay(state, todayStr));
+  const restToday = computed(() => isRestDay(state, todayStrRef.value));
   const selectedRest = computed(() => isRestDay(state, selected.value));
+
+  /** 准确的未来在排剩余工时（排除已关闭、过期、被顶、挂起项），供蒙特卡洛试算消费 */
+  const activePlannedHours = computed(() =>
+    computeActivePlannedHours(state, items.value, todayStrRef.value),
+  );
 
   const clearance = computed(() => clearanceForecast(openItems.value));
   const progress = computed(() => todayProgress(todayLoad.value.planned, todayLoad.value.aitopLogged, restToday.value));
   const bumped = computed(() => bumpedAlerts(state, items.value));
-  const unlogged = computed(() => unloggedEntries(state, items.value, todayStr));
+  const unlogged = computed(() => unloggedEntries(state, items.value, todayStrRef.value));
 
   const nextUp = computed(() => {
     const plannedToday = new Set(todayEntries.value.map((e) => e.item.objectId));
-    const pool = openItems.value.filter((i) => !plannedToday.has(i.objectId)).sort(compareForWork);
-    const item = pool.find((i) => remainingHours(i) !== null) ?? pool[0] ?? null;
+    const pool = openItems.value.filter((i) => !plannedToday.has(i.objectId)).sort(compareSpine);
+    // 若第 1 条是人工置顶或 EEVDF 老化项，即便未估时也尊重其绝对优先
+    const top = pool[0] ?? null;
+    const pinnedSet = new Set(pinnedIds.value);
+    const item =
+      top && (pinnedSet.has(top.objectId) || agingMap.value.get(top.objectId)?.isAging)
+        ? top
+        : (pool.find((i) => remainingHours(i) !== null) ?? top);
     return {
       item,
-      reasons: item ? workReasons(item) : [],
+      reasons: item ? workReasons(item, priorityContext.value) : [],
       needsTransition: item ? needsTransition(item) : false,
     };
   });
@@ -367,7 +942,7 @@ export function useBoardPlan(
     const out: Record<string, number> = {};
     for (const row of reconcile.value) {
       if (row.gap <= 0) continue;
-      out[row.date] = Math.round(((out[row.date] ?? 0) + row.gap) * 10) / 10;
+      out[row.date] = round1((out[row.date] ?? 0) + row.gap);
     }
     return out;
   });
@@ -379,7 +954,7 @@ export function useBoardPlan(
   const monthTotals = computed(() => {
     const cells = monthCells.value.filter((c) => c.inMonth);
     const sum = (pick: (date: string) => number) =>
-      Math.round(cells.reduce((a, c) => a + pick(c.date), 0) * 10) / 10;
+      round1(cells.reduce((a, c) => a + pick(c.date), 0));
     return {
       planned: sum((d) => monthLoads.value[d]?.planned ?? 0),
       aitop: sum((d) => monthLoads.value[d]?.aitopLogged ?? 0),
@@ -433,7 +1008,7 @@ export function useBoardPlan(
   const typeSlices = computed(() => typeDistribution(items.value, 4));
   const weekBarsMean = computed(() => {
     const vals = weekPoints.value.map((w) => w.aitop);
-    return vals.length ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10 : 0;
+    return vals.length ? round1(vals.reduce((a, b) => a + b, 0) / vals.length) : 0;
   });
   const clearanceProgress = computed(() => {
     let total = 0;
@@ -443,12 +1018,12 @@ export function useBoardPlan(
       total += estimate;
       done += Math.min(estimate, item.doneHours ?? 0);
     }
-    return { total: Math.round(total * 10) / 10, done: Math.round(done * 10) / 10 };
+    return { total: round1(total), done: round1(done) };
   });
 
   const rings = computed<RingItem[]>(() => {
     const workdays = days.value.filter((d) => ![0, 6].includes(dayjs(d).day()) && !isRestDay(state, d));
-    const weekCap = Math.round(workdays.length * GOAL.dailyHours * 10) / 10;
+    const weekCap = round1(workdays.length * GOAL.dailyHours);
     return [
       {
         label: '今日 8h',
@@ -494,9 +1069,9 @@ export function useBoardPlan(
       return dayjs(startDate).add(prevSpanDays - 1, 'day').format('YYYY-MM-DD');
     }
     const rest = item ? remainingHours(item) : null;
-    if (rest && rest > GOAL.dailyHours) {
-      // 超出 1 天工作量的任务自动拉成跨天区间（按每天 6h 有效产出估算工作日）
-      let workdaysNeeded = Math.min(10, Math.ceil(rest / 6));
+    if (rest && rest > GOAL.dailyPlannableHours) {
+      // 超出单日可排期容量（7h）的任务自动拉成跨天区间（按每天 5h 有效推进估算工作日）
+      let workdaysNeeded = Math.min(10, Math.ceil(rest / 5));
       let cur = dayjs(startDate);
       while (workdaysNeeded > 1) {
         cur = cur.add(1, 'day');
@@ -517,8 +1092,9 @@ export function useBoardPlan(
     const prevSpan = prev ? entrySpanCount(prev) : undefined;
     const finalEnd = endDate && endDate >= date ? endDate : defaultEndDate(date, item, prevSpan);
     const rest = item ? remainingHours(item) : null;
-    const defaultAppetite = prev?.appetite ?? Math.round(Math.max(0.5, Math.min(24, rest ?? 2)) * 10) / 10;
-    const coversToday = date <= todayStr && finalEnd >= todayStr;
+    const defaultAppetite = prev?.appetite ?? round1(Math.max(0.5, Math.min(24, rest ?? 2)));
+    const curToday = todayStrRef.value;
+    const coversToday = date <= curToday && finalEnd >= curToday;
     setPlan(state, objectId, {
       date,
       endDate: finalEnd > date ? finalEnd : undefined,
@@ -526,14 +1102,15 @@ export function useBoardPlan(
       lane: coversToday ? 'doing' : 'backlog',
     });
     if (item) {
-      const rangeLabel = finalEnd > date ? `${date.slice(5)} ~ ${finalEnd.slice(5)}` : date === todayStr ? '今天' : date;
+      const rangeLabel = finalEnd > date ? `${date.slice(5)} ~ ${finalEnd.slice(5)}` : date === curToday ? '今天' : date;
       showToast(`已将 ${item.key} 排期至 ${rangeLabel}`);
     }
   }
 
   function setPlanRange(objectId: string, startDate: string, endDate: string) {
     const safeEnd = endDate >= startDate ? endDate : startDate;
-    const coversToday = startDate <= todayStr && safeEnd >= todayStr;
+    const curToday = todayStrRef.value;
+    const coversToday = startDate <= curToday && safeEnd >= curToday;
     setPlan(state, objectId, {
       date: startDate,
       endDate: safeEnd > startDate ? safeEnd : undefined,
@@ -566,9 +1143,10 @@ export function useBoardPlan(
   }
 
   function restore(objectId: string) {
-    setPlan(state, objectId, { date: todayStr, lane: 'doing' });
-    selected.value = todayStr;
-    anchor.value = todayStr;
+    const curToday = todayStrRef.value;
+    setPlan(state, objectId, { date: curToday, lane: 'doing' });
+    selected.value = curToday;
+    anchor.value = curToday;
   }
 
   function setReason(objectId: string, reason: string) {
@@ -579,7 +1157,7 @@ export function useBoardPlan(
     const existing = state.plan[objectId];
     setPlan(state, objectId, {
       date: existing?.date ?? selected.value,
-      lane: existing?.lane ?? (selected.value === todayStr ? 'doing' : 'backlog'),
+      lane: existing?.lane ?? (selected.value === todayStrRef.value ? 'doing' : 'backlog'),
       appetite,
     });
   }
@@ -593,21 +1171,24 @@ export function useBoardPlan(
       showToast('今天是休息日，不排活', 'warning');
       return;
     }
+    const curToday = todayStrRef.value;
     let planned = todayLoad.value.planned;
     let added = 0;
     const plannedToday = new Set(todayEntries.value.map((e) => e.item.objectId));
-    for (const item of openItems.value.filter((i) => !plannedToday.has(i.objectId)).sort(compareForWork)) {
-      const room = GOAL.dailyHours - planned;
-      if (room <= 0) break;
+    for (const item of openItems.value.filter((i) => !plannedToday.has(i.objectId)).sort(compareSpine)) {
+      const room = round1(GOAL.dailyPlannableHours - planned);
+      if (room < 0.5) break;
       const rest = remainingHours(item);
       if (rest === 0) continue;
-      const appetite = Math.round(Math.max(0.5, Math.min(room, 2, rest ?? 1)) * 10) / 10;
-      setPlan(state, item.objectId, { date: todayStr, lane: 'doing', appetite });
-      planned = Math.round((planned + appetite) * 10) / 10;
+      const appetite = Math.max(0.5, Math.min(room, 2, roundHalf(rest ?? 1)));
+      setPlan(state, item.objectId, { date: curToday, lane: 'doing', appetite });
+      planned = round1(planned + appetite);
       added++;
     }
     showToast(
-      added ? `按优先级补了 ${added} 条，今日排到 ${planned}h` : '今天已排满，或没有可排的事项',
+      added
+        ? `按单脊柱优先级补了 ${added} 条，今日排到 ${planned}h（预留 ${GOAL.interruptBufferHours}h 插单缓冲）`
+        : `今天已达 ${GOAL.dailyPlannableHours}h 排期上限（预留 ${GOAL.interruptBufferHours}h 缓冲），或没有可排事项`,
       added ? 'success' : 'info',
     );
   }
@@ -626,128 +1207,28 @@ export function useBoardPlan(
   }
 
   /**
-   * 有限产能平准排期（FCS + Heijunka 2 周滚动窗口）：
-   * - 仅排未来 10 个工作日（跳过周末与休息日），其余 60+ 历史单据留在待排期池，绝不把 56 条逾期全砸进今天；
-   * - 每天严格 ≤ 8h：缺陷急诊轨 2h/天 + 研发主轨 6h/天（某轨空闲时另一轨可借用，仍严守总计 ≤ 8h）；
-   * - 自动生成连续跨天区间，日均分摊工时不超载。
+   * 无副作用生成未来 10 个工作日的 Heijunka 平准排期草稿（统一纯函数引擎）。
    */
-  /**
-   * 无副作用生成未来 10 个工作日的平准排期草稿，供用户在「一键规划确认台」里
-   * 逐条审核、修改起止日/工时、删除不需要的任务，确认后再写回 AITOP 或应用到本地。
-   */
-  function generateScheduleDraft(options?: { includeStale?: boolean }): ScheduleDraftItem[] {
-    const windowDays: string[] = [];
-    let cursor = dayjs(todayStr);
-    let guard = 0;
-    while (windowDays.length < 10 && guard < 40) {
-      const ds = cursor.format('YYYY-MM-DD');
-      const dow = cursor.day();
-      if (dow !== 0 && dow !== 6 && !state.restDays.includes(ds)) {
-        windowDays.push(ds);
-      }
-      cursor = cursor.add(1, 'day');
-      guard++;
-    }
-    if (!windowDays.length) return [];
-
-    const totalCap: number[] = windowDays.map(() => Number(GOAL.dailyHours));
-    const defectCap: number[] = windowDays.map(() => 2);
-    const taskCap: number[] = windowDays.map(() => Number(GOAL.dailyHours) - 2);
-    const includeStale = !!options?.includeStale;
-
-    const isStale = (item: AitopItem) => {
-      if (!item.planEnd) return false;
-      const d = dayjs(item.planEnd);
-      return d.isValid() && d.diff(dayjs(todayStr), 'day') < -14;
-    };
-
-    const pool = includeStale ? openItems.value : openItems.value.filter((i) => !isStale(i));
-    const openDefects = pool.filter(isDefect).sort(compareForWork);
-    const openTasks = pool.filter((i) => !isDefect(i)).sort((a, b) => {
-      const pa = a.planStart || '9999-12-31';
-      const pb = b.planStart || '9999-12-31';
-      if (pa !== pb) return pa.localeCompare(pb);
-      return compareForWork(a, b);
+  function generateScheduleDraft(options?: HeijunkaScheduleOptions): ScheduleDraftItem[] {
+    return buildHeijunkaSchedule({
+      items: openItems.value,
+      todayStr: todayStrRef.value,
+      restDays: state.restDays,
+      priorityCtx: priorityContext.value,
+      options,
     });
-
-    const drafts: ScheduleDraftItem[] = [];
-
-    function tryAllocate(item: AitopItem, trackCap: number[], maxPerDay: number, defaultHours: number) {
-      const rawRem = remainingHours(item);
-      if (rawRem === 0) return;
-      const need = Math.round(Math.max(0.5, Math.min(32, rawRem ?? defaultHours)) * 10) / 10;
-
-      let minIdx = 0;
-      if (item.planStart && item.planStart > windowDays[0]!) {
-        const idx = windowDays.findIndex((d) => d >= item.planStart!);
-        if (idx === -1) return;
-        minIdx = idx;
-      }
-
-      const startIdx = windowDays.findIndex(
-        (_, i) => i >= minIdx && trackCap[i]! >= 0.5 && totalCap[i]! >= 0.5,
-      );
-      if (startIdx === -1) return;
-
-      let left = need;
-      let endIdx = startIdx;
-      let allocated = 0;
-
-      for (let i = startIdx; i < windowDays.length && left > 0.01; i++) {
-        const avail = Math.min(trackCap[i]!, totalCap[i]!, maxPerDay);
-        if (avail < 0.5) {
-          if (allocated > 0) break;
-          continue;
-        }
-        const take = Math.round(Math.min(left, avail) * 10) / 10;
-        trackCap[i] = Math.round((trackCap[i]! - take) * 10) / 10;
-        totalCap[i] = Math.round((totalCap[i]! - take) * 10) / 10;
-        left = Math.round((left - take) * 10) / 10;
-        allocated = Math.round((allocated + take) * 10) / 10;
-        endIdx = i;
-      }
-
-      if (allocated <= 0) return;
-      const defect = isDefect(item);
-      drafts.push({
-        objectId: item.objectId,
-        key: item.key,
-        name: item.name,
-        itemType: item.itemType,
-        status: item.status,
-        defect,
-        origStart: item.planStart,
-        origEnd: item.planEnd,
-        origHours: item.planHours,
-        startDate: windowDays[startIdx]!,
-        endDate: windowDays[endIdx]!,
-        hours: allocated,
-        canWriteRemote: !defect,
-        reviewState: 'pending',
-      });
-    }
-
-    for (const d of openDefects) tryAllocate(d, defectCap, 2, 1);
-    for (const t of openTasks) tryAllocate(t, taskCap, 6, 4);
-    for (const d of openDefects) {
-      if (!drafts.some((x) => x.objectId === d.objectId)) tryAllocate(d, totalCap, 4, 1);
-    }
-    for (const t of openTasks) {
-      if (!drafts.some((x) => x.objectId === t.objectId)) tryAllocate(t, totalCap, 6, 4);
-    }
-
-    return drafts.sort((a, b) => a.startDate.localeCompare(b.startDate));
   }
 
   function applyDraftItem(draft: Pick<ScheduleDraftItem, 'objectId' | 'startDate' | 'endDate' | 'hours'>) {
     const start = draft.startDate;
     const end = draft.endDate >= start ? draft.endDate : start;
     const existing = state.plan[draft.objectId];
+    const curToday = todayStrRef.value;
     setPlan(state, draft.objectId, {
       date: start,
       endDate: end > start ? end : undefined,
       appetite: Math.max(0.5, Number(draft.hours) || 1),
-      lane: start <= todayStr && end >= todayStr ? 'doing' : 'backlog',
+      lane: start <= curToday && end >= curToday ? 'doing' : 'backlog',
       ...(existing
         ? {
             handoff: existing.handoff,
@@ -759,26 +1240,16 @@ export function useBoardPlan(
     });
   }
 
-  function planBySchedule() {
-    // 1. 生成未来 10 个有效工作日窗口
-    const windowDays: string[] = [];
-    let cursor = dayjs(todayStr);
-    let guard = 0;
-    while (windowDays.length < 10 && guard < 40) {
-      const ds = cursor.format('YYYY-MM-DD');
-      const dow = cursor.day();
-      if (dow !== 0 && dow !== 6 && !state.restDays.includes(ds)) {
-        windowDays.push(ds);
-      }
-      cursor = cursor.add(1, 'day');
-      guard++;
-    }
-    if (!windowDays.length) {
-      showToast('未来暂无可用工作日', 'warning');
+  /**
+   * 一键应用 10 工作日 Heijunka 平准排期（直接复用 generateScheduleDraft 单一纯函数引擎）。
+   */
+  function planBySchedule(options?: HeijunkaScheduleOptions) {
+    const drafts = generateScheduleDraft(options);
+    if (!drafts.length) {
+      showToast('未来 2 周内没有可排期的在办事项', 'info');
       return;
     }
 
-    // 2. 先清理现有在办排期（保留被顶交接单信息），避免旧的 58 条堆积残留
     const savedHandoffs = new Map<string, Pick<PlanEntry, 'handoff' | 'nextStep' | 'reason' | 'bumpedCount'>>();
     for (const [id, entry] of Object.entries(state.plan)) {
       if (entry.handoff || entry.nextStep || entry.reason) {
@@ -792,92 +1263,42 @@ export function useBoardPlan(
       delete state.plan[id];
     }
 
-    const totalCap: number[] = windowDays.map(() => Number(GOAL.dailyHours));
-    const defectCap: number[] = windowDays.map(() => 2);
-    const taskCap: number[] = windowDays.map(() => Number(GOAL.dailyHours) - 2);
-
-    const openDefects = openItems.value.filter(isDefect).sort(compareForWork);
-    const openTasks = openItems.value.filter((i) => !isDefect(i)).sort((a, b) => {
-      // 有明确计划开始日的研发任务优先按计划顺序推进，其次走智能优先级
-      const pa = a.planStart || '9999-12-31';
-      const pb = b.planStart || '9999-12-31';
-      if (pa !== pb) return pa.localeCompare(pb);
-      return compareForWork(a, b);
-    });
-
+    const curToday = todayStrRef.value;
     let defectPlanned = 0;
     let taskPlanned = 0;
-
-    function allocateItem(item: AitopItem, trackCap: number[], maxPerDay: number, defaultHours: number): boolean {
-      const rawRem = remainingHours(item);
-      if (rawRem === 0) return false;
-      const need = Math.round(Math.max(0.5, Math.min(32, rawRem ?? defaultHours)) * 10) / 10;
-
-      // 若事项有未来计划开始日且落在窗口内，从不早于该日开始排
-      let minIdx = 0;
-      if (item.planStart && item.planStart > windowDays[0]!) {
-        const idx = windowDays.findIndex((d) => d >= item.planStart!);
-        if (idx === -1) return false; // 计划在 2 周之后，暂留在待排期池
-        minIdx = idx;
-      }
-
-      const startIdx = windowDays.findIndex(
-        (_, i) => i >= minIdx && trackCap[i]! >= 0.5 && totalCap[i]! >= 0.5,
-      );
-      if (startIdx === -1) return false;
-
-      let left = need;
-      let endIdx = startIdx;
-      let allocated = 0;
-
-      for (let i = startIdx; i < windowDays.length && left > 0.01; i++) {
-        const avail = Math.min(trackCap[i]!, totalCap[i]!, maxPerDay);
-        if (avail < 0.5) {
-          if (allocated > 0) break;
-          continue;
-        }
-        const take = Math.round(Math.min(left, avail) * 10) / 10;
-        trackCap[i] = Math.round((trackCap[i]! - take) * 10) / 10;
-        totalCap[i] = Math.round((totalCap[i]! - take) * 10) / 10;
-        left = Math.round((left - take) * 10) / 10;
-        allocated = Math.round((allocated + take) * 10) / 10;
-        endIdx = i;
-      }
-
-      if (allocated <= 0) return false;
-
-      const startDate = windowDays[startIdx]!;
-      const endDate = windowDays[endIdx]!;
-      const saved = savedHandoffs.get(item.objectId);
-      setPlan(state, item.objectId, {
-        date: startDate,
-        endDate: endDate > startDate ? endDate : undefined,
-        appetite: allocated,
-        lane: startDate <= todayStr && endDate >= todayStr ? 'doing' : 'backlog',
+    for (const d of drafts) {
+      const saved = savedHandoffs.get(d.objectId);
+      setPlan(state, d.objectId, {
+        date: d.startDate,
+        endDate: d.endDate > d.startDate ? d.endDate : undefined,
+        appetite: d.hours,
+        lane: d.startDate <= curToday && d.endDate >= curToday ? 'doing' : 'backlog',
         ...(saved ?? {}),
       });
-      return true;
-    }
-
-    // 第一轮：缺陷吃 2h/天 急诊轨
-    for (const d of openDefects) {
-      if (allocateItem(d, defectCap, 2, 1.5)) defectPlanned++;
-    }
-    // 第二轮：任务吃剩余总产能（默认 6h/天，若当天无缺陷则自动借用空余槽位，严守 ≤ 8h）
-    for (let i = 0; i < windowDays.length; i++) {
-      taskCap[i] = totalCap[i]!;
-    }
-    for (const t of openTasks) {
-      if (allocateItem(t, taskCap, 6, 4)) taskPlanned++;
+      if (d.defect) defectPlanned++;
+      else taskPlanned++;
     }
 
     const total = defectPlanned + taskPlanned;
     showToast(
-      total
-        ? `已按有限产能平准排期 2 周：共 ${total} 条（缺陷 ${defectPlanned} / 任务 ${taskPlanned}），每天 ≤ ${GOAL.dailyHours}h`
-        : '未来 2 周内没有可排期的在办事项',
-      total ? 'success' : 'info',
+      `已按 Heijunka 平准排期 2 周：共 ${total} 条（缺陷 ${defectPlanned} / 任务 ${taskPlanned}），每天 ≤ ${GOAL.dailyPlannableHours}h + ${GOAL.interruptBufferHours}h 插单缓冲`,
+      'success',
     );
+  }
+
+  /** 绑定当前 state/items 的 Ghost 沙盒冲突探针快捷入口 */
+  function previewGhost(
+    mutations: readonly GhostMutation[],
+    startDate: string = todayStrRef.value,
+    horizonDays = 5,
+  ): GhostProbeResult {
+    return previewGhostSchedule({
+      state,
+      items: items.value,
+      mutations,
+      startDate,
+      horizonDays,
+    });
   }
 
   function toggleRest(date = selected.value) {
@@ -913,7 +1334,7 @@ export function useBoardPlan(
   ) {
     interrupt(
       state,
-      { objectId: incomingId, date: todayStr, appetite: payload.appetite, priority: payload.priority },
+      { objectId: incomingId, date: todayStrRef.value, appetite: payload.appetite, priority: payload.priority },
       payload.bumpedObjectId,
       payload.nextStep,
       { triage: payload.triage, score: payload.score, handoff: payload.handoff },
@@ -932,8 +1353,9 @@ export function useBoardPlan(
   }
 
   function goToday() {
-    anchor.value = todayStr;
-    selected.value = todayStr;
+    refreshToday();
+    anchor.value = todayStrRef.value;
+    selected.value = todayStrRef.value;
   }
 
   function selectDate(date: string, syncMonth = false) {
@@ -946,8 +1368,22 @@ export function useBoardPlan(
   }
 
   return {
-    todayStr,
-    tomorrowStr,
+    /** 响应式 getter：保持 plan.todayStr 为 string 兼容 App.vue，且在 computed/template 中自动追踪跨午夜更新 */
+    get todayStr(): string {
+      return todayStrRef.value;
+    },
+    get tomorrowStr(): string {
+      return tomorrowStrRef.value;
+    },
+    todayStrRef,
+    tomorrowStrRef,
+    refreshToday,
+    pinnedIds,
+    priorityPreset,
+    setPinnedIds,
+    setPriorityPreset,
+    agingMap,
+    priorityContext,
     anchor,
     selected,
     selectedItemId,
@@ -963,6 +1399,9 @@ export function useBoardPlan(
     loads,
     weekLoads,
     entriesByDay,
+    contextSwitchTaxByDay,
+    todayContextSwitchTax,
+    selectedContextSwitchTax,
     weekSpanEntries,
     monthSpanEntries,
     todayEntries,
@@ -984,6 +1423,7 @@ export function useBoardPlan(
     todayLoad,
     selectedLoad,
     weekPlanned,
+    activePlannedHours,
     baseline,
     fill,
     coverage,
@@ -1024,6 +1464,7 @@ export function useBoardPlan(
     planBySchedule,
     generateScheduleDraft,
     applyDraftItem,
+    previewGhost,
     clearAllPlans,
     toggleRest,
     toggleItemSnooze,
