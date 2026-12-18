@@ -16,10 +16,49 @@ export interface CalibratedEstimate {
   sampleCount: number;
 }
 
+export type AgingSeverity = 'none' | 'mild' | 'today_close' | 'decide_now';
+
+export type AgingRootCause =
+  | 'normal'
+  | 'near_threshold'
+  | 'stalled_no_log'
+  | 'high_severity_overdue'
+  | 'long_wip';
+
 export interface AgingInfo {
   agingDays: number;
   p85Threshold: number;
+  /** 经持续超阈值滞回门限确认后的正式老化告警（避免刚过线闪烁） */
   isAging: boolean;
+  /** 滞回缓冲天数：必须持续超过 P85 达到该天数才升级为正式告警 */
+  hysteresisDays: number;
+  /** 超过 P85 阈值的天数（未超过为 0） */
+  overDays: number;
+  /** 三级告警 + 正常：decide_now(需此刻决策) / today_close(今日收口处理) / mild(轻度老化) / none */
+  severity: AgingSeverity;
+  /** 中文分级标签（供暗舱显影与收口池直接展示） */
+  severityLabel: string;
+  /** 根因折叠键 */
+  rootCause: AgingRootCause;
+  /** 根因折叠中文说明 */
+  rootCauseLabel: string;
+  /** 距上次工时登记的天数（无登记记录则为 null） */
+  daysSinceLastLog: number | null;
+}
+
+export interface FoldedAgingGroup {
+  severity: Exclude<AgingSeverity, 'none'>;
+  severityLabel: string;
+  rootCause: AgingRootCause;
+  rootCauseLabel: string;
+  objectIds: string[];
+  count: number;
+  maxAgingDays: number;
+}
+
+export interface AgingOptions {
+  /** 可选自定义滞回天数，默认按 P85 阈值自适应（>=2 天） */
+  hysteresisDays?: number;
 }
 
 export interface InsertForecastResult {
@@ -107,14 +146,29 @@ export function suggestCalibratedHours(
   return { rawHours, calibratedHours, factor, sampleCount };
 }
 
+const AGING_SEVERITY_LABEL: Record<AgingSeverity, string> = {
+  none: '流转正常',
+  mild: '轻度老化',
+  today_close: '今日收口处理',
+  decide_now: '需此刻决策',
+};
+
+const AGING_SEVERITY_ORDER: Record<Exclude<AgingSeverity, 'none'>, number> = {
+  decide_now: 0,
+  today_close: 1,
+  mild: 2,
+};
+
 /**
- * #4 Work Item Aging Radar (Little's Law / Kanban Flow Physics):
+ * #4 Work Item Aging Radar (Little's Law / Kanban Flow Physics + ICU Hysteresis):
  * Computes historical P85 cycle time separately for defects & tasks,
- * and flags active in-progress items exceeding P85 aging days.
+ * applies sustained-threshold hysteresis to suppress borderline alarm flicker,
+ * and attaches 3-tier severity + root-cause folding labels for dark-cockpit UI.
  */
 export function computeAgingMap(
   items: AitopItem[],
   todayStr: string = dayjs().format('YYYY-MM-DD'),
+  options?: AgingOptions,
 ): Map<string, AgingInfo> {
   const defectCycles: number[] = [];
   const taskCycles: number[] = [];
@@ -143,22 +197,104 @@ export function computeAgingMap(
       item.statusType === 'InProgress' || /进行中|处理中|修复中/.test(item.status);
     if (!inProgress) continue;
 
-    const firstLogDate = item.manHours.length
-      ? [...item.manHours].sort((a, b) => a.workDate.localeCompare(b.workDate))[0]?.workDate
-      : undefined;
+    const sortedLogs = item.manHours.length
+      ? [...item.manHours].sort((a, b) => a.workDate.localeCompare(b.workDate))
+      : [];
+    const firstLogDate = sortedLogs[0]?.workDate;
+    const lastLogDate = sortedLogs[sortedLogs.length - 1]?.workDate;
     const startAnchor = item.actualStart || firstLogDate || item.updatedAt || item.createdAt;
     if (!startAnchor) continue;
 
     const agingDays = Math.max(0, today.diff(dayjs(startAnchor), 'day'));
-    const p85Threshold = isDefect(item) ? defectP85 : taskP85;
+    const defect = isDefect(item);
+    const p85Threshold = defect ? defectP85 : taskP85;
+    const overDays = Math.max(0, agingDays - p85Threshold);
+    const hysteresisDays = Math.max(
+      1,
+      options?.hysteresisDays ?? Math.max(2, Math.ceil(p85Threshold * 0.25)),
+    );
+    const criticalOverDays = Math.max(hysteresisDays + 1, Math.ceil(p85Threshold * 0.6));
+    const daysSinceLastLog = lastLogDate ? Math.max(0, today.diff(dayjs(lastLogDate), 'day')) : null;
+    const highSeverityDefect = defect && (item.severity === '致命' || item.severity === '严重');
+
+    let severity: AgingSeverity = 'none';
+    if (overDays >= criticalOverDays || (highSeverityDefect && overDays >= hysteresisDays)) {
+      severity = 'decide_now';
+    } else if (overDays >= hysteresisDays) {
+      severity = 'today_close';
+    } else if (agingDays >= p85Threshold) {
+      severity = 'mild';
+    }
+
+    const isAging = severity === 'today_close' || severity === 'decide_now';
+
+    let rootCause: AgingRootCause = 'normal';
+    let rootCauseLabel = '流转正常';
+    if (severity === 'mild') {
+      rootCause = 'near_threshold';
+      rootCauseLabel = '临近/初超 P85（滞回观察中）';
+    } else if (isAging) {
+      if (highSeverityDefect) {
+        rootCause = 'high_severity_overdue';
+        rootCauseLabel = '高危缺陷持续滞留';
+      } else if (daysSinceLastLog === null || daysSinceLastLog >= 3) {
+        rootCause = 'stalled_no_log';
+        rootCauseLabel = '连续多日无工时推进';
+      } else {
+        rootCause = 'long_wip';
+        rootCauseLabel = '在办周期持续超历史 P85';
+      }
+    }
+
     result.set(item.objectId, {
       agingDays,
       p85Threshold,
-      isAging: agingDays > p85Threshold,
+      isAging,
+      hysteresisDays,
+      overDays,
+      severity,
+      severityLabel: AGING_SEVERITY_LABEL[severity],
+      rootCause,
+      rootCauseLabel,
+      daysSinceLastLog,
     });
   }
 
   return result;
+}
+
+/**
+ * 将老化雷达结果按「严重等级 + 根因」折叠汇总，供暗舱显影与今日收口池使用。
+ */
+export function foldAgingByRootCause(agingMap: ReadonlyMap<string, AgingInfo>): FoldedAgingGroup[] {
+  const buckets = new Map<string, FoldedAgingGroup>();
+
+  for (const [objectId, info] of agingMap.entries()) {
+    if (info.severity === 'none') continue;
+    const key = `${info.severity}::${info.rootCause}`;
+    const existing = buckets.get(key);
+    if (existing) {
+      existing.objectIds.push(objectId);
+      existing.count += 1;
+      existing.maxAgingDays = Math.max(existing.maxAgingDays, info.agingDays);
+    } else {
+      buckets.set(key, {
+        severity: info.severity,
+        severityLabel: info.severityLabel,
+        rootCause: info.rootCause,
+        rootCauseLabel: info.rootCauseLabel,
+        objectIds: [objectId],
+        count: 1,
+        maxAgingDays: info.agingDays,
+      });
+    }
+  }
+
+  return Array.from(buckets.values()).sort((a, b) => {
+    const sevDiff = AGING_SEVERITY_ORDER[a.severity] - AGING_SEVERITY_ORDER[b.severity];
+    if (sevDiff !== 0) return sevDiff;
+    return b.count - a.count || b.maxAgingDays - a.maxAgingDays;
+  });
 }
 
 function advanceWorkdays(startDateStr: string, workdays: number, restDaySet: Set<string>): string {
