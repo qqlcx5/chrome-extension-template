@@ -50,6 +50,8 @@ const emit = defineEmits<{
   (e: 'openInWorkspace', objectId: string): void;
   (e: 'openExternal', key: string): void;
   (e: 'planBySchedule'): void;
+  (e: 'navigateTab', tab: 'priority' | 'workspace'): void;
+  (e: 'openShutdown'): void;
 }>();
 
 const mode = ref<BlueprintMode>('storymap');
@@ -310,19 +312,68 @@ function planLaneUnplanned(lane: ThemeSwimlane, targetDate: string, label: strin
       </div>
 
       <div class="flex items-center gap-2">
-        <span class="font-mono text-xs opacity-60">
+        <span class="font-mono text-xs opacity-60 tabular-nums">
           {{ swimlanes.length }} 个主题工作流 · 共 {{ filteredCards.length }} 条
         </span>
         <Button
-          variant="primary"
+          variant="secondary"
           size="sm"
-          icon="i-lucide-calendar-range"
+          icon="i-lucide-arrow-right"
           class="!h-7 !rounded-lg !text-[11px]"
           @click="emit('planBySchedule')"
         >
-          打开一键规划确认台
+          前往排期审阅定日程
         </Button>
       </div>
+    </div>
+
+    <!-- Unidirectional 5-Stage Flow Spine -->
+    <div
+      class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-200/70 bg-slate-50/80 px-4 py-1.5 text-[11px] dark:border-white/[0.06] dark:bg-white/[0.015]"
+    >
+      <div class="flex flex-wrap items-center gap-1 text-slate-500 dark:text-slate-400">
+        <button
+          type="button"
+          class="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors hover:bg-slate-200/70 hover:text-slate-900 dark:hover:bg-white/[0.08] dark:hover:text-slate-100"
+          @click="emit('navigateTab', 'priority')"
+        >
+          <i class="i-lucide-arrow-down-wide-narrow h-3 w-3" />
+          <span>排序图定序</span>
+        </button>
+        <i class="i-lucide-chevron-right h-3 w-3 opacity-40" />
+        <span class="inline-flex items-center gap-1 rounded-md bg-indigo-500/12 px-2 py-0.5 font-semibold text-indigo-600 dark:bg-indigo-500/20 dark:text-indigo-300">
+          <i class="i-lucide-map h-3 w-3" />
+          <span>蓝图定范围</span>
+        </span>
+        <i class="i-lucide-chevron-right h-3 w-3 opacity-40" />
+        <button
+          type="button"
+          class="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors hover:bg-slate-200/70 hover:text-slate-900 dark:hover:bg-white/[0.08] dark:hover:text-slate-100"
+          @click="emit('planBySchedule')"
+        >
+          <i class="i-lucide-calendar-check h-3 w-3" />
+          <span>排期审阅定日程</span>
+        </button>
+        <i class="i-lucide-chevron-right h-3 w-3 opacity-40" />
+        <button
+          type="button"
+          class="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors hover:bg-slate-200/70 hover:text-slate-900 dark:hover:bg-white/[0.08] dark:hover:text-slate-100"
+          @click="emit('navigateTab', 'workspace')"
+        >
+          <i class="i-lucide-columns-3 h-3 w-3" />
+          <span>工作台定执行</span>
+        </button>
+        <i class="i-lucide-chevron-right h-3 w-3 opacity-40" />
+        <button
+          type="button"
+          class="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 transition-colors hover:bg-slate-200/70 hover:text-slate-900 dark:hover:bg-white/[0.08] dark:hover:text-slate-100"
+          @click="emit('openShutdown')"
+        >
+          <i class="i-lucide-sunset h-3 w-3" />
+          <span>收工定回写</span>
+        </button>
+      </div>
+      <span class="hidden text-[10px] opacity-50 xl:inline">本视图专注圈定本周/下周范围，日程落盘统一走排期审阅</span>
     </div>
 
     <!-- Global 4-Horizon Visual Progress Strip (Now / Next / Later / Shipped) -->
@@ -344,7 +395,7 @@ function planLaneUnplanned(lane: ThemeSwimlane, targetDate: string, label: strin
           </span>
           <span class="font-mono font-bold tabular-nums">{{ summary.thisWeek.count }} 条</span>
         </div>
-        <div class="mt-1.5 flex items-center justify-between font-mono text-[10px] opacity-65">
+        <div class="mt-1.5 flex items-center justify-between font-mono text-[10px] opacity-65 tabular-nums">
           <span>{{ summary.thisWeek.hours }}h / 40h</span>
           <span>{{ Math.min(100, Math.round((summary.thisWeek.hours / 40) * 100)) }}%</span>
         </div>
@@ -368,7 +419,7 @@ function planLaneUnplanned(lane: ThemeSwimlane, targetDate: string, label: strin
           </span>
           <span class="font-mono font-bold tabular-nums">{{ summary.nextWeek.count }} 条</span>
         </div>
-        <div class="mt-1.5 flex items-center justify-between font-mono text-[10px] opacity-65">
+        <div class="mt-1.5 flex items-center justify-between font-mono text-[10px] opacity-65 tabular-nums">
           <span>{{ summary.nextWeek.hours }}h / 40h</span>
           <span>{{ Math.min(100, Math.round((summary.nextWeek.hours / 40) * 100)) }}%</span>
         </div>
@@ -392,7 +443,7 @@ function planLaneUnplanned(lane: ThemeSwimlane, targetDate: string, label: strin
           </span>
           <span class="font-mono font-bold tabular-nums">{{ summary.unplanned.count }} 条</span>
         </div>
-        <div class="mt-1.5 flex items-center justify-between font-mono text-[10px] opacity-65">
+        <div class="mt-1.5 flex items-center justify-between font-mono text-[10px] opacity-65 tabular-nums">
           <span>剩 {{ summary.unplanned.hours }}h</span>
           <span>约 {{ Math.ceil(summary.unplanned.hours / 8) }} 个工作日</span>
         </div>
@@ -416,7 +467,7 @@ function planLaneUnplanned(lane: ThemeSwimlane, targetDate: string, label: strin
           </span>
           <span class="font-mono font-bold tabular-nums">{{ summary.done.count }} 条</span>
         </div>
-        <div class="mt-1.5 flex items-center justify-between font-mono text-[10px] opacity-65">
+        <div class="mt-1.5 flex items-center justify-between font-mono text-[10px] opacity-65 tabular-nums">
           <span>交付 {{ summary.done.hours }}h</span>
           <span>闭环成果</span>
         </div>
@@ -452,10 +503,10 @@ function planLaneUnplanned(lane: ThemeSwimlane, targetDate: string, label: strin
                   <h3 class="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
                     {{ lane.theme }}
                   </h3>
-                  <Badge variant="secondary" class="font-mono !px-1.5 !py-0 !text-[10px]">
+                  <Badge variant="secondary" class="font-mono !px-1.5 !py-0 !text-[10px] tabular-nums">
                     {{ lane.doneCount }} / {{ lane.totalCount }} 已完成 ({{ lane.progressPct }}%)
                   </Badge>
-                  <span v-if="lane.openHours > 0" class="font-mono text-[11px] opacity-60">
+                  <span v-if="lane.openHours > 0" class="font-mono text-[11px] opacity-60 tabular-nums">
                     剩余 {{ lane.openHours }}h
                   </span>
                 </div>
@@ -497,7 +548,7 @@ function planLaneUnplanned(lane: ThemeSwimlane, targetDate: string, label: strin
             <div class="p-3">
               <div class="mb-2 flex items-center justify-between text-[11px] font-medium opacity-60">
                 <span>待规划 ({{ lane.unplanned.length }})</span>
-                <span class="font-mono text-[10px]">{{ sumHours(lane.unplanned) }}h</span>
+                <span class="font-mono text-[10px] tabular-nums">{{ sumHours(lane.unplanned) }}h</span>
               </div>
               <div class="space-y-1.5">
                 <div
@@ -539,7 +590,7 @@ function planLaneUnplanned(lane: ThemeSwimlane, targetDate: string, label: strin
             <div class="bg-indigo-50/20 p-3 dark:bg-indigo-500/[0.03]">
               <div class="mb-2 flex items-center justify-between text-[11px] font-semibold text-indigo-600 dark:text-indigo-300">
                 <span>本周主攻 ({{ lane.thisWeek.length }})</span>
-                <span class="font-mono text-[10px]">{{ sumHours(lane.thisWeek) }}h</span>
+                <span class="font-mono text-[10px] tabular-nums">{{ sumHours(lane.thisWeek) }}h</span>
               </div>
               <div class="space-y-1.5">
                 <div
@@ -583,7 +634,7 @@ function planLaneUnplanned(lane: ThemeSwimlane, targetDate: string, label: strin
             <div class="bg-amber-50/15 p-3 dark:bg-amber-500/[0.02]">
               <div class="mb-2 flex items-center justify-between text-[11px] font-semibold text-amber-700 dark:text-amber-300">
                 <span>下周推进 ({{ lane.nextWeek.length }})</span>
-                <span class="font-mono text-[10px]">{{ sumHours(lane.nextWeek) }}h</span>
+                <span class="font-mono text-[10px] tabular-nums">{{ sumHours(lane.nextWeek) }}h</span>
               </div>
               <div class="space-y-1.5">
                 <div
@@ -616,7 +667,7 @@ function planLaneUnplanned(lane: ThemeSwimlane, targetDate: string, label: strin
             <div class="bg-emerald-50/15 p-3 dark:bg-emerald-500/[0.02]">
               <div class="mb-2 flex items-center justify-between text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
                 <span>已收尾 ({{ lane.done.length }})</span>
-                <span class="font-mono text-[10px]">{{ sumHours(lane.done) }}h</span>
+                <span class="font-mono text-[10px] tabular-nums">{{ sumHours(lane.done) }}h</span>
               </div>
               <div class="space-y-1.5">
                 <div
@@ -657,7 +708,7 @@ function planLaneUnplanned(lane: ThemeSwimlane, targetDate: string, label: strin
               </div>
               <div class="mt-0.5 text-[10px] opacity-55">{{ col.subtitle }}</div>
             </div>
-            <div class="text-right font-mono">
+            <div class="text-right font-mono tabular-nums">
               <div class="text-xs font-bold">{{ col.cards.length }}</div>
               <div class="text-[10px] opacity-55">{{ sumHours(col.cards) }}h</div>
             </div>
@@ -673,7 +724,7 @@ function planLaneUnplanned(lane: ThemeSwimlane, targetDate: string, label: strin
                 <Badge variant="secondary" class="!px-1.5 !py-0 !text-[9px]">
                   {{ c.theme }}
                 </Badge>
-                <span class="font-mono text-[10px] font-semibold opacity-65">{{ c.hours }}h</span>
+                <span class="font-mono text-[10px] font-semibold opacity-65 tabular-nums">{{ c.hours }}h</span>
               </div>
               <div
                 class="mt-1.5 cursor-pointer text-xs font-medium leading-snug text-slate-900 hover:text-indigo-600 dark:text-slate-100"
