@@ -5,17 +5,25 @@ import { Badge, Button, DropdownMenu, Empty, Input, SegmentedControl, Select, Sk
 import type { AitopItem, DayItem } from '@/types/aitop';
 import type { DayLoad } from '@/services/aitop/plan';
 import { isDefect, itemLoggedOn } from '@/services/aitop/plan';
+import { GOAL, remainingHours } from '@/services/aitop/goal';
 import type { AgingInfo } from '@/services/aitop/flowMetrics';
 import type { ReconcileItem, WriteCheck } from '@/services/aitop/writable';
 import { requiredStatus } from '@/services/aitop/writable';
 import { useFocusTimer } from '../composables/useFocusTimer';
-import type {
-  BacklogFilter,
-  BacklogGroup,
-  BacklogKind,
-  BacklogSort,
-  BoardEntry,
-  PlannedBoardEntry,
+import { useCockedStrips } from '../composables/useCockedStrips';
+import {
+  computeContextSwitchTax,
+  type BacklogFilter,
+  type BacklogGroup,
+  type BacklogKind,
+  type BacklogSort,
+  type BoardEntry,
+  type DayContextSwitchInfo,
+  type GhostDayProjection,
+  type GhostLoadLevel,
+  type GhostMutation,
+  type GhostProbeResult,
+  type PlannedBoardEntry,
 } from '../composables/useBoardPlan';
 import WeekStrip from '../components/WeekStrip.vue';
 import TaskRow from '../components/TaskRow.vue';
@@ -75,6 +83,14 @@ const props = defineProps<{
   writeCheck: (item: AitopItem, date: string, hours: number) => WriteCheck;
   isWriting: (objectId: string, date: string) => boolean;
   agingMap?: Map<string, AgingInfo>;
+  /** 可选：每日上下文切换税（未传时自动由 dayItems 实时推导） */
+  contextSwitchTaxByDay?: Record<string, DayContextSwitchInfo>;
+  /** 可选：Wave 1 Ghost 沙盒冲突探针函数（未传时自动基于周视图数据零副作用预演） */
+  previewGhost?: (
+    mutations: readonly GhostMutation[],
+    startDate?: string,
+    horizonDays?: number,
+  ) => GhostProbeResult;
 }>();
 
 const emit = defineEmits<{
@@ -214,6 +230,12 @@ const targetDateLabel = computed(() =>
 // === 持久化心流计时器（挂载在当前选中任务的统一操作栏上） ===
 const focusTimer = useFocusTimer();
 
+function notifyFocusTimerChanged() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('aitop:focus-timer-changed'));
+  }
+}
+
 const selectedAging = computed<AgingInfo | null>(() => {
   const id = props.selectedEntry?.item.objectId;
   if (!id || !props.agingMap) return null;
@@ -234,13 +256,208 @@ function handleToggleFocusTimer() {
   } else {
     focusTimer.start(id);
   }
+  notifyFocusTimerChanged();
 }
 
 function handleFinishFocusTimer() {
   const collected = focusTimer.stopAndCollect();
+  notifyFocusTimerChanged();
   if (!collected) return;
   emit('log', { objectId: collected.objectId, delta: collected.hours });
 }
+
+// === ATC 歪斜锚点（Cocked Strip）+ 微缩 I-PASS ===
+const cockedStrips = useCockedStrips();
+const editingCockId = ref<string | null>(null);
+const draftCockNext = ref('');
+const draftCockIfThen = ref('');
+const showCockIfThen = ref(false);
+
+function openQueueCockEdit(objectId: string, fallbackNext?: string) {
+  const note = cockedStrips.getCockedNote(objectId);
+  draftCockNext.value = note?.nextAction || fallbackNext || '';
+  draftCockIfThen.value = note?.ifThen || '';
+  showCockIfThen.value = Boolean(note?.ifThen);
+  editingCockId.value = objectId;
+}
+
+function saveQueueCockEdit(objectId: string) {
+  cockedStrips.updateCockedNote(objectId, {
+    nextAction: draftCockNext.value.trim(),
+    ifThen: draftCockIfThen.value.trim(),
+  });
+  editingCockId.value = null;
+}
+
+function handleToggleQueueCock(objectId: string, fallbackNext?: string) {
+  if (cockedStrips.isCocked(objectId)) {
+    cockedStrips.uncock(objectId);
+    if (editingCockId.value === objectId) editingCockId.value = null;
+    return;
+  }
+  cockedStrips.cock(objectId, { nextAction: fallbackNext ?? '' });
+  if (!fallbackNext) {
+    openQueueCockEdit(objectId, '');
+  }
+}
+
+// === 上下文切换税（优先消费传入 prop，未传时由 dayItems 实时推导） ===
+const effectiveContextSwitchTaxByDay = computed<Record<string, DayContextSwitchInfo>>(() => {
+  if (props.contextSwitchTaxByDay) return props.contextSwitchTaxByDay;
+  return Object.fromEntries(
+    props.days.map((d) => {
+      const planned = (props.dayItems[d] ?? []).filter((i) => i.planned);
+      return [
+        d,
+        computeContextSwitchTax(
+          planned.map((i) => ({
+            name: i.name,
+            key: i.key,
+            itemType: i.defect ? '缺陷' : '任务',
+          })),
+          d,
+        ),
+      ];
+    }),
+  );
+});
+
+// === Factorio Ghost 沙盒冲突探针（拖拽悬停 WeekStrip / 试排预演，零副作用） ===
+const draggingItemId = ref<string | null>(null);
+const ghostTarget = ref<{ objectId: string; date: string; hours: number; label: string } | null>(null);
+
+function lookupItemById(objectId: string): AitopItem | null {
+  if (props.selectedEntry?.item.objectId === objectId) return props.selectedEntry.item;
+  const fromToday = props.selectedEntries.find((e) => e.item.objectId === objectId)?.item;
+  if (fromToday) return fromToday;
+  for (const g of props.backlogGroups) {
+    const found = g.items.find((e) => e.item.objectId === objectId)?.item;
+    if (found) return found;
+  }
+  return props.selectedUnplanned.find((i) => i.objectId === objectId) ?? null;
+}
+
+function estimateGhostHours(item: AitopItem): number {
+  const rem = remainingHours(item);
+  const raw = rem !== null && rem > 0 ? rem : isDefect(item) ? 1.5 : 3;
+  return Math.max(0.5, Math.min(8, Math.round(raw * 2) / 2));
+}
+
+function handleDragStart(objectId: string) {
+  draggingItemId.value = objectId;
+}
+
+function handleDragEnd() {
+  draggingItemId.value = null;
+  ghostTarget.value = null;
+}
+
+function handleQueueDragStart(objectId: string, e: DragEvent) {
+  if (e.dataTransfer) {
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', objectId);
+  }
+  draggingItemId.value = objectId;
+}
+
+function handleWeekDragHover(payload: { date: string; objectId?: string } | null) {
+  if (!payload) {
+    if (draggingItemId.value) ghostTarget.value = null;
+    return;
+  }
+  const id = payload.objectId || draggingItemId.value || props.selectedItemId;
+  if (!id) return;
+  const item = lookupItemById(id);
+  const hours = item ? estimateGhostHours(item) : 2;
+  const label = item ? `${item.key} ${item.name}` : id;
+  ghostTarget.value = { objectId: id, date: payload.date, hours, label };
+}
+
+function handleConfirmGhost() {
+  const target = ghostTarget.value;
+  if (!target) return;
+  emit('planTo', { objectId: target.objectId, date: target.date });
+  ghostTarget.value = null;
+  draggingItemId.value = null;
+}
+
+function handleCancelGhost() {
+  ghostTarget.value = null;
+  draggingItemId.value = null;
+}
+
+const activeGhostPreview = computed<GhostProbeResult | null>(() => {
+  const target = ghostTarget.value;
+  if (!target) return null;
+
+  if (props.previewGhost) {
+    return props.previewGhost(
+      [{ type: 'upsert', objectId: target.objectId, date: target.date, appetite: target.hours }],
+      props.days[0] ?? props.todayStr,
+      Math.max(5, props.days.length),
+    );
+  }
+
+  // 零副作用本地 5~7 日水位形变投影（兼容未透传 previewGhost prop 的宿主）
+  const draggedItem = lookupItemById(target.objectId);
+  const round1 = (n: number) => Math.round(n * 10) / 10;
+  const days: GhostDayProjection[] = [];
+  let hasOverflow = false;
+  let hasSwitchTax = false;
+  let maxEffectiveLoad = 0;
+
+  for (const ds of props.days) {
+    const isRest = props.restDays.includes(ds);
+    const beforePlanned = round1(props.weekLoads[ds]?.planned ?? 0);
+    const plannedItems = (props.dayItems[ds] ?? []).filter((i) => i.planned);
+    const alreadyOnDay = plannedItems.find((i) => i.objectId === target.objectId);
+
+    let afterPlanned = beforePlanned;
+    const simItems: Array<{ name: string; key: string; itemType: string }> = plannedItems.map((i) => ({
+      name: i.name,
+      key: i.key,
+      itemType: i.defect ? '缺陷' : '任务',
+    }));
+
+    if (ds === target.date && !alreadyOnDay) {
+      afterPlanned = round1(beforePlanned + target.hours);
+      if (draggedItem) {
+        simItems.push({
+          name: draggedItem.name,
+          key: draggedItem.key,
+          itemType: draggedItem.itemType,
+        });
+      }
+    }
+
+    const switchInfo = computeContextSwitchTax(simItems, ds);
+    const effectiveLoad = round1(afterPlanned + switchInfo.taxHours);
+
+    let level: GhostLoadLevel = 'ok';
+    if (isRest && afterPlanned === 0) level = 'rest';
+    else if (effectiveLoad > GOAL.dailyMax) level = 'over';
+    else if (effectiveLoad > GOAL.dailyHours) level = 'stretch';
+    else if (effectiveLoad > GOAL.dailyPlannableHours) level = 'buffer';
+
+    if (level === 'over') hasOverflow = true;
+    if (switchInfo.hasTax) hasSwitchTax = true;
+    if (effectiveLoad > maxEffectiveLoad) maxEffectiveLoad = effectiveLoad;
+
+    days.push({
+      date: ds,
+      isRest,
+      beforePlanned,
+      afterPlanned,
+      deltaPlanned: round1(afterPlanned - beforePlanned),
+      switchTaxHours: switchInfo.taxHours,
+      effectiveLoad,
+      level,
+      contextCount: switchInfo.contextCount,
+    });
+  }
+
+  return { days, hasOverflow, hasSwitchTax, maxEffectiveLoad };
+});
 
 const defectsPlannedHours = computed(
   () => Math.round(props.selectedDefects.reduce((s, e) => s + e.entry.appetite, 0) * 10) / 10,
@@ -277,11 +494,23 @@ function onDropToSelected(e: DragEvent) {
         :rest-days="restDays"
         :selected="selectedDate"
         :today-str="todayStr"
+        :context-switch-tax-by-day="effectiveContextSwitchTaxByDay"
+        :ghost-preview="activeGhostPreview"
+        :ghost-label="ghostTarget?.label ?? null"
+        :ghost-target-date="ghostTarget?.date ?? null"
         @select="emit('selectDate', $event)"
         @shift-week="emit('shiftWeek', $event)"
         @go-today="emit('goToday')"
         @toggle-rest="emit('toggleRest')"
-        @drop-item="emit('planTo', $event)"
+        @drop-item="
+          (payload) => {
+            handleCancelGhost();
+            emit('planTo', payload);
+          }
+        "
+        @drag-hover-date="handleWeekDragHover"
+        @confirm-ghost="handleConfirmGhost"
+        @cancel-ghost="handleCancelGhost"
       />
     </div>
 
@@ -425,6 +654,15 @@ function onDropToSelected(e: DragEvent) {
             @dragleave="dropActive = false"
             @drop="onDropToSelected"
           >
+            <!-- Cocked Strip Soft Limit Hint (>3, friendly non-blocking) -->
+            <div
+              v-if="cockedStrips.softLimitHint.value"
+              class="mb-2 flex items-center gap-1.5 rounded-lg border border-amber-300/60 bg-amber-50/75 px-2.5 py-1.5 text-[10px] text-amber-800 dark:border-amber-400/30 dark:bg-amber-500/10 dark:text-amber-200"
+            >
+              <i class="i-lucide-bookmark-check h-3.5 w-3.5 shrink-0 text-amber-500" />
+              <span class="min-w-0 flex-1">{{ cockedStrips.softLimitHint.value }}</span>
+            </div>
+
             <div v-if="selectedEntries.length" class="space-y-3">
               <!-- Defects Section -->
               <div v-if="selectedDefects.length">
@@ -432,24 +670,39 @@ function onDropToSelected(e: DragEvent) {
                   <div class="flex items-center gap-1.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400">
                     <i class="i-lucide-bug h-3.5 w-3.5" />
                     <span>缺陷修复</span>
-                    <span class="font-mono text-[10px] opacity-70">{{ selectedDefects.length }}</span>
+                    <span class="font-mono text-[10px] tabular-nums opacity-70">{{ selectedDefects.length }}</span>
                   </div>
-                  <span class="font-mono text-[10px] opacity-55">{{ defectsPlannedHours }}h</span>
+                  <span class="font-mono text-[10px] tabular-nums opacity-55">{{ defectsPlannedHours }}h</span>
                 </div>
                 <div class="space-y-1">
-                  <button
+                  <div
                     v-for="e in selectedDefects"
                     :key="e.item.objectId"
-                    type="button"
-                    class="group flex w-full flex-col gap-1 rounded-xl border px-2.5 py-2 text-left transition-colors"
-                    :class="
+                    draggable="true"
+                    role="button"
+                    tabindex="0"
+                    class="group relative flex w-full cursor-pointer flex-col gap-1 rounded-xl border px-2.5 py-2 text-left transition-all duration-150 focus:outline-none"
+                    :class="[
+                      cockedStrips.isCocked(e.item.objectId) ? 'translate-x-1.5' : '',
                       selectedItemId === e.item.objectId
                         ? 'border-indigo-400/80 bg-indigo-50/85 shadow-xs dark:border-indigo-500/50 dark:bg-indigo-500/15'
-                        : 'border-slate-200/75 bg-white/85 hover:border-slate-300 dark:border-white/[0.07] dark:bg-white/[0.03] dark:hover:border-white/[0.14]'
-                    "
+                        : cockedStrips.isCocked(e.item.objectId)
+                          ? 'border-amber-400/75 bg-amber-50/55 shadow-xs dark:border-amber-400/45 dark:bg-amber-500/[0.08]'
+                          : 'border-slate-200/75 bg-white/85 hover:border-slate-300 dark:border-white/[0.07] dark:bg-white/[0.03] dark:hover:border-white/[0.14]',
+                    ]"
                     @click="handleSelectItem(e.item.objectId)"
+                    @keydown.enter.self="handleSelectItem(e.item.objectId)"
+                    @dragstart="handleQueueDragStart(e.item.objectId, $event)"
+                    @dragend="handleDragEnd"
                   >
-                    <div class="flex items-start justify-between gap-2">
+                    <template v-if="cockedStrips.isCocked(e.item.objectId)">
+                      <span class="pointer-events-none absolute bottom-1.5 left-0 top-1.5 w-[3px] rounded-r-full bg-amber-500 dark:bg-amber-400" />
+                      <span
+                        class="pointer-events-none absolute left-0 top-0 h-2.5 w-2.5 rounded-tl-xl bg-amber-500/85 dark:bg-amber-400/85"
+                        style="clip-path: polygon(0 0, 100% 0, 0 100%)"
+                      />
+                    </template>
+                    <div class="flex items-start justify-between gap-1.5">
                       <div class="flex min-w-0 items-center gap-1.5">
                         <span
                           class="h-2 w-2 shrink-0 rounded-full"
@@ -459,12 +712,28 @@ function onDropToSelected(e: DragEvent) {
                           {{ e.item.name || e.item.key }}
                         </span>
                       </div>
-                      <span
-                        v-if="focusTimer.activeObjectId.value === e.item.objectId && focusTimer.isRunning.value"
-                        class="shrink-0 rounded-full bg-indigo-500 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-white"
-                      >
-                        {{ focusTimer.formattedElapsed.value }}
-                      </span>
+                      <div class="flex shrink-0 items-center gap-1" @click.stop>
+                        <Tooltip :content="cockedStrips.isCocked(e.item.objectId) ? '已错位：点击归位' : '微错位（保留断点）'">
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            :icon="cockedStrips.isCocked(e.item.objectId) ? 'i-lucide-bookmark-check' : 'i-lucide-corner-up-right'"
+                            class="!h-5 !w-5 transition-opacity"
+                            :class="
+                              cockedStrips.isCocked(e.item.objectId)
+                                ? '!text-amber-600 opacity-100 dark:!text-amber-400'
+                                : 'opacity-0 group-hover:opacity-70 hover:!opacity-100'
+                            "
+                            @click="handleToggleQueueCock(e.item.objectId, e.entry.nextStep)"
+                          />
+                        </Tooltip>
+                        <span
+                          v-if="focusTimer.activeObjectId.value === e.item.objectId && focusTimer.isRunning.value"
+                          class="shrink-0 rounded-full bg-indigo-500 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-white tabular-nums"
+                        >
+                          {{ focusTimer.formattedElapsed.value }}
+                        </span>
+                      </div>
                     </div>
                     <div class="flex items-center justify-between gap-2 pl-3.5 font-mono text-[10px] opacity-65">
                       <span class="truncate">
@@ -474,7 +743,71 @@ function onDropToSelected(e: DragEvent) {
                         {{ localHours(e.item.objectId) }}h / {{ e.entry.appetite }}h
                       </span>
                     </div>
-                  </button>
+
+                    <!-- Inline Micro I-PASS for Cocked Defect -->
+                    <div
+                      v-if="cockedStrips.isCocked(e.item.objectId)"
+                      class="mt-0.5 border-t border-amber-300/50 pt-1 pl-3 dark:border-amber-400/20"
+                      @click.stop
+                    >
+                      <div v-if="editingCockId === e.item.objectId" class="space-y-1">
+                        <div class="flex items-center gap-1">
+                          <Input
+                            v-model="draftCockNext"
+                            placeholder="回来先做什么（回车保存）"
+                            class="!h-6 flex-1 !rounded-md !text-[10px]"
+                            @keydown.enter.prevent="saveQueueCockEdit(e.item.objectId)"
+                            @keydown.esc.prevent="editingCockId = null"
+                          />
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            icon="i-lucide-git-fork"
+                            class="!h-6 !w-6 shrink-0"
+                            @click="showCockIfThen = !showCockIfThen"
+                          />
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            icon="i-lucide-check"
+                            class="!h-6 shrink-0 !rounded-md !px-1.5 !text-[10px]"
+                            @click="saveQueueCockEdit(e.item.objectId)"
+                          >
+                            存
+                          </Button>
+                        </div>
+                        <Input
+                          v-if="showCockIfThen"
+                          v-model="draftCockIfThen"
+                          placeholder="If-Then（可选）：若遇到阻塞，则先…"
+                          class="!h-6 !rounded-md !text-[10px]"
+                          @keydown.enter.prevent="saveQueueCockEdit(e.item.objectId)"
+                          @keydown.esc.prevent="editingCockId = null"
+                        />
+                      </div>
+                      <div v-else class="flex items-center justify-between gap-1">
+                        <button
+                          type="button"
+                          class="flex min-w-0 flex-1 items-center gap-1 rounded px-1 py-0.5 text-left text-[10px] hover:bg-amber-500/10"
+                          @click="openQueueCockEdit(e.item.objectId, e.entry.nextStep)"
+                        >
+                          <i class="i-lucide-corner-down-right h-3 w-3 shrink-0 text-amber-600 dark:text-amber-400" />
+                          <span class="truncate font-medium text-amber-800 dark:text-amber-200">
+                            {{ cockedStrips.getCockedNote(e.item.objectId)?.nextAction || e.entry.nextStep || '点击写 1 行回来先做什么…' }}
+                          </span>
+                        </button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          icon="i-lucide-undo-2"
+                          class="!h-5 shrink-0 !px-1 !text-[10px] !text-amber-700 dark:!text-amber-300"
+                          @click="cockedStrips.uncock(e.item.objectId)"
+                        >
+                          归位
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -484,24 +817,39 @@ function onDropToSelected(e: DragEvent) {
                   <div class="flex items-center gap-1.5 text-[11px] font-semibold text-indigo-600 dark:text-indigo-300">
                     <i class="i-lucide-check-square h-3.5 w-3.5" />
                     <span>研发任务</span>
-                    <span class="font-mono text-[10px] opacity-70">{{ selectedTasks.length }}</span>
+                    <span class="font-mono text-[10px] tabular-nums opacity-70">{{ selectedTasks.length }}</span>
                   </div>
-                  <span class="font-mono text-[10px] opacity-55">{{ tasksPlannedHours }}h</span>
+                  <span class="font-mono text-[10px] tabular-nums opacity-55">{{ tasksPlannedHours }}h</span>
                 </div>
                 <div class="space-y-1">
-                  <button
+                  <div
                     v-for="e in selectedTasks"
                     :key="e.item.objectId"
-                    type="button"
-                    class="group flex w-full flex-col gap-1 rounded-xl border px-2.5 py-2 text-left transition-colors"
-                    :class="
+                    draggable="true"
+                    role="button"
+                    tabindex="0"
+                    class="group relative flex w-full cursor-pointer flex-col gap-1 rounded-xl border px-2.5 py-2 text-left transition-all duration-150 focus:outline-none"
+                    :class="[
+                      cockedStrips.isCocked(e.item.objectId) ? 'translate-x-1.5' : '',
                       selectedItemId === e.item.objectId
                         ? 'border-indigo-400/80 bg-indigo-50/85 shadow-xs dark:border-indigo-500/50 dark:bg-indigo-500/15'
-                        : 'border-slate-200/75 bg-white/85 hover:border-slate-300 dark:border-white/[0.07] dark:bg-white/[0.03] dark:hover:border-white/[0.14]'
-                    "
+                        : cockedStrips.isCocked(e.item.objectId)
+                          ? 'border-amber-400/75 bg-amber-50/55 shadow-xs dark:border-amber-400/45 dark:bg-amber-500/[0.08]'
+                          : 'border-slate-200/75 bg-white/85 hover:border-slate-300 dark:border-white/[0.07] dark:bg-white/[0.03] dark:hover:border-white/[0.14]',
+                    ]"
                     @click="handleSelectItem(e.item.objectId)"
+                    @keydown.enter.self="handleSelectItem(e.item.objectId)"
+                    @dragstart="handleQueueDragStart(e.item.objectId, $event)"
+                    @dragend="handleDragEnd"
                   >
-                    <div class="flex items-start justify-between gap-2">
+                    <template v-if="cockedStrips.isCocked(e.item.objectId)">
+                      <span class="pointer-events-none absolute bottom-1.5 left-0 top-1.5 w-[3px] rounded-r-full bg-amber-500 dark:bg-amber-400" />
+                      <span
+                        class="pointer-events-none absolute left-0 top-0 h-2.5 w-2.5 rounded-tl-xl bg-amber-500/85 dark:bg-amber-400/85"
+                        style="clip-path: polygon(0 0, 100% 0, 0 100%)"
+                      />
+                    </template>
+                    <div class="flex items-start justify-between gap-1.5">
                       <div class="flex min-w-0 items-center gap-1.5">
                         <span
                           class="h-2 w-2 shrink-0 rounded-full"
@@ -511,12 +859,28 @@ function onDropToSelected(e: DragEvent) {
                           {{ e.item.name || e.item.key }}
                         </span>
                       </div>
-                      <span
-                        v-if="focusTimer.activeObjectId.value === e.item.objectId && focusTimer.isRunning.value"
-                        class="shrink-0 rounded-full bg-indigo-500 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-white"
-                      >
-                        {{ focusTimer.formattedElapsed.value }}
-                      </span>
+                      <div class="flex shrink-0 items-center gap-1" @click.stop>
+                        <Tooltip :content="cockedStrips.isCocked(e.item.objectId) ? '已错位：点击归位' : '微错位（保留断点）'">
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            :icon="cockedStrips.isCocked(e.item.objectId) ? 'i-lucide-bookmark-check' : 'i-lucide-corner-up-right'"
+                            class="!h-5 !w-5 transition-opacity"
+                            :class="
+                              cockedStrips.isCocked(e.item.objectId)
+                                ? '!text-amber-600 opacity-100 dark:!text-amber-400'
+                                : 'opacity-0 group-hover:opacity-70 hover:!opacity-100'
+                            "
+                            @click="handleToggleQueueCock(e.item.objectId, e.entry.nextStep)"
+                          />
+                        </Tooltip>
+                        <span
+                          v-if="focusTimer.activeObjectId.value === e.item.objectId && focusTimer.isRunning.value"
+                          class="shrink-0 rounded-full bg-indigo-500 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-white tabular-nums"
+                        >
+                          {{ focusTimer.formattedElapsed.value }}
+                        </span>
+                      </div>
                     </div>
                     <div class="flex items-center justify-between gap-2 pl-3.5 font-mono text-[10px] opacity-65">
                       <span class="truncate">
@@ -526,7 +890,71 @@ function onDropToSelected(e: DragEvent) {
                         {{ localHours(e.item.objectId) }}h / {{ e.entry.appetite }}h
                       </span>
                     </div>
-                  </button>
+
+                    <!-- Inline Micro I-PASS for Cocked Task -->
+                    <div
+                      v-if="cockedStrips.isCocked(e.item.objectId)"
+                      class="mt-0.5 border-t border-amber-300/50 pt-1 pl-3 dark:border-amber-400/20"
+                      @click.stop
+                    >
+                      <div v-if="editingCockId === e.item.objectId" class="space-y-1">
+                        <div class="flex items-center gap-1">
+                          <Input
+                            v-model="draftCockNext"
+                            placeholder="回来先做什么（回车保存）"
+                            class="!h-6 flex-1 !rounded-md !text-[10px]"
+                            @keydown.enter.prevent="saveQueueCockEdit(e.item.objectId)"
+                            @keydown.esc.prevent="editingCockId = null"
+                          />
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            icon="i-lucide-git-fork"
+                            class="!h-6 !w-6 shrink-0"
+                            @click="showCockIfThen = !showCockIfThen"
+                          />
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            icon="i-lucide-check"
+                            class="!h-6 shrink-0 !rounded-md !px-1.5 !text-[10px]"
+                            @click="saveQueueCockEdit(e.item.objectId)"
+                          >
+                            存
+                          </Button>
+                        </div>
+                        <Input
+                          v-if="showCockIfThen"
+                          v-model="draftCockIfThen"
+                          placeholder="If-Then（可选）：若遇到阻塞，则先…"
+                          class="!h-6 !rounded-md !text-[10px]"
+                          @keydown.enter.prevent="saveQueueCockEdit(e.item.objectId)"
+                          @keydown.esc.prevent="editingCockId = null"
+                        />
+                      </div>
+                      <div v-else class="flex items-center justify-between gap-1">
+                        <button
+                          type="button"
+                          class="flex min-w-0 flex-1 items-center gap-1 rounded px-1 py-0.5 text-left text-[10px] hover:bg-amber-500/10"
+                          @click="openQueueCockEdit(e.item.objectId, e.entry.nextStep)"
+                        >
+                          <i class="i-lucide-corner-down-right h-3 w-3 shrink-0 text-amber-600 dark:text-amber-400" />
+                          <span class="truncate font-medium text-amber-800 dark:text-amber-200">
+                            {{ cockedStrips.getCockedNote(e.item.objectId)?.nextAction || e.entry.nextStep || '点击写 1 行回来先做什么…' }}
+                          </span>
+                        </button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          icon="i-lucide-undo-2"
+                          class="!h-5 shrink-0 !px-1 !text-[10px] !text-amber-700 dark:!text-amber-300"
+                          @click="cockedStrips.uncock(e.item.objectId)"
+                        >
+                          归位
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -703,12 +1131,14 @@ function onDropToSelected(e: DragEvent) {
                     :entry="e.entry"
                     :selected="selectedItemId === e.item.objectId"
                     :status-blocked="needsTransition(e.item)"
-                    :note="backlogNote(e)"
+                    :plan-note="backlogNote(e)"
                     :target-date-label="targetDateLabel"
                     @select="handleSelectItem(e.item.objectId)"
-                    @plan-target="emit('planTo', { objectId: e.item.objectId, date: selectedDate })"
+                    @plan="emit('planTo', { objectId: e.item.objectId, date: selectedDate })"
                     @transition="emit('transition', e.item)"
                     @open-external="emit('openExternal', e.item.key)"
+                    @drag-start="handleDragStart"
+                    @drag-end="handleDragEnd"
                   />
                   <p v-if="g.items.length > 60" class="py-1 text-center text-[10px] opacity-50">
                     还有 {{ g.items.length - 60 }} 条，按 / 搜索精确定位
