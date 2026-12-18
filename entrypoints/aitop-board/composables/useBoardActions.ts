@@ -156,9 +156,19 @@ export function useBoardActions(deps: {
     if (!item || !solution.trim()) return false;
     savingSolution.value = true;
     const res = await updateItemFields({ objectId, values: { solution: [solution] } });
-    savingSolution.value = false;
     if (!res.ok) {
+      savingSolution.value = false;
       deps.showToast(`写回解决方案失败：${res.error}`, 'error');
+      return false;
+    }
+    const landed = await fetchItemValue(objectId, 'solution');
+    savingSolution.value = false;
+    const landedVal = Array.isArray(landed.value) ? landed.value[0] : landed.value;
+    if (!landed.ok || !landedVal || String(landedVal) !== solution) {
+      deps.showToast(
+        `解决方案未落库：${landed.error ?? '接口返回成功但回读值未生效'}`,
+        'warning',
+      );
       return false;
     }
     deps.showToast(`已将 ${item.key} 解决方案写回为「${solution}」`);
@@ -239,10 +249,9 @@ export function useBoardActions(deps: {
   }): Promise<{ ok: boolean; error?: string }> {
     const item = deps.byId.value.get(input.objectId);
     if (!item) return { ok: false, error: '事项不存在' };
+    const endDate = input.endDate >= input.startDate ? input.endDate : input.startDate;
     const startMs = dayjs(input.startDate).startOf('day').valueOf();
-    const endMs = dayjs(input.endDate >= input.startDate ? input.endDate : input.startDate)
-      .startOf('day')
-      .valueOf();
+    const endMs = dayjs(endDate).startOf('day').valueOf();
     const planHours = Math.round(Math.max(0.5, Math.min(24, Number(input.hours) || 1)) * 10) / 10;
 
     const values: Record<string, number> = {
@@ -254,10 +263,47 @@ export function useBoardActions(deps: {
     if (!res.ok) {
       return { ok: false, error: res.error ?? '写回 AITOP 失败' };
     }
+
+    // 写后回读校验：防网关静默丢字段（与 updatePlanHours / confirmTransition 策略对齐）
+    const [landedStart, landedEnd, landedPlanTime] = await Promise.all([
+      fetchItemValue(input.objectId, 'PlanStartTime'),
+      fetchItemValue(input.objectId, 'PlanFinishTime'),
+      fetchItemValue(input.objectId, 'PlanTime'),
+    ]);
+    if (!landedStart.ok || !landedEnd.ok || !landedPlanTime.ok) {
+      const err = landedStart.error ?? landedEnd.error ?? landedPlanTime.error ?? '回读校验失败';
+      return { ok: false, error: `排期写后回读校验失败：${err}` };
+    }
+
+    const missing: string[] = [];
+    if (landedStart.value == null) missing.push('PlanStartTime');
+    if (landedEnd.value == null) missing.push('PlanFinishTime');
+    if (landedPlanTime.value == null) missing.push('PlanTime');
+    if (missing.length > 0) {
+      return {
+        ok: false,
+        error: `排期字段未落库（${missing.join('、')}），可能受事项类型权限限制或被网关静默丢弃`,
+      };
+    }
+
+    const verifiedStart = dayjs(Number(landedStart.value)).isValid()
+      ? dayjs(Number(landedStart.value)).format('YYYY-MM-DD')
+      : input.startDate;
+    const verifiedEnd = dayjs(Number(landedEnd.value)).isValid()
+      ? dayjs(Number(landedEnd.value)).format('YYYY-MM-DD')
+      : endDate;
+    const verifiedHours = Number(landedPlanTime.value);
+    if (!Number.isFinite(verifiedHours) || Math.abs(verifiedHours - planHours) > 0.05) {
+      return {
+        ok: false,
+        error: `计划工时回读不一致（期望 ${planHours}h，实际 ${String(landedPlanTime.value)}）`,
+      };
+    }
+
     deps.patchItem(input.objectId, {
-      planStart: input.startDate,
-      planEnd: input.endDate >= input.startDate ? input.endDate : input.startDate,
-      planHours,
+      planStart: verifiedStart,
+      planEnd: verifiedEnd,
+      planHours: verifiedHours,
     });
     await deps.persist();
     return { ok: true };
