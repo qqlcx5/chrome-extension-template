@@ -146,6 +146,51 @@ export interface InterruptRecord {
 /** date -> objectId -> 本地登记工时 */
 export type LocalLogs = Record<string, Record<string, number>>;
 
+/** 混合逻辑时钟（HLC）时间戳，用于多端确定性冲突收敛 */
+export interface HlcTimestamp {
+  ts: number;
+  cnt: number;
+  node: string;
+}
+
+/** 字段级 LWW 值容器 */
+export interface LwwField<T = unknown> {
+  value: T;
+  hlc: HlcTimestamp;
+}
+
+/** PlanEntry 字段级 LWW + 条目级墓碑记录 */
+export interface LwwPlanRecord {
+  _deleted?: boolean;
+  _hlc: HlcTimestamp;
+  fields?: Partial<Record<keyof PlanEntry, LwwField>>;
+}
+
+/** 标量条目（如 localLogs）LWW + 墓碑记录 */
+export interface LwwScalarRecord<T = number> {
+  value?: T;
+  _deleted?: boolean;
+  _hlc: HlcTimestamp;
+}
+
+/** 集合元素（restDays / snoozed / pinnedIds / cockedIds）LWW + 墓碑记录 */
+export interface LwwSetRecord {
+  _deleted?: boolean;
+  _hlc: HlcTimestamp;
+}
+
+/** 多端同步元数据账本（可选，向后兼容旧版无元数据备份） */
+export interface BoardSyncMeta {
+  schemaVersion: 2;
+  clock: HlcTimestamp;
+  plan: Record<string, LwwPlanRecord>;
+  localLogs: Record<string, LwwScalarRecord<number>>;
+  restDays: Record<string, LwwSetRecord>;
+  snoozed: Record<string, LwwSetRecord>;
+  pinnedIds: Record<string, LwwSetRecord>;
+  cockedIds: Record<string, LwwSetRecord>;
+}
+
 export interface BoardState {
   plan: Record<string, PlanEntry>;
   logs: LocalLogs;
@@ -156,4 +201,8 @@ export interface BoardState {
   restDays: string[];
   /** 本地挂起 / 延后（Someday）的事项 ID：移出活跃在办与自动排期，随时可恢复 */
   snoozed?: string[];
+  /** Wave 2 预留：歪斜锚点事项 ID 列表（Cocked Strip） */
+  cockedIds?: string[];
+  /** 多端确定性同步元数据（HLC + LWW-Map + Tombstone） */
+  _sync?: BoardSyncMeta;
 }

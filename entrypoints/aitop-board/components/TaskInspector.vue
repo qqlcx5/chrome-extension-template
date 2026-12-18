@@ -10,6 +10,7 @@ import { remainingHours } from '@/services/aitop/goal';
 import {
   fetchItemComments,
   fetchItemDetail,
+  fetchItemValue,
   itemDetailPageUrl,
   type AitopComment,
   type AitopItemDetail,
@@ -200,20 +201,84 @@ const SOLUTION_OPTIONS = [
   { value: '转需求', label: '转需求' },
 ];
 const solutionDraft = ref('已解决');
+const solutionSaveError = ref('');
+
+interface PendingSolutionSave {
+  objectId: string;
+  targetSolution: string;
+  prevDetail: AitopItemDetail | null;
+  prevSolution: string;
+  prevCacheEntry?: DetailCache;
+}
+const pendingSolutionSave = ref<PendingSolutionSave | null>(null);
 
 function saveSolutionDraft() {
-  if (!solutionDraft.value) return;
+  if (!solutionDraft.value || !props.item) return;
+  const objectId = props.item.objectId;
+  const prevCache = detailCache.get(objectId);
+  solutionSaveError.value = '';
+  pendingSolutionSave.value = {
+    objectId,
+    targetSolution: solutionDraft.value,
+    prevDetail: detailData.value ? { ...detailData.value } : null,
+    prevSolution: detailData.value?.solution ?? prevCache?.detail?.solution ?? '已解决',
+    prevCacheEntry: prevCache
+      ? {
+          detail: prevCache.detail ? { ...prevCache.detail } : null,
+          comments: [...prevCache.comments],
+          error: prevCache.error,
+          at: prevCache.at,
+        }
+      : undefined,
+  };
   emit('updateSolution', solutionDraft.value);
-  if (props.item && detailData.value) {
-    detailData.value = { ...detailData.value, solution: solutionDraft.value };
-    detailCache.set(props.item.objectId, {
-      detail: detailData.value,
-      comments: commentsData.value,
-      at: Date.now(),
-    });
-    writeDetailStore(detailCache);
-  }
 }
+
+watch(
+  () => props.savingSolution,
+  async (saving, prevSaving) => {
+    if (!prevSaving || saving || !pendingSolutionSave.value) return;
+    const pending = pendingSolutionSave.value;
+    pendingSolutionSave.value = null;
+
+    const landed = await fetchItemValue(pending.objectId, 'solution');
+    const landedVal = Array.isArray(landed.value) ? landed.value[0] : landed.value;
+    const confirmed = landed.ok && String(landedVal ?? '') === pending.targetSolution;
+
+    if (confirmed) {
+      const baseDetail = pending.prevDetail ?? detailCache.get(pending.objectId)?.detail ?? null;
+      if (baseDetail) {
+        const nextDetail: AitopItemDetail = { ...baseDetail, solution: pending.targetSolution };
+        if (props.item?.objectId === pending.objectId) {
+          detailData.value = nextDetail;
+        }
+        const existing = detailCache.get(pending.objectId);
+        detailCache.set(pending.objectId, {
+          detail: nextDetail,
+          comments: existing?.comments ?? commentsData.value,
+          at: Date.now(),
+        });
+        writeDetailStore(detailCache);
+      }
+      solutionSaveError.value = '';
+      return;
+    }
+
+    // 写回失败或远端未落库：回滚 detailCache 与当前展示并明确提示
+    if (pending.prevCacheEntry) {
+      detailCache.set(pending.objectId, pending.prevCacheEntry);
+    } else {
+      detailCache.delete(pending.objectId);
+    }
+    writeDetailStore(detailCache);
+
+    if (props.item?.objectId === pending.objectId) {
+      detailData.value = pending.prevDetail;
+      solutionDraft.value = pending.prevSolution || '已解决';
+      solutionSaveError.value = '解决方案写回失败或未落库，已回滚本地缓存';
+    }
+  },
+);
 
 // 在线编辑非缺陷计划工时 PlanTime
 const editingPlanHours = ref(false);
@@ -318,6 +383,7 @@ async function loadRemoteDetail(objectId: string, force = false) {
 watch(
   () => props.item?.objectId,
   (id) => {
+    solutionSaveError.value = '';
     if (!id) {
       detailData.value = null;
       commentsData.value = [];
@@ -736,6 +802,9 @@ watch(
                   {{ savingSolution ? '…' : '保存' }}
                 </Button>
               </div>
+              <p v-if="solutionSaveError" class="mt-1 text-[11px] text-rose-500 dark:text-rose-400">
+                {{ solutionSaveError }}
+              </p>
             </div>
 
             <!-- Section 2: Local Schedule Interval (Zero Hidden Menus, Flat HIG Controls) -->
