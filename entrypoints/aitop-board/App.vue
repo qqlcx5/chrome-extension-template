@@ -4,14 +4,12 @@ import { browser } from 'wxt/browser';
 import { useDark, useEventListener, useToggle } from '@vueuse/core';
 import { Button, Toast, Tooltip, TooltipProvider } from '@/components/ui';
 import type { AitopItem, BoardState, Handoff, Priority, TriageAnswers } from '@/types/aitop';
-import { GOAL } from '@/services/aitop/goal';
+import { GOAL, savePinnedIds } from '@/services/aitop/goal';
 import { isDefect, loadState, RULES, saveState, setLocalLog } from '@/services/aitop/plan';
 import {
   DEFAULT_WEBDAV_CONFIG,
-  loadLocalPinnedIds,
   loadWebDavConfig,
-  mergeBoardStates,
-  saveLocalPinnedIds,
+  mergeBackupPayloads,
   saveWebDavConfig,
   uploadBackupToWebDav,
   type WebDavBackupPayload,
@@ -25,6 +23,7 @@ import { TOAST_ICONS, useToast } from './composables/useToast';
 import { useAitopData } from './composables/useAitopData';
 import { useBoardPlan, type BoardEntry } from './composables/useBoardPlan';
 import { useBoardActions } from './composables/useBoardActions';
+import { useCockedStrips } from './composables/useCockedStrips';
 import TopNav, { type MainTab } from './components/TopNav.vue';
 import SidebarRail from './components/SidebarRail.vue';
 import CommandPalette, { type MnemonicCommand } from './components/CommandPalette.vue';
@@ -49,74 +48,15 @@ import InsightsView from './views/InsightsView.vue';
 
 defineProps<{ popup?: boolean }>();
 
-const COCKED_STORAGE_KEY = 'aitop_board_cocked_v1';
-const COCKED_EVENT_NAME = 'aitop:cocked-changed';
 const SEALED_DATE_KEY = 'aitop_board_sealed_date_v1';
 
-interface CockedRecord {
-  nextAction: string;
-  ifThen?: string;
-  updatedAt: number;
+const cockedStrips = useCockedStrips();
+const loadedState = loadState();
+const initialCockedIds = cockedStrips.cockedIds.value;
+if (initialCockedIds.length && JSON.stringify(loadedState.cockedIds ?? []) !== JSON.stringify(initialCockedIds)) {
+  loadedState.cockedIds = [...initialCockedIds];
 }
-
-function readCockedMap(): Record<string, CockedRecord> {
-  try {
-    const raw = localStorage.getItem(COCKED_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as unknown;
-    if (Array.isArray(parsed)) {
-      const out: Record<string, CockedRecord> = {};
-      for (const id of parsed) {
-        if (typeof id === 'string' && id) {
-          out[id] = { nextAction: '', updatedAt: Date.now() };
-        }
-      }
-      return out;
-    }
-    if (!parsed || typeof parsed !== 'object') return {};
-    const obj = parsed as Record<string, unknown>;
-    const container =
-      (obj.items && typeof obj.items === 'object' && !Array.isArray(obj.items)
-        ? (obj.items as Record<string, unknown>)
-        : null) ||
-      (obj.strips && typeof obj.strips === 'object' && !Array.isArray(obj.strips)
-        ? (obj.strips as Record<string, unknown>)
-        : null) ||
-      (obj.entries && typeof obj.entries === 'object' && !Array.isArray(obj.entries)
-        ? (obj.entries as Record<string, unknown>)
-        : null) ||
-      obj;
-
-    const out: Record<string, CockedRecord> = {};
-    for (const [key, val] of Object.entries(container)) {
-      if (key === 'ids' || key === 'version') continue;
-      if (val && typeof val === 'object') {
-        const rec = val as Record<string, unknown>;
-        out[key] = {
-          nextAction: typeof rec.nextAction === 'string' ? rec.nextAction : '',
-          ifThen: typeof rec.ifThen === 'string' ? rec.ifThen : undefined,
-          updatedAt: typeof rec.updatedAt === 'number' ? rec.updatedAt : Date.now(),
-        };
-      } else if (val === true || typeof val === 'string') {
-        out[key] = { nextAction: typeof val === 'string' ? val : '', updatedAt: Date.now() };
-      }
-    }
-    return out;
-  } catch {
-    return {};
-  }
-}
-
-function writeCockedMap(map: Record<string, CockedRecord>) {
-  try {
-    localStorage.setItem(COCKED_STORAGE_KEY, JSON.stringify(map));
-    window.dispatchEvent(new CustomEvent(COCKED_EVENT_NAME, { detail: { ids: Object.keys(map) } }));
-  } catch {
-    /* ignore storage errors */
-  }
-}
-
-const state = reactive<BoardState>(loadState());
+const state = reactive<BoardState>(loadedState);
 const webdavConfig = ref<WebDavConfig>({ ...DEFAULT_WEBDAV_CONFIG });
 let autoSyncTimer: ReturnType<typeof setTimeout> | null = null;
 let suppressAutoSync = false;
@@ -129,11 +69,15 @@ function scheduleWebDavAutoSync() {
   autoSyncTimer = setTimeout(async () => {
     const res = await uploadBackupToWebDav(webdavConfig.value, state, false);
     if (res.ok) {
+      if (res.mergedPayload) {
+        applyWebDavPayload(res.mergedPayload, 'overwrite', true);
+      }
       const next: WebDavConfig = {
         ...webdavConfig.value,
         lastSyncAt: res.at,
         lastSyncStatus: 'ok',
-        lastSyncMessage: '自动备份成功',
+        lastSyncMessage: res.retried ? '自动合并并备份成功' : '自动备份成功',
+        lastEtag: res.etag,
       };
       webdavConfig.value = next;
       await saveWebDavConfig(next);
@@ -150,27 +94,53 @@ watch(
   { deep: true },
 );
 
-function handleRestoreWebdav(payload: { data: WebDavBackupPayload; mode: 'merge' | 'overwrite' }) {
+function applyWebDavPayload(
+  remotePayload: WebDavBackupPayload,
+  mode: 'merge' | 'overwrite',
+  silent = false,
+) {
   suppressAutoSync = true;
-  const nextState =
-    payload.mode === 'merge' ? mergeBoardStates(state, payload.data.boardState) : payload.data.boardState;
+  const resolved =
+    mode === 'merge'
+      ? mergeBackupPayloads(
+          {
+            version: state._sync ? 2 : 1,
+            exportedAt: new Date().toISOString(),
+            boardState: state,
+            pinnedIds: plan.pinnedIds.value,
+            cockedIds: cockedStrips.cockedIds.value,
+            syncMeta: state._sync,
+          },
+          remotePayload,
+        )
+      : remotePayload;
+
+  const nextState = resolved.boardState;
+  const nextPins = resolved.pinnedIds ?? [];
+  const nextCocked = resolved.cockedIds ?? nextState.cockedIds ?? [];
+
   state.plan = nextState.plan;
   state.logs = nextState.logs;
   state.interrupts = nextState.interrupts;
   state.restDays = nextState.restDays;
   state.snoozed = nextState.snoozed ?? [];
+  state.cockedIds = [...nextCocked];
+  state._sync = resolved.syncMeta ?? nextState._sync;
   saveState(state);
 
-  const nextPins =
-    payload.mode === 'merge'
-      ? [...new Set([...loadLocalPinnedIds(), ...(payload.data.pinnedIds ?? [])])]
-      : (payload.data.pinnedIds ?? []);
-  saveLocalPinnedIds(nextPins);
+  savePinnedIds(nextPins);
+  cockedStrips.replaceCockedIds(nextCocked);
 
   setTimeout(() => {
     suppressAutoSync = false;
   }, 500);
-  showToast(payload.mode === 'merge' ? '已合并云端数据到本地' : '已用云端备份覆盖本地数据');
+  if (!silent) {
+    showToast(mode === 'merge' ? '已合并云端数据到本地' : '已用云端备份覆盖本地数据');
+  }
+}
+
+function handleRestoreWebdav(payload: { data: WebDavBackupPayload; mode: 'merge' | 'overwrite' }) {
+  applyWebDavPayload(payload.data, payload.mode, false);
 }
 
 const isDark = useDark({ initialValue: 'light' });
@@ -219,22 +189,32 @@ const ownerBoardUrl = computed(() => {
   return `https://aitop.anta.com/ANTA/${ws}/proxima/boards/08ec7614-0e33-460c-9b58-c3e8b3390fa3?board=08ec7614-0e33-460c-9b58-c3e8b3390fa3&component=Hierarchy&iql=${iql}&pageIndex=1&tenant=ANTA&view=7OH2TdmRoj&workspace=${ws}`;
 });
 
-// === 歪斜锚点（Cocked Strips）跨组件响应式桥接 ===
-const cockedMap = ref<Record<string, CockedRecord>>(readCockedMap());
-function refreshCockedMap() {
-  cockedMap.value = readCockedMap();
-}
-useEventListener(window, COCKED_EVENT_NAME, refreshCockedMap);
-useEventListener(window, 'storage', (e: StorageEvent) => {
-  if (e.key === COCKED_STORAGE_KEY) refreshCockedMap();
-});
+// === 歪斜锚点（Cocked Strips）统一复用 useCockedStrips，并与 WebDAV 自动同步联动 ===
+const cockedIds = cockedStrips.cockedIds;
+const cockedCount = cockedStrips.cockedCount;
 
-const cockedIds = computed(() => Object.keys(cockedMap.value));
-const cockedCount = computed(() => cockedIds.value.length);
+watch(
+  cockedIds,
+  (nextIds) => {
+    const prevIds = state.cockedIds ?? [];
+    if (prevIds.length === nextIds.length && prevIds.every((id, idx) => id === nextIds[idx])) {
+      return;
+    }
+    state.cockedIds = [...nextIds];
+  },
+  { flush: 'sync' },
+);
+
+watch(
+  () => plan.pinnedIds.value,
+  () => {
+    scheduleWebDavAutoSync();
+  },
+);
 
 const cockedShutdownItems = computed<ShutdownCockedItem[]>(() =>
   cockedIds.value.map((objectId) => {
-    const rec = cockedMap.value[objectId];
+    const rec = cockedStrips.getCockedNote(objectId);
     return {
       objectId,
       item: plan.byId.value.get(objectId),
@@ -244,37 +224,15 @@ const cockedShutdownItems = computed<ShutdownCockedItem[]>(() =>
   }),
 );
 
-function toggleCockedItem(objectId: string, note?: string): boolean {
-  const next = { ...readCockedMap() };
-  if (next[objectId] && !note) {
-    delete next[objectId];
-    writeCockedMap(next);
-    cockedMap.value = next;
-    return false;
-  }
-  next[objectId] = {
-    nextAction: note ?? next[objectId]?.nextAction ?? '',
-    ifThen: next[objectId]?.ifThen,
-    updatedAt: Date.now(),
-  };
-  writeCockedMap(next);
-  cockedMap.value = next;
-  return true;
-}
-
 function uncockItem(objectId: string) {
-  const next = { ...readCockedMap() };
-  if (!next[objectId]) return;
-  delete next[objectId];
-  writeCockedMap(next);
-  cockedMap.value = next;
+  if (!cockedStrips.isCocked(objectId)) return;
+  cockedStrips.uncock(objectId);
   const item = plan.byId.value.get(objectId);
   showToast(`已归位 ${item?.key ?? '歪斜锚点'}`, 'info');
 }
 
 function uncockAllItems() {
-  writeCockedMap({});
-  cockedMap.value = {};
+  cockedStrips.clearAllCocked();
   showToast('已一键归位所有歪斜锚点', 'success');
 }
 
@@ -564,13 +522,19 @@ function handleMnemonicCommand(cmd: MnemonicCommand) {
   }
 
   if (cmd.type === 'cock') {
-    const nowCocked = toggleCockedItem(item.objectId, cmd.note);
-    showToast(
-      nowCocked
-        ? `已将 ${item.key} 设为歪斜锚点${cmd.note ? `（${cmd.note}）` : ''}`
-        : `已将 ${item.key} 归位`,
-      'info',
-    );
+    const res = cmd.note
+      ? cockedStrips.cock(item.objectId, { nextAction: cmd.note })
+      : cockedStrips.toggleCock(item.objectId, entry.entry?.nextStep);
+    if (res.warning) {
+      showToast(res.warning, 'warning');
+    } else {
+      showToast(
+        res.cocked
+          ? `已将 ${item.key} 设为歪斜锚点${cmd.note ? `（${cmd.note}）` : ''}`
+          : `已将 ${item.key} 归位`,
+        'info',
+      );
+    }
   }
 }
 
@@ -755,6 +719,8 @@ onMounted(async () => {
           :cache-age-label="data.cacheAgeLabel.value"
           :is-cache-stale="data.isCacheStale.value"
           :loading="data.loading.value"
+          :aging-map="agingMap"
+          :write-failed-count="actions.writeFailedCount.value"
           @focus-next="focusNextUp"
           @filter-blocked="filterAndFocus('blocked')"
           @filter-bumped="filterAndFocus('bumped')"
@@ -887,6 +853,8 @@ onMounted(async () => {
         :write-check="actions.writeCheck"
         :is-writing="actions.isWriting"
         :aging-map="agingMap"
+        :context-switch-tax-by-day="plan.contextSwitchTaxByDay.value"
+        :preview-ghost="plan.previewGhost"
         @update:backlog-filter="(v) => (plan.backlogFilter.value = v)"
         @update:backlog-kind="(v) => (plan.backlogKind.value = v)"
         @update:backlog-sort="(v) => (plan.backlogSort.value = v)"
@@ -1050,7 +1018,7 @@ onMounted(async () => {
         :items="[...plan.openItems.value, ...plan.snoozedItems.value]"
         :selected-item="plan.selectedEntry.value?.item ?? null"
         :selected-local-hours="plan.selectedEntry.value ? plan.localHours(plan.selectedEntry.value.item.objectId) : 0"
-        :selected-is-cocked="plan.selectedEntry.value ? !!cockedMap[plan.selectedEntry.value.item.objectId] : false"
+        :selected-is-cocked="plan.selectedEntry.value ? cockedStrips.isCocked(plan.selectedEntry.value.item.objectId) : false"
         @update:open="(v) => (paletteOpen = v)"
         @select-item="
           (id) => {

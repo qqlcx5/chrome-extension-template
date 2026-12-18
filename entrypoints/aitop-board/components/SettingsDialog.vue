@@ -114,12 +114,18 @@ async function handleUpload() {
   const res = await uploadBackupToWebDav(cfg, props.boardState, true);
   busy.value = '';
   if (res.ok) {
+    if (res.mergedPayload) {
+      emit('restoreWebdav', { data: res.mergedPayload, mode: 'overwrite' });
+    }
     const kb = res.sizeBytes ? `${Math.max(1, Math.round(res.sizeBytes / 1024))} KB` : '';
-    const msg = `已备份到云端${kb ? ` (${kb})` : ''}`;
+    const msg = res.retried
+      ? `检测到云端更新，已自动合并并备份${kb ? ` (${kb})` : ''}`
+      : `已备份到云端${kb ? ` (${kb})` : ''}`;
     await persistDavConfig({
       lastSyncAt: res.at,
       lastSyncStatus: 'ok',
       lastSyncMessage: msg,
+      lastEtag: res.etag,
     });
     feedback.value = { ok: true, text: msg };
     emit('notify', msg, 'success');
@@ -157,6 +163,7 @@ async function handleRestore(mode: 'merge' | 'overwrite') {
     lastSyncAt: new Date().toISOString(),
     lastSyncStatus: 'ok',
     lastSyncMessage: msg,
+    lastEtag: res.etag,
   });
   feedback.value = { ok: true, text: msg };
 }

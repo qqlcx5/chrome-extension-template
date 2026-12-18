@@ -33,6 +33,8 @@ export function useBoardActions(deps: {
   const savingPlanHours = ref(false);
   const savingSolution = ref(false);
   const copied = ref(false);
+  const failedWriteKeys = ref<Set<string>>(new Set());
+  const writeFailedCount = computed(() => failedWriteKeys.value.size);
 
   const isWriting = (objectId: string, date: string) => writingKey.value === `${date}-${objectId}`;
 
@@ -73,9 +75,15 @@ export function useBoardActions(deps: {
       return false;
     }
 
-    writingKey.value = `${date}-${objectId}`;
+    const key = `${date}-${objectId}`;
+    writingKey.value = key;
     const res = await saveManHours({ objectId, itemTypeId: item.itemTypeId!, workDate: date, hours });
     if (res.ok) {
+      if (failedWriteKeys.value.has(key)) {
+        const next = new Set(failedWriteKeys.value);
+        next.delete(key);
+        failedWriteKeys.value = next;
+      }
       const { manHours } = await fetchManHours([objectId]);
       const records = manHours[objectId];
       if (records) {
@@ -84,6 +92,9 @@ export function useBoardActions(deps: {
       }
       deps.showToast(`已写回 ${item.key} · ${date} · ${hours}h`);
     } else {
+      const next = new Set(failedWriteKeys.value);
+      next.add(key);
+      failedWriteKeys.value = next;
       deps.showToast(`写回失败：${res.error}`, 'error');
     }
     writingKey.value = '';
@@ -108,9 +119,15 @@ export function useBoardActions(deps: {
       deps.showToast('没取到事项类型 ID，无法清除远端工时', 'warning');
       return false;
     }
-    writingKey.value = `${date}-${objectId}`;
+    const key = `${date}-${objectId}`;
+    writingKey.value = key;
     const res = await saveManHours({ objectId, itemTypeId: item.itemTypeId, workDate: date, hours: null });
     if (res.ok) {
+      if (failedWriteKeys.value.has(key)) {
+        const next = new Set(failedWriteKeys.value);
+        next.delete(key);
+        failedWriteKeys.value = next;
+      }
       const { manHours } = await fetchManHours([objectId]);
       const records = manHours[objectId] ?? item.manHours.filter((r) => r.workDate !== date);
       deps.patchItem(objectId, { manHours: records });
@@ -329,6 +346,7 @@ export function useBoardActions(deps: {
     reconcileRows,
     gapCount,
     totalGapHours,
+    writeFailedCount,
     writeHours,
     clearHours,
     updatePlanHours,

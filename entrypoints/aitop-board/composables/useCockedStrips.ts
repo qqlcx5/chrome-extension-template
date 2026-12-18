@@ -23,6 +23,15 @@ export interface CockedActionResult {
 }
 
 function normalizePayload(raw: unknown): CockedStoragePayload {
+  if (Array.isArray(raw)) {
+    const ids = Array.from(new Set(raw.filter((x): x is string => typeof x === 'string' && x.length > 0)));
+    const notes: Record<string, CockedEntry> = {};
+    const now = Date.now();
+    for (const id of ids) {
+      notes[id] = { nextAction: '', updatedAt: now };
+    }
+    return { ids, notes };
+  }
   if (!raw || typeof raw !== 'object') {
     return { ids: [], notes: {} };
   }
@@ -217,6 +226,16 @@ export function useCockedStrips() {
     cock(objectId, patch);
   }
 
+  function replaceCockedIds(ids: readonly string[]): void {
+    const unique = Array.from(new Set(ids.filter((x) => typeof x === 'string' && x.length > 0)));
+    const now = Date.now();
+    const notes: Record<string, CockedEntry> = {};
+    for (const id of unique) {
+      notes[id] = cockedNotesRef.value[id] ?? { nextAction: '', updatedAt: now };
+    }
+    persistAndBroadcast({ ids: unique, notes });
+  }
+
   function clearAllCocked(): void {
     persistAndBroadcast({ ids: [], notes: {} });
   }
@@ -234,6 +253,7 @@ export function useCockedStrips() {
     uncock,
     toggleCock,
     updateCockedNote,
+    replaceCockedIds,
     clearAllCocked,
   };
 }

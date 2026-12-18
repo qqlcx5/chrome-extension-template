@@ -74,7 +74,8 @@ const STORAGE_KEY = 'aitop_webdav_config';
 const NODE_ID_STORAGE_KEY = 'aitop_sync_node_id_v1';
 const LEDGER_STORAGE_KEY = 'aitop_sync_ledger_v1';
 export const PINS_STORAGE_KEY = 'aitop-board-priority-pins-v1';
-export const COCKED_STORAGE_KEY = 'aitop-board-cocked-ids-v1';
+export const COCKED_STORAGE_KEY = 'aitop_board_cocked_v1';
+const COCKED_CHANGED_EVENT = 'aitop:cocked-changed';
 
 /** HLC 允许的最大时钟偏移保护阈值（60 秒） */
 export const MAX_CLOCK_SKEW_MS = 60_000;
@@ -824,8 +825,18 @@ export function loadLocalCockedIds(): string[] {
   if (!ls) return [];
   try {
     const raw = ls.getItem(COCKED_STORAGE_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (Array.isArray(parsed)) {
+      return Array.from(new Set(parsed.filter((x): x is string => typeof x === 'string' && x.length > 0)));
+    }
+    if (parsed && typeof parsed === 'object') {
+      const ids = (parsed as { ids?: unknown }).ids;
+      if (Array.isArray(ids)) {
+        return Array.from(new Set(ids.filter((x): x is string => typeof x === 'string' && x.length > 0)));
+      }
+    }
+    return [];
   } catch {
     return [];
   }
@@ -835,7 +846,29 @@ export function saveLocalCockedIds(ids: string[]): void {
   const ls = safeLocalStorage();
   if (!ls) return;
   try {
-    ls.setItem(COCKED_STORAGE_KEY, JSON.stringify(ids));
+    const unique = Array.from(new Set(ids.filter((x): x is string => typeof x === 'string' && x.length > 0)));
+    let existingNotes: Record<string, unknown> = {};
+    const raw = ls.getItem(COCKED_STORAGE_KEY);
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw) as { notes?: unknown };
+        if (parsed && typeof parsed === 'object' && parsed.notes && typeof parsed.notes === 'object') {
+          existingNotes = parsed.notes as Record<string, unknown>;
+        }
+      } catch {
+        /* ignore malformed prior value */
+      }
+    }
+    const now = Date.now();
+    const notes: Record<string, unknown> = {};
+    for (const id of unique) {
+      notes[id] = existingNotes[id] ?? { nextAction: '', updatedAt: now };
+    }
+    const payload = { ids: unique, notes };
+    ls.setItem(COCKED_STORAGE_KEY, JSON.stringify(payload));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(COCKED_CHANGED_EVENT, { detail: payload }));
+    }
   } catch {
     /* ignore */
   }
