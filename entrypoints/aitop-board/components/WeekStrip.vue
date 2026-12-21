@@ -7,6 +7,7 @@ import type { DayLoad } from '@/services/aitop/plan';
 import type { DayItem } from '@/types/aitop';
 
 const props = defineProps<{
+  popup?: boolean;
   days: string[];
   loads: Record<string, DayLoad>;
   dayItems?: Record<string, DayItem[]>;
@@ -15,6 +16,8 @@ const props = defineProps<{
   restDays: string[];
   selected: string;
   todayStr: string;
+  restToday?: boolean;
+  hasSelectedEntries?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -22,6 +25,10 @@ const emit = defineEmits<{
   (e: 'shiftWeek', delta: number): void;
   (e: 'goToday'): void;
   (e: 'toggleRest'): void;
+  (e: 'planBySchedule'): void;
+  (e: 'fillToday'): void;
+  (e: 'postponeUndone'): void;
+  (e: 'openInsertForecast'): void;
   (e: 'dropItem', payload: { objectId: string; date: string }): void;
 }>();
 
@@ -98,19 +105,58 @@ function onDrop(d: string, e: DragEvent) {
         </Button>
       </div>
 
-      <div class="flex items-center gap-2">
-        <span class="hidden items-center gap-1.5 text-[10px] text-slate-400 tabular-nums md:inline-flex dark:text-slate-500">
-          <span>目标 {{ GOAL.dailyHours }}h</span>
-          <span>·</span>
-          <span>上限 {{ GOAL.dailyMax }}h</span>
-        </span>
+      <div class="flex flex-wrap items-center gap-1.5">
+        <Button
+          variant="secondary"
+          size="sm"
+          icon="i-lucide-calendar-range"
+          class="!h-6 !rounded-md !px-2 !text-[10.5px]"
+          @click="emit('planBySchedule')"
+        >
+          排 2 周
+        </Button>
+        <Button
+          variant="primary"
+          size="sm"
+          icon="i-lucide-wand-2"
+          class="!h-6 !rounded-md !px-2 !text-[10.5px]"
+          :disabled="restToday"
+          @click="emit('fillToday')"
+        >
+          补今日
+        </Button>
+        <Tooltip content="将当前日期未完成的排期一键顺延到下一工作日">
+          <Button
+            variant="secondary"
+            size="sm"
+            icon="i-lucide-calendar-arrow-up"
+            class="!h-6 !rounded-md !px-2 !text-[10.5px]"
+            :disabled="!hasSelectedEntries"
+            @click="emit('postponeUndone')"
+          >
+            未完顺延
+          </Button>
+        </Tooltip>
+        <Tooltip v-if="!popup" content="蒙特卡洛 1000 次概率试算：评估新增插单的大概交付日">
+          <Button
+            variant="secondary"
+            size="sm"
+            icon="i-lucide-dice-5"
+            class="!h-6 !rounded-md !px-2 !text-[10.5px]"
+            @click="emit('openInsertForecast')"
+          >
+            插单试算
+          </Button>
+        </Tooltip>
+
+        <span class="hidden h-3 w-px bg-slate-200 sm:inline-block dark:bg-white/10" />
 
         <Tooltip :content="isRest(selected) ? '恢复选中日为工作日' : '将选中日标记为休息日（不排活）'">
           <Button
             variant="ghost"
             size="sm"
             :icon="isRest(selected) ? 'i-lucide-sun' : 'i-lucide-moon'"
-            class="!h-5 !rounded-md !px-1.5 !text-[10px] opacity-75 hover:!opacity-100"
+            class="!h-6 !rounded-md !px-1.5 !text-[10px] opacity-75 hover:!opacity-100"
             @click="emit('toggleRest')"
           >
             {{ isRest(selected) ? '取消休息' : '设休息' }}

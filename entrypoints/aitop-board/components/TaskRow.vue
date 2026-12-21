@@ -12,8 +12,6 @@ const props = defineProps<{
   entry?: PlanEntry;
   mode: 'backlog' | 'active';
   selected?: boolean;
-  checked?: boolean;
-  selectable?: boolean;
   snoozed?: boolean;
   showCock?: boolean;
   planNote?: { text: string; warn?: boolean };
@@ -27,7 +25,6 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'select'): void;
-  (e: 'toggleCheck', shiftKey: boolean): void;
   (e: 'plan'): void;
   (e: 'postpone'): void;
   (e: 'log', delta: number): void;
@@ -64,11 +61,6 @@ const remotePlanLabel = computed(() => {
   return '';
 });
 
-function onCheckboxClick(e: MouseEvent) {
-  e.stopPropagation();
-  emit('toggleCheck', e.shiftKey);
-}
-
 function onDragStart(e: DragEvent) {
   if (!e.dataTransfer) return;
   e.dataTransfer.effectAllowed = 'move';
@@ -89,13 +81,11 @@ function onDragEnd() {
     class="group relative flex cursor-pointer flex-col rounded-xl border px-2 py-2 transition-all duration-150 focus:outline-none"
     :class="[
       cocked ? 'translate-x-1' : '',
-      checked
-        ? 'border-indigo-400/80 bg-indigo-500/[0.08] dark:border-indigo-400/60 dark:bg-indigo-500/[0.16]'
-        : selected
-          ? 'border-indigo-500/75 bg-indigo-500/[0.06] shadow-xs dark:border-indigo-400/65 dark:bg-indigo-500/[0.12]'
-          : cocked
-            ? 'border-amber-400/70 bg-amber-50/50 dark:border-amber-400/45 dark:bg-amber-500/[0.08]'
-            : 'border-transparent bg-white/85 hover:border-slate-200/90 hover:bg-white dark:bg-[#171433]/75 dark:hover:border-white/[0.12] dark:hover:bg-[#1b173c]',
+      selected
+        ? 'border-indigo-500/75 bg-indigo-500/[0.06] shadow-xs dark:border-indigo-400/65 dark:bg-indigo-500/[0.12]'
+        : cocked
+          ? 'border-amber-400/70 bg-amber-50/50 dark:border-amber-400/45 dark:bg-amber-500/[0.08]'
+          : 'border-transparent bg-white/85 hover:border-slate-200/90 hover:bg-white dark:bg-[#171433]/75 dark:hover:border-white/[0.12] dark:hover:bg-[#1b173c]',
     ]"
     @click="emit('select')"
     @keydown.enter.self="emit('select')"
@@ -112,26 +102,6 @@ function onDragEnd() {
     />
 
     <div class="flex items-start gap-2">
-      <!-- Batch Multi-Select Checkbox -->
-      <button
-        v-if="selectable !== false"
-        type="button"
-        draggable="false"
-        role="checkbox"
-        :aria-checked="Boolean(checked)"
-        title="勾选以批量操作（按住 Shift 可连选）"
-        class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors"
-        :class="
-          checked
-            ? 'border-indigo-500 bg-indigo-500 text-white'
-            : 'border-slate-300 bg-white/80 text-transparent opacity-70 group-hover:opacity-100 hover:border-indigo-400 dark:border-white/25 dark:bg-white/[0.05]'
-        "
-        @mousedown.stop
-        @click="onCheckboxClick"
-      >
-        <i class="i-lucide-check h-3 w-3" />
-      </button>
-
       <!-- Status / Type Dot -->
       <Tooltip :content="`${item.itemType} · ${item.status}${statusBlocked ? '（需先扭转状态才能登工时）' : ''}`">
         <div class="mt-1 flex h-3.5 w-3.5 shrink-0 items-center justify-center">

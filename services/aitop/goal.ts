@@ -13,7 +13,7 @@ export const GOAL = {
 } as const;
 
 /** 已处理 / 已完成 / 已关闭：这些事的 status.type 仍是 InProgress，只能靠名字认 */
-const DONE_STATUS = /已处理|已完成|已关闭|已取消/;
+const DONE_STATUS = /已处理|已完成|已关闭|已取消|已解决|已拒绝|已验证|不予修复/;
 
 const PENDING_STATUS = /待处理|未开始/;
 

@@ -86,7 +86,8 @@ export function monthGrid(anchor: string): MonthCell[] {
 
 export const isDefect = (item: AitopItem): boolean => item.itemType.includes('缺陷');
 
-export const isClosed = (item: AitopItem): boolean => /已完成|已关闭|已处理/.test(item.status);
+export const isClosed = (item: AitopItem): boolean =>
+  item.statusType === 'Finished' || /已完成|已关闭|已处理|已取消|已解决|已拒绝|已验证|不予修复/.test(item.status);
 
 /** 休息日 / 请假：当天不排活 */
 export const isRestDay = (state: BoardState, date: string): boolean => state.restDays.includes(date);

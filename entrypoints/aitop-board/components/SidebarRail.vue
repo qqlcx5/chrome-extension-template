@@ -66,7 +66,7 @@ const NAVS: Array<{ key: MainTab; label: string; icon: string }> = [
         </button>
       </Tooltip>
 
-      <Tooltip :content="gapCount > 0 ? `工时对账（${gapCount} 条待写回）` : '工时对账'" side="right">
+      <Tooltip :content="gapCount > 0 ? `工时对账与每日收工（${gapCount} 条待写回）` : '工时对账与每日收工'" side="right">
         <button
           type="button"
           class="relative flex h-9 w-9 items-center justify-center rounded-xl transition-colors"
@@ -90,16 +90,6 @@ const NAVS: Array<{ key: MainTab; label: string; icon: string }> = [
           >
             {{ gapCount > 9 ? '9+' : gapCount }}
           </span>
-        </button>
-      </Tooltip>
-
-      <Tooltip content="每日收工 · 批量写回与日报导出" side="right">
-        <button
-          type="button"
-          class="flex h-9 w-9 items-center justify-center rounded-xl text-slate-500 transition-colors hover:bg-indigo-500/15 hover:text-indigo-600 dark:text-slate-400 dark:hover:bg-indigo-500/20 dark:hover:text-indigo-300"
-          @click="emit('openShutdown')"
-        >
-          <i class="i-lucide-sunset h-[18px] w-[18px]" />
         </button>
       </Tooltip>
     </div>

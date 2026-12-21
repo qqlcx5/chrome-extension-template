@@ -930,9 +930,13 @@ export function useBoardPlan(
   );
   const planCounts = computed<Record<string, number>>(() => {
     const out: Record<string, number> = {};
-    for (const e of Object.values(state.plan)) {
+    const curToday = todayStrRef.value;
+    for (const [objectId, e] of Object.entries(state.plan)) {
       if (e.lane === 'resume') continue;
+      const item = byId.value.get(objectId);
+      const closed = item ? isClosed(item) : false;
       for (const d of entryActiveDays(e, state.restDays)) {
+        if (closed && d >= curToday) continue;
         out[d] = (out[d] ?? 0) + 1;
       }
     }
@@ -980,10 +984,13 @@ export function useBoardPlan(
         planned: !!entry,
       });
     };
+    const curToday = todayStrRef.value;
     for (const [objectId, entry] of Object.entries(state.plan)) {
       const item = byId.value.get(objectId);
       if (!item || entry.lane === 'resume') continue;
+      const closed = isClosed(item);
       for (const d of entryActiveDays(entry, state.restDays)) {
+        if (closed && d >= curToday) continue;
         if (!seen(d, item.objectId)) push(d, item, entry);
       }
     }

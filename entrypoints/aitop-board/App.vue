@@ -27,7 +27,8 @@ import { useCockedStrips } from './composables/useCockedStrips';
 import TopNav, { type MainTab } from './components/TopNav.vue';
 import SidebarRail from './components/SidebarRail.vue';
 import CommandPalette, { type MnemonicCommand } from './components/CommandPalette.vue';
-import ShutdownDialog, { type ShutdownCockedItem } from './components/ShutdownDialog.vue';
+import ReconcileWorkbench, { type WorkbenchCockedItem } from './components/ReconcileWorkbench.vue';
+import BatchTransitionDialog from './components/BatchTransitionDialog.vue';
 import TelemetryBar from './components/TelemetryBar.vue';
 import { formatAiVerifyPrompt, formatDailyReport, formatKeysList } from './utils/exportText';
 import type { InspectorTab } from './components/TaskInspector.vue';
@@ -162,6 +163,7 @@ const paletteOpen = ref(false);
 const shutdownOpen = ref(false);
 const scheduleReviewOpen = ref(false);
 const insertForecastOpen = ref(false);
+const batchTransitionItems = ref<AitopItem[] | null>(null);
 
 const calibrationProfile = computed(() =>
   computeCalibrationProfile(data.items.value, plan.todayStr),
@@ -178,12 +180,16 @@ watch(
   { flush: 'sync' },
 );
 
-const cockedShutdownItems = computed<ShutdownCockedItem[]>(() =>
+const cockedShutdownItems = computed<WorkbenchCockedItem[]>(() =>
   cockedStrips.cockedIds.value.map((objectId) => ({
     objectId,
     item: plan.byId.value.get(objectId),
     nextAction: cockedStrips.getCockedNote(objectId)?.nextAction || undefined,
   })),
+);
+
+const allBlockedItems = computed(() =>
+  plan.openItems.value.filter((i) => plan.needsTransition(i)),
 );
 
 function uncockItem(objectId: string) {
@@ -262,9 +268,7 @@ function filterAndFocus(filter: 'blocked' | 'bumped') {
 }
 
 function openReconcile() {
-  activeTab.value = 'workspace';
-  inspectorTab.value = 'reconcile';
-  mobilePane.value = 'reconcile';
+  shutdownOpen.value = true;
 }
 
 function dismissReconcileRow(row: { objectId: string; date: string; key: string; remote: number }) {
@@ -550,7 +554,7 @@ onMounted(async () => {
       <!-- Desktop Left Icon Navigation Rail (>=1024px) -->
       <SidebarRail
         :active-tab="activeTab"
-        :reconcile-active="activeTab === 'workspace' && inspectorTab === 'reconcile'"
+        :reconcile-active="shutdownOpen"
         :gap-count="actions.gapCount.value"
         :loading="data.loading.value"
         :is-dark="isDark"
@@ -616,7 +620,7 @@ onMounted(async () => {
           :loading="data.loading.value"
           :write-failed-count="actions.writeFailedCount.value"
           @focus-next="focusNextUp"
-          @filter-blocked="filterAndFocus('blocked')"
+          @filter-blocked="batchTransitionItems = allBlockedItems"
           @filter-bumped="filterAndFocus('bumped')"
           @filter-kind="
             (kind) => {
@@ -703,7 +707,6 @@ onMounted(async () => {
           :hours-available="data.hoursAvailable.value"
           :copied="actions.copied.value"
           :writing-all="actions.writingAll.value"
-          :batch-running="actions.batchRunning.value"
           :saving-plan-hours="actions.savingPlanHours.value"
           :saving-solution="actions.savingSolution.value"
           :is-snoozed="plan.isItemSnoozed"
@@ -712,7 +715,6 @@ onMounted(async () => {
           :remote-hours="plan.remoteHours"
           :write-check="actions.writeCheck"
           :is-writing="actions.isWriting"
-          :by-id="plan.byId.value"
           @update:backlog-filter="(v) => (plan.backlogFilter.value = v)"
           @update:backlog-kind="(v) => (plan.backlogKind.value = v)"
           @update:backlog-sort="(v) => (plan.backlogSort.value = v)"
@@ -745,16 +747,11 @@ onMounted(async () => {
           @open-external="openItemDetail"
           @copy-day="(mode) => copyDayItems(mode, false)"
           @open-shutdown="shutdownOpen = true"
-          @copy-pending="actions.copyPending"
-          @write-row="(row) => actions.writeHours(row.objectId, row.date, row.local)"
-          @dismiss-row="dismissReconcileRow"
-          @write-all="actions.writeAllPending"
+          @open-batch-transition="(items) => (batchTransitionItems = items)"
           @batch-plan-date="({ objectIds, date }) => plan.batchPlanTo(objectIds, date)"
           @batch-unplan="(ids) => plan.batchUnplan(ids)"
           @batch-snooze="({ objectIds, snooze }) => plan.batchSnooze(objectIds, snooze)"
-          @batch-transition="(ids) => actions.batchTransitionToActive(ids)"
           @batch-log="({ objectIds, delta }) => plan.batchLogHours(objectIds, delta)"
-          @batch-write="(ids) => actions.batchWriteHours(ids, plan.selected.value, plan.localHours)"
           @batch-copy="({ objectIds, mode }) => copySelectedItems(objectIds, mode)"
         />
 
@@ -910,14 +907,17 @@ onMounted(async () => {
           @mnemonic="handleMnemonicCommand"
         />
 
-        <ShutdownDialog
+        <ReconcileWorkbench
           :open="shutdownOpen"
           :today-str="plan.todayStr"
           :today-load="plan.todayLoad.value"
           :today-items="plan.todayEntries.value.map((e) => e.item)"
           :all-items="data.items.value"
           :reconcile-rows="actions.reconcileRows.value"
+          :hours-available="data.hoursAvailable.value"
           :writing-all="actions.writingAll.value"
+          :batch-running="actions.batchRunning.value"
+          :copied="actions.copied.value"
           :local-hours-of="(id) => state.logs[plan.todayStr]?.[id] ?? 0"
           :cocked-items="popup ? [] : cockedShutdownItems"
           @update:open="(v) => (shutdownOpen = v)"
@@ -925,15 +925,41 @@ onMounted(async () => {
           @plan-today="(id) => plan.planTo(id, plan.todayStr)"
           @plan-tomorrow="(id) => plan.planTo(id, plan.tomorrowStr)"
           @postpone-all-unlogged="(ids) => plan.batchPlanTo(ids, plan.tomorrowStr)"
-          @transition="(item) => (transitionTarget = item)"
           @write-row="(row) => actions.writeHours(row.objectId, row.date, row.local)"
+          @transition-and-write-row="(row) => actions.transitionAndWriteRow(row)"
+          @batch-transition-and-write="(rows) => actions.batchTransitionAndWrite(rows)"
           @dismiss-row="dismissReconcileRow"
           @write-all="actions.writeAllPending"
           @uncock="uncockItem"
           @uncock-all="uncockAllItems"
+          @open-external="openItemDetail"
+          @select-item="
+            (id) => {
+              activeTab = 'workspace';
+              selectItem(id);
+              openDrawerTick++;
+            }
+          "
+          @copy-pending="actions.copyPending"
           @copy-keys="copyDayItems('keys', true)"
           @copy-ai-prompt="copyDayItems('ai', true)"
           @copy-report="copyDayItems('report', true)"
+        />
+
+        <BatchTransitionDialog
+          :open="batchTransitionItems !== null"
+          :items="batchTransitionItems ?? []"
+          :run-transition="actions.transitionSingleToActive"
+          @update:open="(v) => !v && (batchTransitionItems = null)"
+          @open-external="openItemDetail"
+          @select-item="
+            (id) => {
+              activeTab = 'workspace';
+              selectItem(id);
+              openDrawerTick++;
+            }
+          "
+          @notify="(msg, type) => showToast(msg, type)"
         />
 
         <SettingsDialog

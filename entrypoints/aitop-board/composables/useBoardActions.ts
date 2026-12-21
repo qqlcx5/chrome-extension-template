@@ -215,8 +215,20 @@ export function useBoardActions(deps: {
     transitioning.value = true;
 
     const fieldsToPatch: Record<string, number | string | string[]> = { ...(payload.extraFields ?? {}) };
+    const todayStartMs = dayjs().startOf('day').valueOf();
     if (!item.actualStart) {
       fieldsToPatch.Actual_start_time = Date.now();
+    }
+    if (!item.planStart && fieldsToPatch.PlanStartTime == null) {
+      fieldsToPatch.PlanStartTime = todayStartMs;
+    }
+    if (!item.planEnd && fieldsToPatch.PlanFinishTime == null) {
+      fieldsToPatch.PlanFinishTime =
+        typeof fieldsToPatch.PlanStartTime === 'number'
+          ? fieldsToPatch.PlanStartTime
+          : item.planStart
+            ? dayjs(item.planStart).startOf('day').valueOf()
+            : todayStartMs;
     }
 
     if (Object.keys(fieldsToPatch).length > 0) {
@@ -229,6 +241,7 @@ export function useBoardActions(deps: {
         if (!opts?.silent) deps.showToast(`补齐前置字段失败：${patch.error}`, 'error');
         return false;
       }
+      const localPatch: Partial<AitopItem> = {};
       if (fieldsToPatch.Actual_start_time != null) {
         const landed = await fetchItemValue(item.objectId, 'Actual_start_time');
         if (!landed.ok || landed.value == null) {
@@ -236,13 +249,22 @@ export function useBoardActions(deps: {
           if (!opts?.silent) deps.showToast(`实际开始时间没写进去：${landed.error ?? '接口返回成功但字段仍为空'}`, 'error');
           return false;
         }
-        deps.patchItem(item.objectId, { actualStart: dayjs(Number(fieldsToPatch.Actual_start_time)).format('YYYY-MM-DD') });
+        localPatch.actualStart = dayjs(Number(fieldsToPatch.Actual_start_time)).format('YYYY-MM-DD');
+      }
+      if (typeof fieldsToPatch.PlanStartTime === 'number') {
+        localPatch.planStart = dayjs(fieldsToPatch.PlanStartTime).format('YYYY-MM-DD');
+      }
+      if (typeof fieldsToPatch.PlanFinishTime === 'number') {
+        localPatch.planEnd = dayjs(fieldsToPatch.PlanFinishTime).format('YYYY-MM-DD');
       }
       if (fieldsToPatch.Actual_end_time != null) {
-        deps.patchItem(item.objectId, { actualEnd: dayjs(Number(fieldsToPatch.Actual_end_time)).format('YYYY-MM-DD') });
+        localPatch.actualEnd = dayjs(Number(fieldsToPatch.Actual_end_time)).format('YYYY-MM-DD');
       }
       if (typeof fieldsToPatch.Completion_time === 'number') {
-        deps.patchItem(item.objectId, { doneHours: fieldsToPatch.Completion_time });
+        localPatch.doneHours = fieldsToPatch.Completion_time;
+      }
+      if (Object.keys(localPatch).length > 0) {
+        deps.patchItem(item.objectId, localPatch);
       }
       await deps.persist();
     }
@@ -337,13 +359,42 @@ export function useBoardActions(deps: {
     return { ok: true };
   }
 
+  async function transitionSingleToActive(
+    item: AitopItem,
+  ): Promise<{ ok: boolean; statusName?: string; reason?: string }> {
+    if (!item.statusId) return { ok: false, reason: '缺少当前状态 ID' };
+    const targetName = requiredStatus(item);
+    const wfRes = await fetchItemWorkflow(item.objectId);
+    if (!wfRes.ok || !wfRes.workflow) {
+      return { ok: false, reason: wfRes.error ?? '获取工作流失败' };
+    }
+    const workflow = wfRes.workflow;
+    const fromList = transitionsFrom(workflow, item.statusId);
+    const checkRes = await checkTransitions(
+      fromList.map((t) => ({ itemId: item.objectId, workflowId: workflow.objectId, transitionId: t.id })),
+    );
+    const options = toTransitionOptions(workflow, item.statusId, checkRes.results ?? {}, item.objectId);
+    const match =
+      options.find((o) => o.runnable && targetName && o.targetName === targetName) ??
+      options.find((o) => o.runnable && !o.isClosing && /处理中|进行中/.test(o.targetName));
+
+    if (!match) {
+      const blockedOpt = options.find((o) => targetName && o.targetName === targetName) ?? options[0];
+      return { ok: false, reason: blockedOpt?.reason ?? '无可用的自动开工流转，请在 AITOP 原页处理' };
+    }
+    const ok = await confirmTransition(item, { workflowId: workflow.objectId, option: match }, { silent: true });
+    return ok
+      ? { ok: true, statusName: match.targetName }
+      : { ok: false, reason: '平台流转接口执行失败' };
+  }
+
   async function batchTransitionToActive(objectIds: readonly string[]): Promise<{ done: number; skipped: number; failed: number }> {
     const targets = objectIds
       .map((id) => deps.byId.value.get(id))
       .filter((i): i is AitopItem => Boolean(i && isStatusBlocked(i) && i.statusId));
 
     if (!targets.length) {
-      deps.showToast('选中项里没有需要扭转到处理中/进行中的事项', 'info');
+      deps.showToast('没有需要扭转到处理中/进行中的事项', 'info');
       return { done: 0, skipped: objectIds.length, failed: 0 };
     }
 
@@ -353,28 +404,8 @@ export function useBoardActions(deps: {
     let failed = 0;
 
     for (const item of targets) {
-      const targetName = requiredStatus(item);
-      const wfRes = await fetchItemWorkflow(item.objectId);
-      if (!wfRes.ok || !wfRes.workflow) {
-        failed++;
-        continue;
-      }
-      const workflow = wfRes.workflow;
-      const fromList = transitionsFrom(workflow, item.statusId);
-      const checkRes = await checkTransitions(
-        fromList.map((t) => ({ itemId: item.objectId, workflowId: workflow.objectId, transitionId: t.id })),
-      );
-      const options = toTransitionOptions(workflow, item.statusId, checkRes.results ?? {}, item.objectId);
-      const match =
-        options.find((o) => o.runnable && targetName && o.targetName === targetName) ??
-        options.find((o) => o.runnable && !o.isClosing && /处理中|进行中/.test(o.targetName));
-
-      if (!match) {
-        skipped++;
-        continue;
-      }
-      const ok = await confirmTransition(item, { workflowId: workflow.objectId, option: match }, { silent: true });
-      if (ok) done++;
+      const res = await transitionSingleToActive(item);
+      if (res.ok) done++;
       else failed++;
     }
 
@@ -382,6 +413,46 @@ export function useBoardActions(deps: {
     const summary = `批量扭状态完成：成功 ${done} 条${skipped ? `，跳过 ${skipped} 条` : ''}${failed ? `，失败 ${failed} 条` : ''}`;
     deps.showToast(summary, failed > 0 ? 'warning' : done > 0 ? 'success' : 'info');
     return { done, skipped, failed };
+  }
+
+  async function transitionAndWriteRow(row: ReconcileItem): Promise<boolean> {
+    const item = deps.byId.value.get(row.objectId);
+    if (!item) return false;
+    batchRunning.value = true;
+    if (isStatusBlocked(item)) {
+      const tr = await transitionSingleToActive(item);
+      if (!tr.ok) {
+        batchRunning.value = false;
+        deps.showToast(`${item.key} 扭状态失败：${tr.reason ?? '请检查原单'}`, 'error');
+        return false;
+      }
+    }
+    const ok = await writeHours(row.objectId, row.date, row.local);
+    batchRunning.value = false;
+    return ok;
+  }
+
+  async function batchTransitionAndWrite(rows: readonly ReconcileItem[]): Promise<{ done: number; total: number }> {
+    if (!rows.length) return { done: 0, total: 0 };
+    batchRunning.value = true;
+    let done = 0;
+    for (const row of rows) {
+      const item = deps.byId.value.get(row.objectId);
+      if (!item) continue;
+      if (isStatusBlocked(item)) {
+        const tr = await transitionSingleToActive(item);
+        if (!tr.ok) continue;
+      }
+      if (await writeHours(row.objectId, row.date, row.local, { silent: true })) {
+        done++;
+      }
+    }
+    batchRunning.value = false;
+    deps.showToast(
+      `一键扭转并写回完成：成功 ${done}/${rows.length} 条`,
+      done === rows.length ? 'success' : 'warning',
+    );
+    return { done, total: rows.length };
   }
 
   async function batchWriteHours(
@@ -446,7 +517,10 @@ export function useBoardActions(deps: {
     updateSolution,
     writeItemSchedule,
     writeAllPending,
+    transitionSingleToActive,
     batchTransitionToActive,
+    transitionAndWriteRow,
+    batchTransitionAndWrite,
     batchWriteHours,
     confirmTransition,
     copyPending,
