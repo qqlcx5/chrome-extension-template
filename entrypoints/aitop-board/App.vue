@@ -39,6 +39,7 @@ import TransitionDialog from './components/TransitionDialog.vue';
 import ScheduleReviewDialog from './components/ScheduleReviewDialog.vue';
 import InsertForecastDialog from './components/InsertForecastDialog.vue';
 import WorkspaceView, { type MobilePane } from './views/WorkspaceView.vue';
+import TableWorkspaceView from './views/TableWorkspaceView.vue';
 import PlanningBlueprintView from './views/PlanningBlueprintView.vue';
 import PriorityMapView from './views/PriorityMapView.vue';
 import CalendarView from './views/CalendarView.vue';
@@ -382,7 +383,8 @@ function handlePaletteCommand(cmd: string) {
   else if (cmd === 'tab-workspace') {
     activeTab.value = 'workspace';
     inspectorTab.value = 'detail';
-  } else if (cmd === 'tab-blueprint' && !props.popup) activeTab.value = 'blueprint';
+  } else if (cmd === 'tab-table') activeTab.value = 'table';
+  else if (cmd === 'tab-blueprint' && !props.popup) activeTab.value = 'blueprint';
   else if (cmd === 'tab-priority' && !props.popup) activeTab.value = 'priority';
   else if (cmd === 'tab-calendar') activeTab.value = 'calendar';
   else if (cmd === 'tab-insights') activeTab.value = 'insights';
@@ -477,8 +479,8 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
 
   if (e.altKey && !e.ctrlKey && !e.metaKey) {
     const tabMap: Record<string, MainTab> = props.popup
-      ? { '1': 'workspace', '2': 'calendar', '3': 'insights' }
-      : { '1': 'workspace', '2': 'blueprint', '3': 'priority', '4': 'calendar', '5': 'insights' };
+      ? { '1': 'workspace', '2': 'table', '3': 'calendar', '4': 'insights' }
+      : { '1': 'workspace', '2': 'table', '3': 'blueprint', '4': 'priority', '5': 'calendar', '6': 'insights' };
     const nextTab = tabMap[e.key];
     if (nextTab) {
       e.preventDefault();
@@ -662,8 +664,9 @@ onMounted(async () => {
         </div>
 
         <!-- Main Views -->
-        <WorkspaceView
-          v-if="activeTab === 'workspace'"
+        <component
+          :is="activeTab === 'table' ? TableWorkspaceView : WorkspaceView"
+          v-if="activeTab === 'workspace' || activeTab === 'table'"
           :popup="popup"
           v-model:mobile-pane="mobilePane"
           v-model:search-query="plan.searchQuery.value"

@@ -26,6 +26,7 @@ const emit = defineEmits<{
 
 const NAVS: Array<{ key: MainTab; label: string; icon: string }> = [
   { key: 'workspace', label: '工作台', icon: 'i-lucide-columns-3' },
+  { key: 'table', label: '表格工作台（Linear 全宽）', icon: 'i-lucide-table-2' },
   { key: 'blueprint', label: '任务规划蓝图', icon: 'i-lucide-map' },
   { key: 'priority', label: '可视化排序图', icon: 'i-lucide-arrow-down-wide-narrow' },
   { key: 'calendar', label: '日历排期', icon: 'i-lucide-calendar-range' },
