@@ -1,12 +1,7 @@
-:root {
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Helvetica Neue", sans-serif;
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-}
+@import '@/assets/motion.css';
 
 /* 弹窗宽度由 html 固定为 800px（Chrome 弹窗上限）。
+   仅 popup 入口引入此文件，避免限制全屏设置页和侧边栏的视口尺寸。
    html 设 overflow:hidden 是为了阻止 body 的滚动传播到视口：滚动条只占 body 内部宽度，
    视口始终是 800px，内容不会因为被挤窄 6px 而多出一条横向滚动条。 */
 html {
@@ -20,35 +15,4 @@ body {
   overflow-y: auto;
   user-select: none;
   -webkit-user-select: none;
-}
-
-* {
-  box-sizing: border-box;
-}
-
-/* 仿 macOS 优雅细滑块滚动条 */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-::-webkit-scrollbar-thumb {
-  background: rgba(0, 0, 0, 0.15);
-  border-radius: 9999px;
-}
-
-.dark ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.2);
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(0, 0, 0, 0.3);
-}
-
-.dark ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.35);
 }

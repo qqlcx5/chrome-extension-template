@@ -294,22 +294,24 @@ const cardClass = computed(() =>
           </span>
         </div>
 
-        <div v-if="!hasQuota" class="space-y-1">
+        <div class="min-h-[50px]">
+        <Transition name="motion-tab" mode="out-in">
+        <div v-if="!hasQuota" key="no-quota" class="space-y-1">
           <div class="text-sm font-semibold opacity-80">暂无额度数据</div>
           <div class="text-[11px] opacity-60">
             抓取到额度与重置时间后，这里会直接告诉你还能烧多久。当前速度 {{ formatAmount(currentRate) }}/h。
           </div>
         </div>
 
-        <div v-else-if="currentRate <= 0" class="space-y-1">
+        <div v-else-if="currentRate <= 0" key="idle" class="space-y-1">
           <div class="text-xl font-bold tracking-tight text-emerald-400">最近 1 小时没在烧</div>
           <div class="text-[11px] opacity-70">
             按这个速度，到 {{ resetLabel }} 时额度不会减少，还剩 {{ formatAmount(remainingCredits) }}。
           </div>
         </div>
 
-        <div v-else-if="willExhaust" class="space-y-1">
-          <div class="text-xl font-bold tracking-tight" :class="heroTextClass">
+        <div v-else-if="willExhaust" key="exhaust" class="space-y-1">
+          <div class="text-xl font-bold tracking-tight transition-colors duration-[180ms]" :class="heroTextClass">
             还能烧 {{ formatDuration(runwayHours) }}
           </div>
           <div class="text-[11px] opacity-70">
@@ -318,22 +320,26 @@ const cardClass = computed(() =>
           </div>
         </div>
 
-        <div v-else class="space-y-1">
-          <div class="text-xl font-bold tracking-tight" :class="heroTextClass">够烧到重置</div>
+        <div v-else key="safe" class="space-y-1">
+          <div class="text-xl font-bold tracking-tight transition-colors duration-[180ms]" :class="heroTextClass">够烧到重置</div>
           <div class="text-[11px] opacity-70">
             按最近 1 小时的速度，到 {{ resetLabel }} 时预计还剩
             <strong class="font-mono">{{ formatAmount(Math.max(0, projectedSurplus)) }}</strong>。
           </div>
         </div>
+        </Transition>
+        </div>
 
         <!-- 额度时间轴：整条 = 现在到重置，填充 = 按当前速度能撑到的位置 -->
         <div v-if="hasQuota && currentRate > 0" class="space-y-1">
           <div class="relative h-3 w-full rounded-full" :class="isDark ? 'bg-white/10' : 'bg-slate-200'">
-            <div
-              class="h-full rounded-full transition-all duration-300"
-              :class="heroFillClass"
-              :style="{ width: `${timelinePct}%` }"
-            />
+            <div class="h-full w-full rounded-full overflow-hidden">
+              <div
+                class="h-full w-full rounded-full origin-left transition-[transform,background-color] duration-[320ms] ease-[var(--motion-ease-out)]"
+                :class="heroFillClass"
+                :style="{ transform: `scaleX(${timelinePct / 100})` }"
+              />
+            </div>
             <span
               class="absolute -top-1 -bottom-1 right-0 w-0.5 rounded-full"
               :class="isDark ? 'bg-white/75' : 'bg-slate-500'"
@@ -463,11 +469,16 @@ const cardClass = computed(() =>
           :aria-expanded="showAdvanced"
           @click="showAdvanced = !showAdvanced"
         >
-          <span :class="showAdvanced ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'" class="w-3.5 h-3.5" />
+          <span
+            class="i-lucide-chevron-right w-3.5 h-3.5 transition-transform duration-[180ms] ease-[var(--motion-ease-out)]"
+            :class="showAdvanced ? 'rotate-90' : ''"
+          />
           高级诊断（节拍 · 峰值需量 · 单调性 · 漂移）
         </Button>
 
-        <div v-show="showAdvanced" class="space-y-2.5">
+        <div class="motion-collapse-grid" :data-open="showAdvanced">
+        <div class="motion-collapse-inner">
+        <div class="space-y-2.5 pt-1">
           <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-2.5 text-[11px]">
             <!-- 节拍：白线 = 每小时最多能烧，条 = 近 1 小时实际 -->
             <div :class="cardClass" class="space-y-1.5">
@@ -600,6 +611,8 @@ const cardClass = computed(() =>
             </span>
             <span v-if="peakMultiplierHour">最高倍率 {{ peakMultiplierHour.multiplier.toFixed(2) }}x</span>
           </div>
+        </div>
+        </div>
         </div>
       </div>
     </div>

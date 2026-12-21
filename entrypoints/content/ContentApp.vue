@@ -8,6 +8,7 @@ const isQoderSite = window.location.hostname === 'qoder.com' || window.location.
 const enabled = ref(false);
 const dashboard = ref<QoderDashboardData | null>(null);
 const loading = ref(false);
+const justRefreshed = ref(false);
 const showMiniCard = ref(false);
 const toastMsg = ref('');
 
@@ -21,6 +22,10 @@ const isDragging = ref(false);
 let dragMoved = false;
 let startPtr = { x: 0, y: 0, boxX: 0, boxY: 0 };
 let collapseTimer: ReturnType<typeof setTimeout> | null = null;
+let toastTimer: ReturnType<typeof setTimeout> | null = null;
+let refreshDoneTimer: ReturnType<typeof setTimeout> | null = null;
+let dragRafId: number | null = null;
+let pendingDragPos: { x: number; y: number } | null = null;
 
 const isBusy = computed(() => loading.value || Boolean(toastMsg.value) || showMiniCard.value);
 
@@ -37,10 +42,12 @@ const orgPoolRemainingPct = computed(() => {
 });
 
 function showToast(msg: string) {
+  if (toastTimer) clearTimeout(toastTimer);
   toastMsg.value = msg;
   isCollapsed.value = false;
-  setTimeout(() => {
+  toastTimer = setTimeout(() => {
     toastMsg.value = '';
+    toastTimer = null;
     scheduleCollapse(700);
   }, 2200);
 }
@@ -78,12 +85,32 @@ function onPointerMove(e: PointerEvent) {
   if (Math.hypot(dx, dy) > 5) dragMoved = true;
   const w = capsuleRef.value?.offsetWidth || 220;
   const h = capsuleRef.value?.offsetHeight || 40;
-  pos.value.x = Math.max(0, Math.min(window.innerWidth - w, startPtr.boxX + dx));
-  pos.value.y = Math.max(8, Math.min(window.innerHeight - h - 8, startPtr.boxY + dy));
+  pendingDragPos = {
+    x: Math.max(0, Math.min(window.innerWidth - w, startPtr.boxX + dx)),
+    y: Math.max(8, Math.min(window.innerHeight - h - 8, startPtr.boxY + dy)),
+  };
+  if (dragRafId === null) {
+    dragRafId = requestAnimationFrame(() => {
+      dragRafId = null;
+      if (pendingDragPos) {
+        pos.value.x = pendingDragPos.x;
+        pos.value.y = pendingDragPos.y;
+      }
+    });
+  }
 }
 
 async function onPointerUp(e: PointerEvent) {
   if (!isDragging.value) return;
+  if (dragRafId !== null) {
+    cancelAnimationFrame(dragRafId);
+    dragRafId = null;
+  }
+  if (pendingDragPos) {
+    pos.value.x = pendingDragPos.x;
+    pos.value.y = pendingDragPos.y;
+    pendingDragPos = null;
+  }
   isDragging.value = false;
   try {
     capsuleRef.value?.releasePointerCapture(e.pointerId);
@@ -126,14 +153,20 @@ async function refreshUsage() {
     const res = await sendToBackground('qoder-fetch-dashboard', { range: 'week', includeHeatmap: true });
     if (res?.success && res.data) {
       dashboard.value = res.data;
+      if (refreshDoneTimer) clearTimeout(refreshDoneTimer);
+      justRefreshed.value = true;
+      refreshDoneTimer = setTimeout(() => {
+        justRefreshed.value = false;
+        refreshDoneTimer = null;
+      }, 1000);
       showToast(
         `今日 ${Math.round(res.data.kpi.todayCredits)} · 有效余 ${Math.round(res.data.kpi.effectiveRemainingCredits ?? res.data.kpi.remainingCredits)}`,
       );
     } else {
-      showToast(res?.error || '刷新失败');
+      showToast(res?.error || '刷新失败，可点看板重登');
     }
   } catch {
-    showToast('刷新失败');
+    showToast('刷新失败，可点看板重登');
   } finally {
     loading.value = false;
   }
@@ -143,11 +176,14 @@ function openFullDashboard() {
   sendToBackground('qoder-open-dashboard', { section: 'top' });
 }
 
-const dockTransform = computed(() => {
-  if (!pos.value.isDocked || !isCollapsed.value || isBusy.value) return 'translateX(0)';
-  return pos.value.dockSide === 'right'
-    ? 'translateX(calc(100% - 28px))'
-    : 'translateX(calc(-100% + 28px))';
+const capsuleTransform = computed(() => {
+  const baseX = pos.value.x;
+  const baseY = pos.value.y;
+  if (!pos.value.isDocked || !isCollapsed.value || isBusy.value || isDragging.value) {
+    return `translate3d(${baseX}px, ${baseY}px, 0)`;
+  }
+  const offset = pos.value.dockSide === 'right' ? 'calc(100% - 28px)' : 'calc(-100% + 28px)';
+  return `translate3d(${baseX}px, ${baseY}px, 0) translateX(${offset})`;
 });
 
 let resizeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -182,6 +218,11 @@ onMounted(async () => {
 
 onUnmounted(() => {
   window.removeEventListener('resize', handleResize);
+  if (collapseTimer) clearTimeout(collapseTimer);
+  if (toastTimer) clearTimeout(toastTimer);
+  if (refreshDoneTimer) clearTimeout(refreshDoneTimer);
+  if (resizeTimer) clearTimeout(resizeTimer);
+  if (dragRafId !== null) cancelAnimationFrame(dragRafId);
 });
 </script>
 
@@ -189,12 +230,10 @@ onUnmounted(() => {
   <div
     v-if="isQoderSite && enabled"
     ref="capsuleRef"
-    class="fixed z-[2147483640] flex items-center gap-2 px-2.5 py-1.5 rounded-full border border-indigo-500/40 bg-[#13112b]/95 text-slate-100 shadow-xl backdrop-blur-md select-none cursor-grab active:cursor-grabbing text-xs"
+    class="fixed top-0 left-0 z-[2147483640] flex items-center gap-2 px-2.5 py-1.5 rounded-full border border-indigo-500/40 bg-[#13112b]/95 text-slate-100 shadow-xl backdrop-blur-md select-none cursor-grab active:cursor-grabbing text-xs will-change-transform"
     :style="{
-      left: `${pos.x}px`,
-      top: `${pos.y}px`,
-      transform: dockTransform,
-      transition: isDragging ? 'none' : 'transform 0.25s cubic-bezier(0.16, 1, 0.3, 1)',
+      transform: capsuleTransform,
+      transition: isDragging ? 'none' : 'transform 260ms var(--motion-ease-spring)',
     }"
     @pointerdown="onPointerDown"
     @pointermove="onPointerMove"
@@ -206,7 +245,7 @@ onUnmounted(() => {
     <!-- 同心双环额度指示器（外环个人，内环团队池） -->
     <button
       title="展开/收起摘要"
-      class="w-5 h-5 flex items-center justify-center bg-transparent border-0 p-0 cursor-pointer shrink-0"
+      class="w-5 h-5 flex items-center justify-center bg-transparent border-0 p-0 cursor-pointer shrink-0 apple-pressable"
       @click="showMiniCard = !showMiniCard"
     >
       <svg viewBox="0 0 28 28" class="w-5 h-5 -rotate-90">
@@ -219,6 +258,7 @@ onUnmounted(() => {
           stroke="#818cf8"
           stroke-width="2.5"
           stroke-linecap="round"
+          class="apple-ring-stroke"
           :stroke-dasharray="`${(personalRemainingPct / 100) * 69.1} 69.1`"
         />
         <circle cx="14" cy="14" r="7" fill="none" stroke="#262152" stroke-width="2.5" />
@@ -230,6 +270,7 @@ onUnmounted(() => {
           :stroke="orgPoolRemainingPct <= 10 ? '#fb7185' : '#22d3ee'"
           stroke-width="2.5"
           stroke-linecap="round"
+          class="apple-ring-stroke"
           :stroke-dasharray="`${(orgPoolRemainingPct / 100) * 44} 44`"
         />
       </svg>
@@ -246,20 +287,27 @@ onUnmounted(() => {
 
     <button
       title="立即刷新"
-      class="w-5 h-5 rounded-full flex items-center justify-center bg-indigo-500/25 hover:bg-indigo-500/45 text-indigo-200 cursor-pointer border-0"
+      class="w-5 h-5 rounded-full flex items-center justify-center bg-indigo-500/25 hover:bg-indigo-500/45 text-indigo-200 cursor-pointer border-0 apple-pressable"
       @click="refreshUsage"
     >
-      <span :class="loading ? 'i-lucide-loader-2 animate-spin' : 'i-lucide-refresh-cw'" class="w-3 h-3" />
+      <Transition name="motion-icon" mode="out-in">
+        <span
+          :key="loading ? 'spin' : justRefreshed ? 'done' : 'idle'"
+          :class="loading ? 'i-lucide-loader-2 motion-safe:animate-spin' : justRefreshed ? 'i-lucide-check text-emerald-400' : 'i-lucide-refresh-cw'"
+          class="w-3 h-3"
+        />
+      </Transition>
     </button>
     <button
       title="放大全屏看板"
-      class="w-5 h-5 rounded-full flex items-center justify-center bg-white/10 hover:bg-white/20 text-slate-200 cursor-pointer border-0"
+      class="w-5 h-5 rounded-full flex items-center justify-center bg-white/10 hover:bg-white/20 text-slate-200 cursor-pointer border-0 apple-pressable"
       @click="openFullDashboard"
     >
       <span class="i-lucide-maximize-2 w-3 h-3" />
     </button>
 
     <!-- 展开迷你摘要卡 -->
+    <Transition name="motion-pop">
     <div
       v-if="showMiniCard && dashboard"
       class="absolute w-60 p-3 rounded-xl bg-[#161335]/98 border border-indigo-400/35 shadow-2xl space-y-2 text-[11px]"
@@ -285,8 +333,10 @@ onUnmounted(() => {
         </span>
       </div>
     </div>
+    </Transition>
 
     <!-- Toast 气泡 -->
+    <Transition name="motion-pop">
     <div
       v-if="toastMsg"
       class="absolute px-2.5 py-1 rounded-lg bg-[#1c1840] border border-indigo-400/40 text-[11px] text-indigo-100 whitespace-nowrap shadow-lg"
@@ -299,5 +349,6 @@ onUnmounted(() => {
     >
       {{ toastMsg }}
     </div>
+    </Transition>
   </div>
 </template>

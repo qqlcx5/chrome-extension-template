@@ -48,7 +48,7 @@ withDefaults(defineProps<Props>(), {
         :side="side"
         :align="align"
         :side-offset="sideOffset"
-        :class="cn('z-50 min-w-[9.5rem] rounded-xl border border-black/10 dark:border-white/10 bg-white/95 dark:bg-zinc-900/95 p-1 shadow-[0_12px_32px_rgba(0,0,0,0.25)] backdrop-blur-2xl animate-in fade-in zoom-in-95 focus:outline-none select-none', $props.class)"
+        :class="cn('z-50 min-w-[9.5rem] rounded-xl border border-black/10 dark:border-white/10 bg-white/95 dark:bg-zinc-900/95 p-1 shadow-[0_12px_32px_rgba(0,0,0,0.25)] backdrop-blur-2xl apple-popover-motion focus:outline-none select-none', $props.class)"
       >
         <slot>
           <template v-for="(group, gIdx) in groups" :key="gIdx">
@@ -56,7 +56,7 @@ withDefaults(defineProps<Props>(), {
               v-for="(action, aIdx) in group.actions"
               :key="aIdx"
               :disabled="action.disabled"
-              class="flex items-center justify-between rounded-[6px] px-2.5 py-1.5 text-xs text-neutral-800 dark:text-neutral-200 outline-none transition-colors data-[highlighted]:bg-apple-blue data-[highlighted]:text-white cursor-pointer"
+              class="flex items-center justify-between rounded-[6px] px-2.5 py-1.5 text-xs text-neutral-800 dark:text-neutral-200 outline-none transition-colors duration-[90ms] data-[highlighted]:bg-apple-blue data-[highlighted]:text-white cursor-pointer"
               :class="{ 'text-red-600 dark:text-red-400 data-[highlighted]:bg-red-500': action.destructive }"
               @select="action.onSelect?.()"
             >

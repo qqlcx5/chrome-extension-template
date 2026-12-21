@@ -99,7 +99,8 @@ const cardClass = computed(() =>
       </div>
 
       <!-- 分解明细 -->
-      <div v-if="items.length" :class="cardClass" class="space-y-2">
+      <Transition name="motion-tab" mode="out-in">
+      <div v-if="items.length" :key="dimension" :class="cardClass" class="space-y-2">
         <div
           v-for="item in items"
           :key="item.key"
@@ -120,7 +121,8 @@ const cardClass = computed(() =>
           </div>
         </div>
       </div>
-      <Empty v-else title="该维度暂无记录" description="换个维度看看，或点击右上角「抓取数据」" />
+      <Empty v-else :key="`${dimension}-empty`" title="该维度暂无记录" description="换个维度看看，或点击右上角「抓取数据」" />
+      </Transition>
     </div>
   </TooltipProvider>
 </template>

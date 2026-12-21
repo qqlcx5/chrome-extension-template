@@ -1,5 +1,6 @@
 <script lang="ts" setup>
-import { computed, ref } from 'vue';
+import { computed, ref, useId } from 'vue';
+const areaGradId = `qoderAreaGrad-${useId()}`;
 import { formatAxis, formatCredits } from '@/services/qoderCurrency';
 import type { DisplayCurrency } from '@/types/qoder';
 
@@ -317,7 +318,7 @@ const bandPaths = computed(() => {
       @mouseleave="hoverIdx = null"
     >
       <defs>
-        <linearGradient id="qoderAreaGrad" x1="0" y1="0" x2="0" y2="1">
+        <linearGradient :id="areaGradId" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stop-color="#6366f1" stop-opacity="0.42" />
           <stop offset="100%" stop-color="#6366f1" stop-opacity="0.02" />
         </linearGradient>
@@ -410,7 +411,7 @@ const bandPaths = computed(() => {
         />
 
         <!-- 面积填充 & 折线 -->
-        <path :d="areaPath" fill="url(#qoderAreaGrad)" />
+        <path :d="areaPath" :fill="`url(#${areaGradId})`" />
         <path
           :d="linePath"
           fill="none"
@@ -469,16 +470,21 @@ const bandPaths = computed(() => {
         />
       </g>
 
-      <!-- 悬停竖线 -->
+      <!-- 悬停竖线（合成层平滑跟随） -->
       <line
         v-if="activeCoord"
-        :x1="activeCoord.x"
-        :x2="activeCoord.x"
+        :x1="0"
+        :x2="0"
         :y1="padTop"
         :y2="padTop + plotH"
         stroke="#a5b4fc"
         stroke-width="1"
         stroke-dasharray="3 3"
+        class="pointer-events-none"
+        :style="{
+          transform: `translateX(${activeCoord.x}px)`,
+          transition: 'transform 80ms var(--motion-ease-out)',
+        }"
       />
 
       <!-- 数据点与竖排数值标签 -->
@@ -491,6 +497,7 @@ const bandPaths = computed(() => {
           :fill="c.point.isAlert ? '#f43f5e' : c.point.isHighlight ? '#f59e0b' : '#c7d2fe'"
           :stroke="isDark ? '#151230' : '#ffffff'"
           stroke-width="1.5"
+          class="transition-[r,fill] duration-[120ms]"
         />
 
         <!-- 竖排数值标签，还原截图高密度风格 -->
@@ -502,16 +509,16 @@ const bandPaths = computed(() => {
           text-anchor="start"
           style="font-size: 10px; font-weight: 600"
           :fill="hoverIdx === c.index ? '#fbbf24' : isDark ? '#e2e8f0' : '#334155'"
-          class="pointer-events-none"
+          class="pointer-events-none transition-colors duration-[120ms]"
         >
           {{ formatAxis(c.val, currency) }}
         </text>
 
-        <!-- 透明热区，提升鼠标悬停体验 -->
+        <!-- 透明热区，严格等宽不重叠防闪烁 -->
         <rect
           :x="c.x - plotW / Math.max(1, coords.length) / 2"
           :y="padTop"
-          :width="Math.max(10, plotW / Math.max(1, coords.length))"
+          :width="Math.max(4, plotW / Math.max(1, coords.length))"
           :height="plotH"
           fill="transparent"
           class="cursor-pointer"

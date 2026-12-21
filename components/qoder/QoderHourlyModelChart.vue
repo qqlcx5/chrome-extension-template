@@ -210,7 +210,8 @@ function toggleModel(name: string) {
           v-for="m in modelSeries"
           :key="m.name"
           type="button"
-          class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border transition-opacity cursor-pointer"
+          :aria-pressed="selectedModel === m.name"
+          class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border apple-pressable cursor-pointer"
           :class="[
             selectedModel && selectedModel !== m.name ? 'opacity-35' : 'opacity-100',
             isDark ? 'bg-[#1a173d] border-[#2e2960]' : 'bg-white border-slate-200',
@@ -266,6 +267,7 @@ function toggleModel(name: string) {
             :height="plotH"
             :fill="hoverHour === bar.hour ? (isDark ? 'rgba(255,255,255,0.05)' : 'rgba(99,102,241,0.06)') : 'transparent'"
             rx="3"
+            class="transition-[fill] duration-[120ms]"
           />
           <rect
             v-for="seg in bar.segments"
@@ -275,7 +277,9 @@ function toggleModel(name: string) {
             :width="bar.barW"
             :height="seg.h"
             :fill="seg.color"
+            :opacity="hoverHour !== null && hoverHour !== bar.hour ? 0.68 : 1"
             rx="1.5"
+            class="transition-opacity duration-[120ms]"
           />
           <!-- X轴刻度 (每3小时) + 跨日标记 -->
           <text
@@ -301,11 +305,15 @@ function toggleModel(name: string) {
         </g>
       </svg>
 
-      <!-- 悬停浮窗 -->
+      <!-- 悬停浮窗（自动镜像防遮挡右侧柱子） -->
+      <Transition name="motion-pop">
       <div
         v-if="hoveredBucket"
-        class="absolute top-1 right-2 z-10 rounded-lg border px-2.5 py-2 text-[11px] shadow-md pointer-events-none min-w-[155px]"
-        :class="isDark ? 'bg-[#171336]/95 border-[#322d68] text-slate-100' : 'bg-white/95 border-slate-200 text-slate-900'"
+        class="absolute top-1 z-10 rounded-lg border px-2.5 py-2 text-[11px] shadow-md pointer-events-none min-w-[155px] backdrop-blur-md"
+        :class="[
+          isDark ? 'bg-[#171336]/95 border-[#322d68] text-slate-100' : 'bg-white/95 border-slate-200 text-slate-900',
+          (hoverHour ?? 0) >= 12 ? 'left-2' : 'right-2',
+        ]"
       >
         <div class="font-mono font-semibold flex items-center justify-between gap-3 mb-1">
           <span>{{ hoveredBucket.dayLabel }} {{ hoveredBucket.label }}</span>
@@ -328,6 +336,7 @@ function toggleModel(name: string) {
         </div>
         <div v-else class="text-[10px] opacity-55">该时段无消耗</div>
       </div>
+      </Transition>
     </div>
   </div>
 </template>

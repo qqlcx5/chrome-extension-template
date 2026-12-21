@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { computed, ref } from 'vue';
+import { computed, onUnmounted, ref } from 'vue';
 import dayjs from 'dayjs';
 import { formatCredits } from '@/services/qoderCurrency';
 import type { DisplayCurrency, QoderHeatmapItem } from '@/types/qoder';
@@ -19,6 +19,27 @@ const props = withDefaults(
 );
 
 const hoveredItem = ref<QoderHeatmapItem | null>(null);
+let clearHoverTimer: ReturnType<typeof setTimeout> | null = null;
+
+function onCellEnter(item: QoderHeatmapItem) {
+  if (clearHoverTimer) {
+    clearTimeout(clearHoverTimer);
+    clearHoverTimer = null;
+  }
+  hoveredItem.value = item;
+}
+
+function onCellLeave() {
+  if (clearHoverTimer) clearTimeout(clearHoverTimer);
+  clearHoverTimer = setTimeout(() => {
+    hoveredItem.value = null;
+    clearHoverTimer = null;
+  }, 80);
+}
+
+onUnmounted(() => {
+  if (clearHoverTimer) clearTimeout(clearHoverTimer);
+});
 
 // 按周对齐（53 周），补齐首周前导空白
 const weeks = computed(() => {
@@ -136,15 +157,15 @@ function getLevelColor(val: number): string {
           </div>
 
           <!-- 53周格子 -->
-          <div class="inline-flex gap-[3px]">
+          <div class="inline-flex gap-[3px] p-1 -m-1">
             <div v-for="(week, wIdx) in weeks" :key="wIdx" class="flex flex-col gap-[3px]">
               <template v-for="(item, dIdx) in week" :key="dIdx">
                 <div
                   v-if="item"
-                  class="w-[10px] h-[10px] rounded-[2px] transition-transform hover:scale-125 cursor-pointer"
+                  class="w-[10px] h-[10px] rounded-[2px] transition-transform duration-[120ms] ease-[var(--motion-ease-out)] hover:relative hover:z-10 hover:scale-[1.18] cursor-pointer"
                   :class="getLevelColor(item.value)"
-                  @mouseenter="hoveredItem = item"
-                  @mouseleave="hoveredItem = null"
+                  @mouseenter="onCellEnter(item)"
+                  @mouseleave="onCellLeave"
                 />
                 <div v-else class="w-[10px] h-[10px]" />
               </template>

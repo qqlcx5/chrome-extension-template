@@ -34,7 +34,7 @@ function handleClear() {
 
 <template>
   <div
-    class="relative flex items-center w-full rounded-xl transition-all duration-200 border border-black/[0.08] dark:border-white/[0.08] bg-black/[0.04] dark:bg-white/[0.07] focus-within:bg-white dark:focus-within:bg-zinc-900 focus-within:border-apple-blue focus-within:ring-3 focus-within:ring-apple-blue/20"
+    class="relative flex items-center w-full rounded-xl transition-[background-color,border-color,box-shadow] duration-[180ms] ease-[var(--motion-ease-out)] border border-black/[0.08] dark:border-white/[0.08] bg-black/[0.04] dark:bg-white/[0.07] focus-within:bg-white dark:focus-within:bg-zinc-900 focus-within:border-apple-blue focus-within:ring-3 focus-within:ring-apple-blue/20"
     :class="[disabled ? 'opacity-50 pointer-events-none' : '', $props.class]"
   >
     <!-- 前置图标 -->
@@ -54,13 +54,15 @@ function handleClear() {
     />
 
     <!-- 清空按钮 -->
-    <button
-      v-if="clearable && modelValue"
-      type="button"
-      class="pr-2.5 flex items-center justify-center text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-300 transition-colors cursor-pointer"
-      @click="handleClear"
-    >
-      <i class="i-lucide-x-circle text-sm" />
-    </button>
+    <Transition name="motion-icon">
+      <button
+        v-if="clearable && modelValue"
+        type="button"
+        class="pr-2.5 flex items-center justify-center text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-300 apple-pressable cursor-pointer bg-transparent border-0"
+        @click="handleClear"
+      >
+        <i class="i-lucide-x-circle text-sm" />
+      </button>
+    </Transition>
   </div>
 </template>

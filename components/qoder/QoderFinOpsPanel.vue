@@ -184,8 +184,10 @@ const cardClass = computed(() =>
   <TooltipProvider>
     <div v-if="finops" class="space-y-3">
       <!-- 激活的低打扰告警条（如果有未忽略的告警） -->
+      <Transition name="motion-banner">
+      <div v-if="activeAlert && !activeAlert.dismissedAt">
+      <div class="overflow-hidden">
       <div
-        v-if="activeAlert && !activeAlert.dismissedAt"
         class="rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-xs"
         :class="
           activeAlert.level === 'critical'
@@ -206,13 +208,16 @@ const cardClass = computed(() =>
         </div>
         <button
           type="button"
-          class="text-[11px] px-2 py-0.5 rounded-md border shrink-0 transition-opacity hover:opacity-80 cursor-pointer"
+          class="text-[11px] px-2 py-0.5 rounded-md border shrink-0 apple-pressable hover:opacity-85 cursor-pointer"
           :class="isDark ? 'border-white/15 bg-white/5' : 'border-black/10 bg-white'"
           @click="emit('dismiss-alert')"
         >
           知道了
         </button>
       </div>
+      </div>
+      </div>
+      </Transition>
 
       <!-- 今日可烧 Safe-to-Spend：只给一个数 + 口径切换 -->
       <div :class="cardClass" class="space-y-2">
@@ -241,7 +246,7 @@ const cardClass = computed(() =>
 
         <div class="flex items-end justify-between gap-2">
           <div
-            class="text-2xl font-bold font-mono tracking-tight"
+            class="text-2xl font-bold font-mono tracking-tight transition-colors duration-[180ms]"
             :class="
               safeSpendTone === 'over' ? 'text-rose-400' : safeSpendTone === 'tight' ? 'text-amber-400' : 'text-emerald-400'
             "
@@ -249,7 +254,7 @@ const cardClass = computed(() =>
             {{ safeToSpend < 0 ? `超支 ${formatAmount(Math.abs(safeToSpend))}` : formatAmount(safeToSpend) }}
           </div>
           <span
-            class="text-[10px] px-1.5 py-0.5 rounded border font-medium shrink-0"
+            class="text-[10px] px-1.5 py-0.5 rounded border font-medium shrink-0 transition-colors duration-[180ms]"
             :class="
               safeSpendTone === 'over'
                 ? 'bg-rose-500/15 text-rose-400 border-rose-500/30'

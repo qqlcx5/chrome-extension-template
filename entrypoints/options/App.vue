@@ -6,6 +6,7 @@ import { browser } from 'wxt/browser';
 import QoderDashboard from '@/components/qoder/QoderDashboard.vue';
 import { Badge, Button, Card, Input, Progress, SegmentedControl, Select, Switch, Toast } from '@/components/ui';
 import { sendToBackground } from '@/utils/messaging';
+import { prefersReducedMotion } from '@/utils/motion';
 import type { DisplayCurrency, QoderAccountSnapshot, QoderSettings } from '@/types/qoder';
 
 const isDark = useDark({ initialValue: 'dark' });
@@ -15,6 +16,7 @@ const activeUserId = ref('');
 const switchingId = ref<string | null>(null);
 const refreshingAll = ref(false);
 const savingSession = ref(false);
+const addingAccount = ref(false);
 
 const recommendedAccountId = computed(() => {
   let bestId = '';
@@ -40,6 +42,8 @@ const settings = ref<QoderSettings>({
 });
 const toastVisible = ref(false);
 const toastMessage = ref('');
+const toastType = ref<'success' | 'info' | 'warning' | 'error'>('success');
+let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
 const badgeOptions = [
   { value: 'today', label: '当日消耗 Credits', icon: 'i-lucide-flame' },
@@ -140,12 +144,15 @@ async function loadSettings() {
   } catch {}
 }
 
-function showToastMsg(msg: string) {
+function showToastMsg(msg: string, type: 'success' | 'info' | 'warning' | 'error' = 'success') {
+  if (toastTimer) clearTimeout(toastTimer);
   toastMessage.value = msg;
+  toastType.value = type;
   toastVisible.value = true;
-  setTimeout(() => {
+  toastTimer = setTimeout(() => {
     toastVisible.value = false;
-  }, 2400);
+    toastTimer = null;
+  }, type === 'error' ? 3200 : 2400);
 }
 
 async function handleSaveSession() {
@@ -154,23 +161,35 @@ async function handleSaveSession() {
     const res = await sendToBackground('qoder-save-account-session');
     if (res?.success) {
       await loadSettings();
-      showToastMsg(`已保存当前账号登录态（${res.cookieCount ?? 0} 条凭证）`);
+      showToastMsg(`已保存当前账号登录态（${res.cookieCount ?? 0} 条凭证）`, 'success');
     } else {
-      showToastMsg(res?.error || '保存失败，请确认已在浏览器登录 qoder.com');
+      showToastMsg(res?.error || '保存失败，请确认已在浏览器登录 qoder.com', 'error');
     }
+  } catch {
+    showToastMsg('保存登录态失败，请重试', 'error');
   } finally {
     savingSession.value = false;
   }
 }
 
 async function handlePrepareAddAccount() {
-  const res = await sendToBackground('qoder-prepare-add-account');
-  if (res?.success) {
-    showToastMsg(
-      res.savedPrevious
-        ? '已托管原账号登录态并清理本地Cookie，请在新标签页登录第二个账号'
-        : '已打开 Qoder 登录页，请登录账号后返回刷新',
-    );
+  addingAccount.value = true;
+  try {
+    const res = await sendToBackground('qoder-prepare-add-account');
+    if (res?.success) {
+      showToastMsg(
+        res.savedPrevious
+          ? '已托管原账号登录态并清理本地Cookie，请在新标签页登录第二个账号'
+          : '已打开 Qoder 登录页，请登录账号后返回刷新',
+        'info',
+      );
+    } else {
+      showToastMsg(res?.error || '打开登录页失败，请重试', 'error');
+    }
+  } catch {
+    showToastMsg('打开登录页失败，请重试', 'error');
+  } finally {
+    addingAccount.value = false;
   }
 }
 
@@ -181,21 +200,29 @@ async function handleSwitchAccount(userId: string) {
     if (res?.success) {
       if (res.accounts) accounts.value = res.accounts;
       if (res.data?.user?.id) activeUserId.value = res.data.user.id;
-      showToastMsg(`已切换至 ${res.data?.user?.name || res.data?.user?.email}`);
+      showToastMsg(`已切换至 ${res.data?.user?.name || res.data?.user?.email}`, 'success');
     } else {
       await loadSettings();
-      showToastMsg(res?.error || '切换失败');
+      showToastMsg(res?.error || '切换失败', 'error');
     }
+  } catch {
+    showToastMsg('切换账号失败，请重试', 'error');
   } finally {
     switchingId.value = null;
   }
 }
 
 async function handleRemoveAccount(userId: string) {
-  const res = await sendToBackground('qoder-remove-account', { userId });
-  if (res?.success) {
-    accounts.value = res.accounts;
-    showToastMsg('已移除该账号快照与托管凭证');
+  try {
+    const res = await sendToBackground('qoder-remove-account', { userId });
+    if (res?.success) {
+      accounts.value = res.accounts;
+      showToastMsg('已移除该账号快照与托管凭证', 'info');
+    } else {
+      showToastMsg('移除失败，请重试', 'error');
+    }
+  } catch {
+    showToastMsg('移除账号失败，请重试', 'error');
   }
 }
 
@@ -205,9 +232,14 @@ async function handleRefreshAllAccounts() {
     const res = await sendToBackground('qoder-refresh-all-accounts');
     if (res?.success) {
       accounts.value = res.accounts;
-      const failText = res.failedNames.length > 0 ? `（${res.failedNames.join('、')} 登录态已过期）` : '';
-      showToastMsg(`已轮询更新 ${res.refreshedCount} 个账号余额${failText}`);
+      const hasFailures = res.failedNames.length > 0;
+      const failText = hasFailures ? `（${res.failedNames.join('、')} 登录态已过期）` : '';
+      showToastMsg(`已轮询更新 ${res.refreshedCount} 个账号余额${failText}`, hasFailures ? 'warning' : 'success');
+    } else {
+      showToastMsg(res?.error || '轮询失败，请重试', 'error');
     }
+  } catch {
+    showToastMsg('轮询账号余额失败，请重试', 'error');
   } finally {
     refreshingAll.value = false;
   }
@@ -229,13 +261,13 @@ async function saveSettings() {
     const res = await sendToBackground('qoder-update-settings', settings.value);
     if (res?.success) {
       settings.value = res.settings;
-      toastMessage.value = '设置已保存并立即生效';
-      toastVisible.value = true;
-      setTimeout(() => {
-        toastVisible.value = false;
-      }, 2000);
+      showToastMsg('设置已保存并立即生效', 'success');
+    } else {
+      showToastMsg('保存设置失败，请重试', 'error');
     }
-  } catch {}
+  } catch {
+    showToastMsg('保存设置失败，请重试', 'error');
+  }
 }
 
 onMounted(() => {
@@ -243,13 +275,16 @@ onMounted(() => {
   browser.storage.onChanged.addListener(handleStorageChanged);
   if (window.location.hash === '#settings') {
     setTimeout(() => {
-      document.getElementById('qoder-settings-section')?.scrollIntoView({ behavior: 'smooth' });
-    }, 150);
+      document.getElementById('qoder-settings-section')?.scrollIntoView({
+        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+      });
+    }, 180);
   }
 });
 
 onUnmounted(() => {
   browser.storage.onChanged.removeListener(handleStorageChanged);
+  if (toastTimer) clearTimeout(toastTimer);
 });
 </script>
 
@@ -258,7 +293,7 @@ onUnmounted(() => {
     class="min-h-screen transition-colors"
     :class="isDark ? 'bg-[#100e24] text-slate-100' : 'bg-[#f4f5f9] text-slate-900'"
   >
-    <Toast :show="toastVisible" :message="toastMessage" type="success" />
+    <Toast :show="toastVisible" :message="toastMessage" :type="toastType" />
 
     <QoderDashboard mode="full" />
 
@@ -274,9 +309,10 @@ onUnmounted(() => {
               variant="secondary"
               size="sm"
               icon="i-lucide-user-plus"
+              :loading="addingAccount"
               @click="handlePrepareAddAccount"
             >
-              添加新账号（不退出原号）
+              {{ addingAccount ? '准备中…' : '添加新账号（不退出原号）' }}
             </Button>
             <Button
               variant="secondary"
@@ -285,7 +321,7 @@ onUnmounted(() => {
               :loading="savingSession"
               @click="handleSaveSession"
             >
-              保存当前登录态
+              {{ savingSession ? '保存中…' : '保存当前登录态' }}
             </Button>
             <Button
               v-if="accounts.length > 0"
@@ -295,16 +331,21 @@ onUnmounted(() => {
               :loading="refreshingAll"
               @click="handleRefreshAllAccounts"
             >
-              一键轮询全部
+              {{ refreshingAll ? '轮询中…' : '一键轮询全部' }}
             </Button>
           </div>
         </div>
 
-        <div v-if="accounts.length > 0" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 p-1 text-xs">
+        <TransitionGroup
+          v-if="accounts.length > 0"
+          name="motion-list"
+          tag="div"
+          class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 p-1 text-xs"
+        >
           <div
             v-for="acc in accounts"
             :key="acc.userId"
-            class="rounded-xl border p-3 space-y-2 transition-colors"
+            class="rounded-xl border p-3 space-y-2 transition-[border-color,box-shadow,background-color] duration-[220ms] ease-[var(--motion-ease-out)]"
             :class="[
               isDark ? 'bg-[#191538] border-[#2c275b]' : 'bg-slate-50 border-slate-200',
               acc.userId === activeUserId ? 'ring-1 ring-indigo-500/60' : '',
@@ -339,7 +380,7 @@ onUnmounted(() => {
                 icon="i-lucide-sparkles"
                 class="text-[10px]"
               >
-                ★ 推荐切换
+                推荐切换
               </Badge>
               <Badge
                 v-else-if="acc.hasSavedSession"
@@ -363,7 +404,7 @@ onUnmounted(() => {
                   class="!h-6 !px-2 !text-[11px]"
                   @click="handleSwitchAccount(acc.userId)"
                 >
-                  切换
+                  {{ switchingId === acc.userId ? '切换中…' : '切换' }}
                 </Button>
                 <Button
                   variant="ghost"
@@ -375,7 +416,7 @@ onUnmounted(() => {
               </div>
             </div>
           </div>
-        </div>
+        </TransitionGroup>
         <div v-else class="text-xs opacity-60 px-1 py-2">
           暂无已归档账号，点击右上角「保存当前登录态」即可将当前浏览器登录的 Qoder 账号纳入托管。
         </div>

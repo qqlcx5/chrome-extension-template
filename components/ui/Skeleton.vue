@@ -11,6 +11,6 @@ defineProps<Props>();
 
 <template>
   <div
-    :class="cn('animate-pulse rounded-[8px] bg-black/[0.06] dark:bg-white/[0.08]', $props.class)"
+    :class="cn('apple-skeleton rounded-[8px] bg-black/[0.06] dark:bg-white/[0.08]', $props.class)"
   />
 </template>

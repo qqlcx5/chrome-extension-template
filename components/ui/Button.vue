@@ -5,7 +5,7 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/utils/cn';
 
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-1.5 whitespace-nowrap text-[13px] font-medium transition-all duration-150 border-0 outline-none select-none cursor-pointer disabled:pointer-events-none disabled:opacity-40 active:scale-[0.97]',
+  'inline-flex items-center justify-center gap-1.5 whitespace-nowrap text-[13px] font-medium transition-[transform,background-color,color,border-color,box-shadow,opacity] duration-[140ms] ease-[var(--motion-ease-out)] border-0 outline-none select-none cursor-pointer disabled:pointer-events-none disabled:opacity-45 active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-apple-blue/45',
   {
     variants: {
       variant: {
@@ -24,7 +24,7 @@ const buttonVariants = cva(
         outline: 'border border-[#007AFF]/30 text-[#007AFF] hover:bg-[#007AFF]/6 bg-transparent rounded-full',
         // Apple 幽灵纯文本按钮
         ghost: 'text-[#007AFF] hover:bg-[#007AFF]/8 active:bg-[#007AFF]/12 rounded-full',
-        link: 'text-[#007AFF] underline-offset-4 hover:underline p-0 h-auto',
+        link: 'text-[#007AFF] underline-offset-4 hover:underline p-0 h-auto active:scale-100',
       },
       size: {
         default: 'h-[32px] px-3.5',
@@ -49,22 +49,41 @@ interface Props extends /* @vue-ignore */ PrimitiveProps {
   class?: HTMLAttributes['class'];
   as?: string;
   icon?: string;
+  loading?: boolean;
+  disabled?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
   as: 'button',
   variant: 'default',
   size: 'default',
+  loading: false,
+  disabled: false,
 });
 
 const classes = computed(() =>
   cn(buttonVariants({ variant: props.variant, size: props.size }), props.class),
 );
+
+const effectiveIcon = computed(() => (props.loading ? 'i-lucide-loader-2' : props.icon));
 </script>
 
 <template>
-  <Primitive :as="as" :as-child="asChild" :class="classes">
-    <i v-if="icon" :class="icon" class="text-sm shrink-0" />
+  <Primitive
+    :as="as"
+    :as-child="asChild"
+    :disabled="as === 'button' ? (disabled || loading) : undefined"
+    :aria-busy="loading ? 'true' : undefined"
+    :class="classes"
+  >
+    <Transition name="motion-icon" mode="out-in">
+      <i
+        v-if="effectiveIcon"
+        :key="effectiveIcon"
+        :class="[effectiveIcon, loading ? 'motion-safe:animate-spin' : '']"
+        class="text-sm shrink-0"
+      />
+    </Transition>
     <slot />
   </Primitive>
 </template>

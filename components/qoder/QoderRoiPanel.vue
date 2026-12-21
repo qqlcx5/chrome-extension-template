@@ -182,9 +182,9 @@ function ribbonPath(x1: number, y1Top: number, y1Bot: number, x2: number, y2Top:
               </div>
               <div class="h-2 rounded-full overflow-hidden" :class="isDark ? 'bg-white/10' : 'bg-slate-200'">
                 <div
-                  class="h-full rounded-full transition-all duration-300"
+                  class="h-full w-full rounded-full origin-left transition-transform duration-[320ms] ease-[var(--motion-ease-out)]"
                   :class="row.barClass"
-                  :style="{ width: `${row.pctOfBase}%` }"
+                  :style="{ transform: `scaleX(${Math.max(0, Math.min(100, row.pctOfBase)) / 100})` }"
                 />
               </div>
             </div>
@@ -342,6 +342,7 @@ function ribbonPath(x1: number, y1Top: number, y1Bot: number, x2: number, y2Top:
                 :width="p.colW"
                 :height="plotH"
                 :fill="hoverIdx === p.idx ? (isDark ? 'rgba(255,255,255,0.05)' : 'rgba(99,102,241,0.06)') : 'transparent'"
+                class="transition-[fill] duration-[120ms]"
                 @mouseenter="hoverIdx = p.idx"
                 @mouseleave="hoverIdx = null"
               />
@@ -388,16 +389,21 @@ function ribbonPath(x1: number, y1Top: number, y1Bot: number, x2: number, y2Top:
             />
           </svg>
 
+          <Transition name="motion-pop">
           <div
             v-if="hoveredDay"
-            class="absolute top-1 right-2 z-10 rounded-lg border px-2.5 py-1.5 text-[10px] shadow-md pointer-events-none space-y-0.5 font-mono"
-            :class="isDark ? 'bg-[#171336]/95 border-[#322d68] text-slate-100' : 'bg-white/95 border-slate-200 text-slate-900'"
+            class="absolute top-1 z-10 rounded-lg border px-2.5 py-1.5 text-[10px] shadow-md pointer-events-none space-y-0.5 font-mono backdrop-blur-md"
+            :class="[
+              isDark ? 'bg-[#171336]/95 border-[#322d68] text-slate-100' : 'bg-white/95 border-slate-200 text-slate-900',
+              (hoverIdx ?? 0) >= dailyPoints.length / 2 ? 'left-2' : 'right-2',
+            ]"
           >
             <div class="font-semibold">{{ hoveredDay.date }}</div>
             <div>消耗: {{ formatCost(hoveredDay.credits) }}</div>
             <div>建议/采纳: {{ hoveredDay.suggestedLines }} / {{ hoveredDay.acceptedLines }} 行</div>
             <div class="text-emerald-400">Git 提交: {{ hoveredDay.committedAiLines }} 行 ({{ hoveredDay.aiShareRate.toFixed(0) }}%)</div>
           </div>
+          </Transition>
         </div>
       </div>
 

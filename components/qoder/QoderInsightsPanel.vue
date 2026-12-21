@@ -224,7 +224,7 @@ const achievements = computed(() => {
               :content="`${String(b.hour).padStart(2, '0')}:00 · ${formatCredits(b.credits, currency)}`"
             >
               <div
-                class="flex-1 rounded-t-[2px] transition-all cursor-pointer"
+                class="flex-1 rounded-t-[2px] transition-[opacity,background-color] duration-[140ms] hover:opacity-95 cursor-pointer"
                 :class="
                   b.hour === rhythm24h.peakHour
                     ? 'bg-amber-400'
@@ -258,12 +258,12 @@ const achievements = computed(() => {
         <div class="grid grid-cols-3 sm:grid-cols-6 gap-2">
           <Tooltip v-for="a in achievements" :key="a.name" :content="a.desc">
             <div
-              class="rounded-lg border p-1.5 text-center transition-all cursor-default"
+              class="rounded-lg border p-1.5 text-center cursor-default"
               :class="
                 a.unlocked
                   ? isDark
-                    ? 'bg-gradient-to-b from-indigo-500/25 to-violet-500/10 border-indigo-400/60 text-slate-100 shadow-sm'
-                    : 'bg-gradient-to-b from-indigo-50 to-white border-indigo-300 text-slate-900 shadow-xs'
+                    ? 'bg-gradient-to-b from-indigo-500/25 to-violet-500/10 border-indigo-400/60 hover:border-indigo-400/90 transition-colors duration-[180ms] text-slate-100 shadow-sm'
+                    : 'bg-gradient-to-b from-indigo-50 to-white border-indigo-300 hover:border-indigo-400 transition-colors duration-[180ms] text-slate-900 shadow-xs'
                   : isDark
                     ? 'bg-[#14112e] border-[#24204a] opacity-40'
                     : 'bg-slate-100/70 border-slate-200 opacity-50'

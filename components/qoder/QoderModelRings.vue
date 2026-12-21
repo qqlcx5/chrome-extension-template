@@ -294,8 +294,9 @@ function getModelHealthDots(modelName: string): Array<'ok' | 'warn' | 'err' | 'e
           class="md:col-span-7 rounded-xl border p-3"
           :class="isDark ? 'bg-[#191538] border-[#2c275b]' : 'bg-slate-50 border-slate-200'"
         >
-          <!-- 多系列平滑曲线 -->
-          <div v-if="viewMode === 'curves'">
+          <!-- 多系列平滑曲线 ↔ 双环模式 -->
+          <Transition name="motion-tab" mode="out-in">
+          <div v-if="viewMode === 'curves'" key="mode-curves">
             <svg :viewBox="`0 0 ${curveSeries.w ?? 400} ${curveSeries.hPx ?? 190}`" class="w-full h-auto">
               <!-- Y 轴虚线 -->
               <g v-for="r in [0, 0.5, 1]" :key="r">
@@ -351,7 +352,7 @@ function getModelHealthDots(modelName: string): Array<'ok' | 'warn' | 'err' | 'e
           </div>
 
           <!-- 双环模式 -->
-          <div v-else class="grid grid-cols-2 gap-3 py-2">
+          <div v-else key="mode-rings" class="grid grid-cols-2 gap-3 py-2">
             <div class="flex flex-col items-center gap-1.5">
               <div class="relative w-24 h-24">
                 <svg viewBox="0 0 100 100" class="w-full h-full -rotate-90">
@@ -365,6 +366,7 @@ function getModelHealthDots(modelName: string): Array<'ok' | 'warn' | 'err' | 'e
                     fill="none"
                     :stroke="seg.color"
                     stroke-width="10"
+                    class="apple-ring-stroke"
                     :stroke-dasharray="seg.dashArray"
                     :stroke-dashoffset="seg.dashOffset"
                   />
@@ -389,6 +391,7 @@ function getModelHealthDots(modelName: string): Array<'ok' | 'warn' | 'err' | 'e
                     fill="none"
                     :stroke="seg.color"
                     stroke-width="10"
+                    class="apple-ring-stroke"
                     :stroke-dasharray="seg.dashArray"
                     :stroke-dashoffset="seg.dashOffset"
                   />
@@ -400,6 +403,7 @@ function getModelHealthDots(modelName: string): Array<'ok' | 'warn' | 'err' | 'e
               </div>
             </div>
           </div>
+          </Transition>
         </div>
 
         <!-- 右侧 5 列：截图同款维度拆分排行 + 20点阵健康条 -->
@@ -415,8 +419,8 @@ function getModelHealthDots(modelName: string): Array<'ok' | 'warn' | 'err' | 'e
 
             <div class="w-full h-1.5 rounded-full overflow-hidden" :class="isDark ? 'bg-[#24204c]' : 'bg-slate-200'">
               <div
-                class="h-full rounded-full transition-all duration-500"
-                :style="{ width: `${Math.max(3, item.percentage)}%`, background: item.color }"
+                class="h-full w-full rounded-full origin-left transition-transform duration-[320ms] ease-[var(--motion-ease-out)]"
+                :style="{ transform: `scaleX(${Math.max(3, Math.min(100, item.percentage)) / 100})`, background: item.color }"
               />
             </div>
 

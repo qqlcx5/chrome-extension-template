@@ -3,6 +3,7 @@ import { pinia } from '@/stores';
 import { vEventShield, attachEventShield } from '@/core';
 import ContentApp from './content/ContentApp.vue';
 import 'virtual:uno.css';
+import '@/assets/motion.css';
 
 export default defineContentScript({
   matches: ['<all_urls>'],

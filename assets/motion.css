@@ -1,0 +1,523 @@
+/* ==========================================================================
+   Apple-Grade Unified Motion Language & Base Surface Styles
+   Shared across popup, sidepanel, options, content ShadowRoot (:host)
+   ========================================================================== */
+
+:root,
+:host {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Helvetica Neue", sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+
+  /* Apple-calibrated easing curves */
+  --motion-ease-out: cubic-bezier(0.22, 1, 0.36, 1);        /* Enter / expand / move */
+  --motion-ease-in: cubic-bezier(0.32, 0, 0.67, 0);         /* Crisp exit */
+  --motion-ease-standard: cubic-bezier(0.25, 0.1, 0.25, 1); /* Color / opacity micro changes */
+  --motion-ease-spring: cubic-bezier(0.16, 1, 0.3, 1);      /* Floating settle / pill slide / edge dock */
+  --motion-ease-overshoot: cubic-bezier(0.34, 1.32, 0.64, 1); /* Micro confirmation (checkmarks, unlock) */
+
+  /* Duration scale */
+  --motion-dur-instant: 90ms;   /* Press active:scale, crosshair follow, tint */
+  --motion-dur-fast: 140ms;     /* Hover, tooltip, icon swap, tab crossfade */
+  --motion-dur-base: 220ms;     /* Popover, menu, dialog, toast, banner collapse */
+  --motion-dur-slow: 320ms;     /* Data bars, SVG rings, accordion / diagnostics */
+  --motion-dur-hero: 420ms;     /* First-load hero settle */
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* Keep numeric readouts rock-steady without horizontal jitter */
+.font-mono,
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* macOS-style refined scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.15);
+  border-radius: 9999px;
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.3);
+}
+
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.35);
+}
+
+/* ==========================================================================
+   Reka UI Overlay & Disclosure Keyframes (Compositor-Only)
+   ========================================================================== */
+
+@keyframes apple-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes apple-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes apple-dialog-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -48%) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+@keyframes apple-dialog-out {
+  from {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, -48.5%) scale(0.97);
+  }
+}
+
+@keyframes apple-popover-in-bottom {
+  from { opacity: 0; transform: translateY(-4px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes apple-popover-in-top {
+  from { opacity: 0; transform: translateY(4px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes apple-popover-in-left {
+  from { opacity: 0; transform: translateX(4px) scale(0.97); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
+}
+
+@keyframes apple-popover-in-right {
+  from { opacity: 0; transform: translateX(-4px) scale(0.97); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
+}
+
+@keyframes apple-popover-out {
+  from { opacity: 1; transform: scale(1); }
+  to { opacity: 0; transform: scale(0.97); }
+}
+
+@keyframes apple-tooltip-in-top {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes apple-tooltip-in-bottom {
+  from { opacity: 0; transform: translateY(-3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes apple-tooltip-in-left {
+  from { opacity: 0; transform: translateX(3px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes apple-tooltip-in-right {
+  from { opacity: 0; transform: translateX(-3px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes apple-accordion-down {
+  from {
+    height: 0;
+    opacity: 0;
+  }
+  to {
+    height: var(--reka-accordion-content-height);
+    opacity: 1;
+  }
+}
+
+@keyframes apple-accordion-up {
+  from {
+    height: var(--reka-accordion-content-height);
+    opacity: 1;
+  }
+  to {
+    height: 0;
+    opacity: 0;
+  }
+}
+
+@keyframes apple-check-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.55);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes apple-skeleton-shimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+@keyframes apple-indeterminate-slide {
+  0% { transform: translateX(-100%) scaleX(0.35); }
+  50% { transform: translateX(30%) scaleX(0.65); }
+  100% { transform: translateX(220%) scaleX(0.35); }
+}
+
+@keyframes apple-error-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-3px); }
+  55% { transform: translateX(3px); }
+  80% { transform: translateX(-1.5px); }
+}
+
+@keyframes apple-focus-ring-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(99, 102, 241, 0.45); }
+  70% { box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.14); }
+  100% { box-shadow: 0 0 0 0 rgba(99, 102, 241, 0); }
+}
+
+/* Reka UI Component Motion Classes */
+.apple-overlay-motion[data-state='open'] {
+  animation: apple-fade-in var(--motion-dur-base) var(--motion-ease-out) both;
+}
+.apple-overlay-motion[data-state='closed'] {
+  animation: apple-fade-out var(--motion-dur-fast) var(--motion-ease-in) both;
+}
+
+.apple-dialog-motion[data-state='open'] {
+  animation: apple-dialog-in var(--motion-dur-base) var(--motion-ease-spring) both;
+}
+.apple-dialog-motion[data-state='closed'] {
+  animation: apple-dialog-out var(--motion-dur-fast) var(--motion-ease-in) both;
+}
+
+.apple-popover-motion {
+  transform-origin: var(--reka-popper-transform-origin, var(--reka-select-content-transform-origin, center top));
+}
+.apple-popover-motion[data-state='open'][data-side='bottom'],
+.apple-popover-motion[data-state='open']:not([data-side]) {
+  animation: apple-popover-in-bottom var(--motion-dur-base) var(--motion-ease-spring) both;
+}
+.apple-popover-motion[data-state='open'][data-side='top'] {
+  animation: apple-popover-in-top var(--motion-dur-base) var(--motion-ease-spring) both;
+}
+.apple-popover-motion[data-state='open'][data-side='left'] {
+  animation: apple-popover-in-left var(--motion-dur-base) var(--motion-ease-spring) both;
+}
+.apple-popover-motion[data-state='open'][data-side='right'] {
+  animation: apple-popover-in-right var(--motion-dur-base) var(--motion-ease-spring) both;
+}
+.apple-popover-motion[data-state='closed'] {
+  animation: apple-popover-out var(--motion-dur-fast) var(--motion-ease-in) both;
+}
+
+.apple-tooltip-motion {
+  transform-origin: var(--reka-tooltip-content-transform-origin, center bottom);
+}
+.apple-tooltip-motion[data-state='delayed-open'][data-side='top'],
+.apple-tooltip-motion[data-state='instant-open'][data-side='top'],
+.apple-tooltip-motion[data-state='delayed-open']:not([data-side]) {
+  animation: apple-tooltip-in-top var(--motion-dur-fast) var(--motion-ease-out) both;
+}
+.apple-tooltip-motion[data-state='delayed-open'][data-side='bottom'],
+.apple-tooltip-motion[data-state='instant-open'][data-side='bottom'] {
+  animation: apple-tooltip-in-bottom var(--motion-dur-fast) var(--motion-ease-out) both;
+}
+.apple-tooltip-motion[data-state='delayed-open'][data-side='left'],
+.apple-tooltip-motion[data-state='instant-open'][data-side='left'] {
+  animation: apple-tooltip-in-left var(--motion-dur-fast) var(--motion-ease-out) both;
+}
+.apple-tooltip-motion[data-state='delayed-open'][data-side='right'],
+.apple-tooltip-motion[data-state='instant-open'][data-side='right'] {
+  animation: apple-tooltip-in-right var(--motion-dur-fast) var(--motion-ease-out) both;
+}
+.apple-tooltip-motion[data-state='closed'] {
+  animation: apple-fade-out 90ms var(--motion-ease-in) both;
+}
+
+.apple-accordion-content[data-state='open'] {
+  animation: apple-accordion-down var(--motion-dur-base) var(--motion-ease-out) both;
+}
+.apple-accordion-content[data-state='closed'] {
+  animation: apple-accordion-up var(--motion-dur-fast) var(--motion-ease-in) both;
+}
+
+.apple-check-pop {
+  animation: apple-check-pop var(--motion-dur-fast) var(--motion-ease-overshoot) both;
+}
+
+/* ==========================================================================
+   Vue <Transition> Primitives
+   ========================================================================== */
+
+/* Fast content / tab crossfade */
+.motion-tab-enter-active {
+  transition: opacity var(--motion-dur-fast) var(--motion-ease-out),
+              transform var(--motion-dur-fast) var(--motion-ease-out);
+}
+.motion-tab-leave-active {
+  transition: opacity 90ms var(--motion-ease-in);
+}
+.motion-tab-enter-from {
+  opacity: 0;
+  transform: translateY(3px);
+}
+.motion-tab-leave-to {
+  opacity: 0;
+}
+
+/* Micro icon / badge morph */
+.motion-icon-enter-active {
+  transition: opacity var(--motion-dur-fast) var(--motion-ease-out),
+              transform var(--motion-dur-fast) var(--motion-ease-overshoot);
+}
+.motion-icon-leave-active {
+  transition: opacity 80ms var(--motion-ease-in),
+              transform 80ms var(--motion-ease-in);
+}
+.motion-icon-enter-from {
+  opacity: 0;
+  transform: scale(0.76);
+}
+.motion-icon-leave-to {
+  opacity: 0;
+  transform: scale(0.76);
+}
+
+/* Floating card / bubble pop */
+.motion-pop-enter-active {
+  transition: opacity var(--motion-dur-base) var(--motion-ease-spring),
+              transform var(--motion-dur-base) var(--motion-ease-spring);
+}
+.motion-pop-leave-active {
+  transition: opacity var(--motion-dur-fast) var(--motion-ease-in),
+              transform var(--motion-dur-fast) var(--motion-ease-in);
+}
+.motion-pop-enter-from,
+.motion-pop-leave-to {
+  opacity: 0;
+  transform: translateY(5px) scale(0.97);
+}
+
+/* Smooth grid-rows collapse for alerts, banners, and diagnostics */
+.motion-collapse-grid {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows var(--motion-dur-slow) var(--motion-ease-out),
+              opacity var(--motion-dur-base) var(--motion-ease-out);
+}
+.motion-collapse-grid[data-open='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.motion-collapse-grid > .motion-collapse-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+/* Banner Vue <Transition> using grid-rows */
+.motion-banner-enter-active {
+  display: grid;
+  transition: grid-template-rows var(--motion-dur-base) var(--motion-ease-out),
+              opacity var(--motion-dur-base) var(--motion-ease-out),
+              margin var(--motion-dur-base) var(--motion-ease-out);
+}
+.motion-banner-leave-active {
+  display: grid;
+  transition: grid-template-rows var(--motion-dur-fast) var(--motion-ease-in),
+              opacity var(--motion-dur-fast) var(--motion-ease-in),
+              margin var(--motion-dur-fast) var(--motion-ease-in);
+}
+.motion-banner-enter-from,
+.motion-banner-leave-to {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  margin-bottom: 0 !important;
+}
+.motion-banner-enter-to,
+.motion-banner-leave-from {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+/* List FLIP transitions (for account cards, etc.) */
+.motion-list-move {
+  transition: transform var(--motion-dur-base) var(--motion-ease-spring);
+}
+.motion-list-enter-active {
+  transition: opacity var(--motion-dur-base) var(--motion-ease-out),
+              transform var(--motion-dur-base) var(--motion-ease-spring);
+}
+.motion-list-leave-active {
+  transition: opacity var(--motion-dur-fast) var(--motion-ease-in),
+              transform var(--motion-dur-fast) var(--motion-ease-in);
+}
+.motion-list-enter-from,
+.motion-list-leave-to {
+  opacity: 0;
+  transform: scale(0.96);
+}
+
+/* One-shot subtle error shake & focus pulse */
+.motion-error-shake {
+  animation: apple-error-shake 180ms var(--motion-ease-out) 1;
+}
+
+.motion-focus-pulse {
+  animation: apple-focus-ring-pulse 650ms var(--motion-ease-out) 1;
+}
+
+/* GPU-composited 2px indeterminate progress strip */
+.apple-progress-strip {
+  position: relative;
+  overflow: hidden;
+  height: 2px;
+  pointer-events: none;
+}
+.apple-progress-strip::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, transparent 0%, #6366f1 35%, #f59e0b 75%, transparent 100%);
+  transform: translateX(-100%);
+  will-change: transform;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .apple-progress-strip::after {
+    animation: apple-indeterminate-slide 1.35s var(--motion-ease-standard) infinite;
+  }
+}
+
+/* Apple-grade shimmer skeleton */
+.apple-skeleton {
+  position: relative;
+  overflow: hidden;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .apple-skeleton::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(255, 255, 255, 0.35) 50%,
+      transparent 100%
+    );
+    transform: translateX(-100%);
+    animation: apple-skeleton-shimmer 1.6s ease-in-out infinite;
+  }
+  .dark .apple-skeleton::after {
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(255, 255, 255, 0.08) 50%,
+      transparent 100%
+    );
+  }
+}
+
+/* SVG Ring smooth stroke transitions */
+.apple-ring-stroke {
+  transition: stroke-dasharray var(--motion-dur-slow) var(--motion-ease-out),
+              stroke-dashoffset var(--motion-dur-slow) var(--motion-ease-out),
+              stroke var(--motion-dur-fast) var(--motion-ease-standard);
+}
+
+/* Interactive press micro-feedback utility */
+.apple-pressable {
+  transition: transform var(--motion-dur-instant) var(--motion-ease-out),
+              background-color var(--motion-dur-fast) var(--motion-ease-standard),
+              color var(--motion-dur-fast) var(--motion-ease-standard),
+              border-color var(--motion-dur-fast) var(--motion-ease-standard),
+              opacity var(--motion-dur-fast) var(--motion-ease-standard);
+}
+.apple-pressable:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+/* ==========================================================================
+   Accessibility: Respect prefers-reduced-motion (Case-by-Case, No Global Hack)
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  :root,
+  :host {
+    --motion-dur-instant: 60ms;
+    --motion-dur-fast: 80ms;
+    --motion-dur-base: 100ms;
+    --motion-dur-slow: 120ms;
+    --motion-dur-hero: 120ms;
+  }
+
+  .apple-dialog-motion[data-state='open'] {
+    animation: apple-fade-in 90ms ease-out both;
+  }
+  .apple-dialog-motion[data-state='closed'] {
+    animation: apple-fade-out 70ms ease-in both;
+  }
+
+  .apple-popover-motion[data-state='open'],
+  .apple-tooltip-motion[data-state='delayed-open'],
+  .apple-tooltip-motion[data-state='instant-open'] {
+    animation: apple-fade-in 80ms ease-out both;
+  }
+  .apple-popover-motion[data-state='closed'],
+  .apple-tooltip-motion[data-state='closed'] {
+    animation: apple-fade-out 60ms ease-in both;
+  }
+
+  .motion-tab-enter-from,
+  .motion-pop-enter-from,
+  .motion-pop-leave-to,
+  .motion-icon-enter-from,
+  .motion-icon-leave-to,
+  .motion-list-enter-from,
+  .motion-list-leave-to {
+    transform: none !important;
+  }
+
+  .motion-error-shake,
+  .motion-focus-pulse,
+  .apple-check-pop {
+    animation: none !important;
+  }
+
+  .apple-pressable:active:not(:disabled) {
+    transform: none;
+  }
+
+  .apple-progress-strip::after {
+    width: 100%;
+    transform: none;
+    opacity: 0.65;
+  }
+}

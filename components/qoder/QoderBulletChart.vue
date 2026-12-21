@@ -40,14 +40,16 @@ const fillClass = computed(() =>
     class="relative h-2 w-full rounded-full"
     :class="isDark ? 'bg-white/10' : 'bg-slate-200'"
   >
-    <div
-      class="h-full rounded-full transition-all duration-300"
-      :class="fillClass"
-      :style="{ width: `${fillPct}%` }"
-    />
+    <div class="h-full w-full rounded-full overflow-hidden">
+      <div
+        class="h-full w-full rounded-full origin-left transition-[transform,background-color] duration-[320ms] ease-[var(--motion-ease-out)]"
+        :class="fillClass"
+        :style="{ transform: `scaleX(${fillPct / 100})` }"
+      />
+    </div>
     <span
       v-if="markerPct >= 0"
-      class="absolute -top-1 bottom-[-4px] w-0.5 rounded-full"
+      class="absolute -top-1 bottom-[-4px] w-0.5 rounded-full transition-[left] duration-[320ms] ease-[var(--motion-ease-out)]"
       :class="isDark ? 'bg-white/85' : 'bg-slate-600'"
       :style="{ left: `calc(${markerPct}% - 1px)` }"
     />

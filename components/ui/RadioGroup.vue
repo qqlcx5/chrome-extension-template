@@ -44,9 +44,9 @@ const rootClasses = computed(() =>
         <RadioGroupItem
           :value="opt.value"
           :disabled="opt.disabled"
-          class="peer h-4 w-4 shrink-0 rounded-full border border-black/25 dark:border-white/30 bg-white dark:bg-zinc-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-apple-blue/50 data-[state=checked]:border-apple-blue data-[state=checked]:bg-apple-blue flex items-center justify-center cursor-pointer mt-0.5"
+          class="peer h-4 w-4 shrink-0 rounded-full border border-black/25 dark:border-white/30 bg-white dark:bg-zinc-800 transition-[transform,border-color,background-color] duration-[140ms] ease-[var(--motion-ease-out)] active:scale-92 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-apple-blue/50 data-[state=checked]:border-apple-blue data-[state=checked]:bg-apple-blue flex items-center justify-center cursor-pointer mt-0.5"
         >
-          <RadioGroupIndicator class="flex items-center justify-center">
+          <RadioGroupIndicator class="flex items-center justify-center apple-check-pop">
             <span class="h-1.5 w-1.5 rounded-full bg-white" />
           </RadioGroupIndicator>
         </RadioGroupItem>

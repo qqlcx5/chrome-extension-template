@@ -20,7 +20,7 @@ const forwarded = useForwardPropsEmits(props, emits);
 
 const rootClasses = computed(() =>
   cn(
-    'peer inline-flex h-[26px] w-[44px] shrink-0 cursor-pointer items-center rounded-full p-[2px] transition-colors duration-200 border-0 outline-none select-none disabled:cursor-not-allowed disabled:opacity-40 data-[state=checked]:bg-[#34C759] data-[state=unchecked]:bg-[#E9E9EA] dark:data-[state=unchecked]:bg-[#39393D]',
+    'group peer inline-flex h-[26px] w-[44px] shrink-0 cursor-pointer items-center rounded-full p-[2px] transition-colors duration-[220ms] ease-[var(--motion-ease-standard)] border-0 outline-none select-none focus-visible:ring-2 focus-visible:ring-apple-blue/45 disabled:cursor-not-allowed disabled:opacity-40 data-[state=checked]:bg-[#34C759] data-[state=unchecked]:bg-[#E9E9EA] dark:data-[state=unchecked]:bg-[#39393D]',
     props.class,
   ),
 );
@@ -29,7 +29,7 @@ const rootClasses = computed(() =>
 <template>
   <SwitchRoot v-bind="forwarded" :class="rootClasses">
     <SwitchThumb
-      class="pointer-events-none block h-[22px] w-[22px] rounded-full bg-white shadow-[0_2px_4px_rgba(0,0,0,0.2),0_0_1px_rgba(0,0,0,0.1)] ring-0 transition-transform duration-200 data-[state=checked]:translate-x-[18px] data-[state=unchecked]:translate-x-0"
+      class="pointer-events-none block h-[22px] w-[22px] rounded-full bg-white shadow-[0_2px_4px_rgba(0,0,0,0.2),0_0_1px_rgba(0,0,0,0.1)] ring-0 transition-[transform,width] duration-[220ms] ease-[var(--motion-ease-spring)] data-[state=checked]:translate-x-[18px] data-[state=unchecked]:translate-x-0 group-active:w-[25px] group-active:data-[state=checked]:translate-x-[15px]"
     />
   </SwitchRoot>
 </template>

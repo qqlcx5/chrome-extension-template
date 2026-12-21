@@ -25,9 +25,9 @@ defineProps<Props>();
         <i v-if="icon" :class="icon" class="text-sm text-apple-blue" />
         <slot name="title">{{ title }}</slot>
       </div>
-      <i class="i-lucide-chevron-right w-4 h-4 transition-transform duration-200 group-data-[state=open]:rotate-90 text-neutral-400" />
+      <i class="i-lucide-chevron-right w-4 h-4 transition-transform duration-[180ms] ease-[var(--motion-ease-out)] group-data-[state=open]:rotate-90 text-neutral-400" />
     </AccordionTrigger>
-    <AccordionContent class="overflow-hidden px-4 pb-3 text-xs text-neutral-500 dark:text-neutral-400 leading-relaxed transition-all">
+    <AccordionContent class="overflow-hidden px-4 pb-3 text-xs text-neutral-500 dark:text-neutral-400 leading-relaxed apple-accordion-content">
       <slot />
     </AccordionContent>
   </AccordionItem>

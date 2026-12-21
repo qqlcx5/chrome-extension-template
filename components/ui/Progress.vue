@@ -31,7 +31,7 @@ const colors = {
 <template>
   <ProgressRoot v-bind="props" :class="rootClasses">
     <ProgressIndicator
-      class="h-full rounded-full transition-all duration-300 ease-out"
+      class="h-full rounded-full transition-transform duration-[320ms] ease-[var(--motion-ease-out)]"
       :class="colors[accent]"
       :style="{ transform: `translateX(-${100 - (modelValue ?? 0)}%)` }"
     />

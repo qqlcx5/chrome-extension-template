@@ -6,6 +6,7 @@ import { sendToBackground } from '@/utils/messaging';
 import { browser } from 'wxt/browser';
 import { buildHourlyRateSeries, computeTaskBaseline, extrapolatePartial, type RateBaselineBasis } from '@/services/qoderRate';
 import { formatCredits, unitName, unitSymbol } from '@/services/qoderCurrency';
+import { useAnimatedNumber } from '@/utils/motion';
 import {
   AccordionItem,
   AccordionRoot,
@@ -153,7 +154,7 @@ const accountMenuGroups = computed<DropdownGroup[]>(() => {
   }
 
   const accountActions = switchable.map((a) => ({
-    label: `${a.name} · 余 ${fmt(a.effectiveRemainingCredits)}${a.userId === bestSwitchId && switchable.length > 1 ? ' · ★推荐' : ''}`,
+    label: `${a.name} · 余 ${fmt(a.effectiveRemainingCredits)}${a.userId === bestSwitchId && switchable.length > 1 ? ' · 推荐' : ''}`,
     icon: a.userId === currentId ? 'i-lucide-check' : a.userId === bestSwitchId ? 'i-lucide-sparkles' : 'i-lucide-user',
     disabled: a.userId === currentId || switchingAccount.value,
     onSelect: () => switchAccountById(a.userId),
@@ -197,31 +198,53 @@ const refreshIntervalOptions = [
 ];
 
 async function handleAutoRefreshChange(val: any) {
+  const prev = autoRefreshStr.value;
   const next = String(val ?? '15');
   autoRefreshStr.value = next;
   try {
     await sendToBackground('qoder-update-settings', { autoRefreshMinutes: Number(next) });
     triggerToast(next === '0' ? '已切换为手动抓取' : `已设置每 ${next} 分钟自动同步`, 'info');
-  } catch {}
+  } catch {
+    autoRefreshStr.value = prev;
+    triggerToast('保存同步间隔失败，已恢复原设置', 'error');
+  }
 }
 
 const loading = ref(false);
+const justFetched = ref(false);
+const copiedDigest = ref(false);
+const searchPulse = ref(false);
 const errorMsg = ref('');
 const isAuthError = ref(false);
 const dashboard = ref<QoderDashboardData | null>(null);
 
-// Toast 提示
+// Hero KPI 平滑数值插值（切货币/刷数时平滑过渡，prefers-reduced-motion 下直出）
+const animTodayCredits = useAnimatedNumber(() => dashboard.value?.kpi.todayCredits ?? 0);
+const animRemainingCredits = useAnimatedNumber(
+  () => dashboard.value?.kpi.effectiveRemainingCredits ?? dashboard.value?.kpi.remainingCredits ?? 0,
+);
+const animRemainingDailyAvg = useAnimatedNumber(() => dashboard.value?.kpi.remainingDailyAvg ?? 0);
+const animDailyMedian = useAnimatedNumber(() => dashboard.value?.kpi.dailyMedian ?? 0);
+const animDailyAvg = useAnimatedNumber(() => dashboard.value?.kpi.dailyAvg ?? 0);
+
+// Toast 提示（可打断定时器管理）
 const toastVisible = ref(false);
 const toastMessage = ref('');
 const toastType = ref<'success' | 'info' | 'warning' | 'error'>('success');
+let toastTimer: ReturnType<typeof setTimeout> | null = null;
+let fetchDoneTimer: ReturnType<typeof setTimeout> | null = null;
+let copyDoneTimer: ReturnType<typeof setTimeout> | null = null;
+let searchPulseTimer: ReturnType<typeof setTimeout> | null = null;
 
 function triggerToast(msg: string, type: 'success' | 'info' | 'warning' | 'error' = 'success') {
+  if (toastTimer) clearTimeout(toastTimer);
   toastMessage.value = msg;
   toastType.value = type;
   toastVisible.value = true;
-  setTimeout(() => {
+  toastTimer = setTimeout(() => {
     toastVisible.value = false;
-  }, 2200);
+    toastTimer = null;
+  }, type === 'error' ? 3200 : 2200);
 }
 
 // 当日明细筛选与子视图
@@ -279,6 +302,7 @@ function isTabVisible(key: ChartTabKey): boolean {
 const visibleChartTabOptions = computed(() => chartTabOptions.filter((o) => isTabVisible(o.value)));
 
 async function toggleTabVisibility(key: ChartTabKey) {
+  const prev = [...visibleTabs.value];
   const current = visibleTabs.value.length === 0 ? chartTabOptions.map((o) => o.value) : [...visibleTabs.value];
   const next = current.includes(key) ? current.filter((k) => k !== key) : [...current, key];
   if (next.length === 0) {
@@ -289,7 +313,10 @@ async function toggleTabVisibility(key: ChartTabKey) {
   visibleTabs.value = ordered;
   try {
     await sendToBackground('qoder-update-settings', { visibleTabs: ordered });
-  } catch {}
+  } catch {
+    visibleTabs.value = prev;
+    triggerToast('保存面板配置失败，已恢复原设置', 'error');
+  }
 }
 
 const safeSpendBasis = ref<'workday' | 'calendar'>('workday');
@@ -297,10 +324,14 @@ const rateBaselineBasis = ref<RateBaselineBasis>('hour');
 
 async function setRateBaselineBasis(basis: RateBaselineBasis) {
   if (rateBaselineBasis.value === basis) return;
+  const prev = rateBaselineBasis.value;
   rateBaselineBasis.value = basis;
   try {
     await sendToBackground('qoder-update-settings', { rateBaselineBasis: basis });
-  } catch {}
+  } catch {
+    rateBaselineBasis.value = prev;
+    triggerToast('保存口径失败，已恢复原设置', 'error');
+  }
 }
 
 watch(visibleTabs, () => {
@@ -316,10 +347,14 @@ watch(activeTab, (next) => {
 
 async function setSafeSpendBasis(basis: 'workday' | 'calendar') {
   if (safeSpendBasis.value === basis) return;
+  const prev = safeSpendBasis.value;
   safeSpendBasis.value = basis;
   try {
     await sendToBackground('qoder-update-settings', { safeSpendBasis: basis });
-  } catch {}
+  } catch {
+    safeSpendBasis.value = prev;
+    triggerToast('保存口径失败，已恢复原设置', 'error');
+  }
 }
 
 const activeDaySnapshot = computed<QoderDaySnapshot | null>(() => {
@@ -541,6 +576,12 @@ async function loadData(range = activeRange.value, forceFetch = true) {
 
     if (res?.success && res.data) {
       dashboard.value = res.data;
+      if (fetchDoneTimer) clearTimeout(fetchDoneTimer);
+      justFetched.value = true;
+      fetchDoneTimer = setTimeout(() => {
+        justFetched.value = false;
+        fetchDoneTimer = null;
+      }, 1100);
     } else {
       errorMsg.value = res?.error || '抓取数据失败';
       isAuthError.value = Boolean(res?.isAuthError);
@@ -593,12 +634,16 @@ function fmt(credits: number, decimals?: number): string {
 
 async function cycleCurrency() {
   const order: DisplayCurrency[] = ['credits', 'usd', 'cny'];
-  const idx = order.indexOf(displayCurrency.value);
+  const prev = displayCurrency.value;
+  const idx = order.indexOf(prev);
   const next = order[(idx + 1) % order.length] ?? 'credits';
   displayCurrency.value = next;
   try {
     await sendToBackground('qoder-update-settings', { currency: next });
-  } catch {}
+  } catch {
+    displayCurrency.value = prev;
+    triggerToast('切换货币单位失败，已恢复原设置', 'error');
+  }
 }
 
 function formatTokens(tokens: number): string {
@@ -778,6 +823,12 @@ const filteredHistories = computed(() => {
 function drillToSession(sessionId: string) {
   searchQuery.value = sessionId.slice(0, 8);
   detailViewMode.value = 'list';
+  if (searchPulseTimer) clearTimeout(searchPulseTimer);
+  searchPulse.value = true;
+  searchPulseTimer = setTimeout(() => {
+    searchPulse.value = false;
+    searchPulseTimer = null;
+  }, 700);
 }
 
 function jumpToDay(day: DayOffsetKey) {
@@ -900,6 +951,12 @@ async function copyWeeklyDigest() {
 
   try {
     await navigator.clipboard.writeText(lines.join('\n'));
+    if (copyDoneTimer) clearTimeout(copyDoneTimer);
+    copiedDigest.value = true;
+    copyDoneTimer = setTimeout(() => {
+      copiedDigest.value = false;
+      copyDoneTimer = null;
+    }, 1200);
     triggerToast('已复制 Markdown 效能战报到剪贴板', 'success');
   } catch {
     triggerToast('剪贴板复制失败，请检查页面权限', 'error');
@@ -926,6 +983,10 @@ onMounted(async () => {
 
 onUnmounted(() => {
   browser.storage.onChanged.removeListener(handleStorageChanged);
+  if (toastTimer) clearTimeout(toastTimer);
+  if (fetchDoneTimer) clearTimeout(fetchDoneTimer);
+  if (copyDoneTimer) clearTimeout(copyDoneTimer);
+  if (searchPulseTimer) clearTimeout(searchPulseTimer);
 });
 </script>
 
@@ -960,23 +1021,25 @@ onUnmounted(() => {
             <template #trigger>
               <button
                 type="button"
-                class="inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-full max-w-[200px] transition-all cursor-pointer border"
+                class="group inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-full max-w-[200px] apple-pressable cursor-pointer border"
                 :class="[
                   isDark
                     ? 'bg-[#1d1a3f] text-indigo-300 border-indigo-500/25 hover:bg-[#25214f]'
                     : 'bg-white text-indigo-700 border-slate-200 hover:bg-slate-50',
-                  privacyMode ? 'blur-[3px] select-none' : '',
                 ]"
               >
                 <span
                   :class="savedAccounts.filter((a) => a.hasSavedSession).length > 1 ? 'i-lucide-users' : 'i-lucide-user'"
                   class="w-3 h-3 shrink-0"
                 />
-                <span class="truncate">
+                <span
+                  class="truncate transition-[filter] duration-[220ms] ease-[var(--motion-ease-out)]"
+                  :class="privacyMode ? 'blur-[3px] select-none' : ''"
+                >
                   {{ dashboard?.user ? (dashboard.user.name || dashboard.user.email) : '账号管理' }}
                   <template v-if="dashboard?.kpi?.orgName"> · {{ dashboard.kpi.orgName }}</template>
                 </span>
-                <span class="i-lucide-chevron-down w-3 h-3 shrink-0 opacity-70" />
+                <span class="i-lucide-chevron-down w-3 h-3 shrink-0 opacity-70 transition-transform duration-[140ms] ease-[var(--motion-ease-out)] group-data-[state=open]:rotate-180" />
               </button>
             </template>
           </DropdownMenu>
@@ -992,13 +1055,14 @@ onUnmounted(() => {
           <span v-if="dashboard?.fetchedAt" class="text-[10px] opacity-55 mr-1 hidden sm:inline">
             更新于 {{ dayjs(dashboard.fetchedAt).format('HH:mm:ss') }}
           </span>
-          <Tooltip content="一键复制 Markdown 效能战报（适合周报/复盘）">
+          <Tooltip :content="copiedDigest ? '已复制 Markdown 效能战报' : '一键复制 Markdown 效能战报（适合周报/复盘）'">
             <Button
               v-if="dashboard"
               variant="secondary"
               size="icon"
-              icon="i-lucide-file-text"
+              :icon="copiedDigest ? 'i-lucide-check' : 'i-lucide-file-text'"
               class="!h-7 !w-7 !rounded-lg"
+              :class="copiedDigest ? '!text-emerald-500 dark:!text-emerald-400' : ''"
               @click="copyWeeklyDigest"
             />
           </Tooltip>
@@ -1016,10 +1080,14 @@ onUnmounted(() => {
             <Button
               variant="secondary"
               size="sm"
-              class="!h-7 !px-2 !rounded-lg font-mono !text-[11px]"
+              class="!h-7 !px-2 !rounded-lg font-mono !text-[11px] min-w-[44px]"
               @click="cycleCurrency"
             >
-              {{ displayCurrency === 'credits' ? 'CR' : displayCurrency === 'usd' ? '$ USD' : '¥ CNY' }}
+              <Transition name="motion-icon" mode="out-in">
+                <span :key="displayCurrency">
+                  {{ displayCurrency === 'credits' ? 'CR' : displayCurrency === 'usd' ? '$ USD' : '¥ CNY' }}
+                </span>
+              </Transition>
             </Button>
           </Tooltip>
           <DialogRoot>
@@ -1128,45 +1196,52 @@ onUnmounted(() => {
             @update:model-value="handleAutoRefreshChange"
           />
           <Button
-            variant="primary"
+            :variant="justFetched ? 'success' : 'primary'"
             size="sm"
-            :icon="loading ? 'i-lucide-loader-2' : 'i-lucide-rocket'"
-            :disabled="loading"
+            :loading="loading"
+            :icon="justFetched ? 'i-lucide-check' : 'i-lucide-rocket'"
             @click="loadData(activeRange, true)"
           >
-            {{ loading ? '抓取中...' : '抓取数据' }}
+            {{ loading ? '抓取中…' : justFetched ? '已更新' : '抓取数据' }}
           </Button>
         </div>
       </div>
 
       <!-- 未登录或错误提示条 -->
-      <div
-        v-if="errorMsg"
-        class="mb-3 px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-3 text-xs"
-        :class="isDark ? 'bg-amber-500/10 border-amber-500/40 text-amber-200' : 'bg-amber-50 border-amber-200 text-amber-800'"
-      >
-        <div class="flex items-center gap-2">
-          <span class="i-lucide-alert-triangle w-4 h-4 shrink-0 text-amber-400" />
-          <span>{{ errorMsg }}</span>
+      <Transition name="motion-banner">
+        <div v-if="errorMsg" class="mb-3">
+          <div class="overflow-hidden">
+            <div
+              class="motion-error-shake px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-3 text-xs"
+              :class="isDark ? 'bg-amber-500/10 border-amber-500/40 text-amber-200' : 'bg-amber-50 border-amber-200 text-amber-800'"
+            >
+              <div class="flex items-center gap-2">
+                <span class="i-lucide-alert-triangle w-4 h-4 shrink-0 text-amber-400" />
+                <span>{{ errorMsg }}</span>
+              </div>
+              <Button v-if="isAuthError" variant="primary" size="sm" @click="handleOpenLogin">去登录 Qoder</Button>
+            </div>
+          </div>
         </div>
-        <Button v-if="isAuthError" variant="primary" size="sm" @click="handleOpenLogin">去登录 Qoder</Button>
-      </div>
+      </Transition>
 
-      <!-- 首次加载骨架屏 -->
-      <div
-        v-if="loading && !dashboard"
-        class="grid gap-2 mb-3"
-        :class="mode === 'sidepanel' ? 'grid-cols-2' : 'grid-cols-3 sm:grid-cols-6'"
-      >
-        <Skeleton v-for="i in 6" :key="i" class="h-[82px] rounded-xl" />
-      </div>
+      <!-- 首次加载骨架屏 ↔ 6 个核心 KPI 指标卡片 -->
+      <Transition name="motion-tab" mode="out-in">
+        <div
+          v-if="loading && !dashboard"
+          key="kpi-skeleton"
+          class="grid gap-2 mb-3"
+          :class="mode === 'sidepanel' ? 'grid-cols-2' : 'grid-cols-3 sm:grid-cols-6'"
+        >
+          <Skeleton v-for="i in 6" :key="i" class="h-[82px] rounded-xl" />
+        </div>
 
-      <!-- 6 个核心 KPI 指标卡片 -->
-      <div
-        v-else
-        class="grid gap-2 mb-2"
-        :class="mode === 'sidepanel' ? 'grid-cols-2' : 'grid-cols-3 sm:grid-cols-6'"
-      >
+        <div
+          v-else
+          key="kpi-cards"
+          class="grid gap-2 mb-2"
+          :class="mode === 'sidepanel' ? 'grid-cols-2' : 'grid-cols-3 sm:grid-cols-6'"
+        >
         <!-- 1. 当日消耗 -->
         <div
           class="relative rounded-xl px-2 py-2 text-center border flex flex-col justify-between"
@@ -1177,7 +1252,7 @@ onUnmounted(() => {
           </Tooltip>
           <div class="flex items-center justify-center gap-1 leading-tight pr-2">
             <span class="text-lg font-bold font-mono text-amber-500">
-              {{ formatNum(dashboard?.kpi.todayCredits) }}
+              {{ formatNum(animTodayCredits) }}
             </span>
             <span
               v-if="sameTimeVsYesterdayPct !== null"
@@ -1197,11 +1272,11 @@ onUnmounted(() => {
             今日 {{ dashboard?.kpi.todayCalls ?? 0 }} 次调用
           </div>
           <div v-if="dashboard?.daySnapshots" class="text-[10px] opacity-75 font-mono leading-snug">
-            <button class="hover:text-amber-500 underline decoration-dotted cursor-pointer bg-transparent border-0 p-0 text-inherit font-inherit" @click="jumpToDay('yesterday')">
+            <button class="apple-pressable inline-block hover:text-amber-500 underline decoration-dotted cursor-pointer bg-transparent border-0 p-0 text-inherit font-inherit" @click="jumpToDay('yesterday')">
               昨{{ formatNum(dashboard.daySnapshots.yesterday.credits) }}
             </button>
             ·
-            <button class="hover:text-amber-500 underline decoration-dotted cursor-pointer bg-transparent border-0 p-0 text-inherit font-inherit" @click="jumpToDay('day-before')">
+            <button class="apple-pressable inline-block hover:text-amber-500 underline decoration-dotted cursor-pointer bg-transparent border-0 p-0 text-inherit font-inherit" @click="jumpToDay('day-before')">
               前{{ formatNum(dashboard.daySnapshots['day-before'].credits) }}
             </button>
           </div>
@@ -1237,6 +1312,7 @@ onUnmounted(() => {
                 stroke="#3b82f6"
                 stroke-width="2.5"
                 stroke-linecap="round"
+                class="apple-ring-stroke"
                 :stroke-dasharray="`${(personalRemainingPct / 100) * 69.1} 69.1`"
               />
               <circle cx="14" cy="14" r="7" fill="none" :stroke="isDark ? '#262152' : '#e0f2fe'" stroke-width="2.5" />
@@ -1248,14 +1324,15 @@ onUnmounted(() => {
                 :stroke="orgPoolRemainingPct <= 10 ? '#f43f5e' : '#06b6d4'"
                 stroke-width="2.5"
                 stroke-linecap="round"
+                class="apple-ring-stroke"
                 :stroke-dasharray="`${(orgPoolRemainingPct / 100) * 44} 44`"
               />
             </svg>
             <span
-              class="text-lg font-bold font-mono leading-tight"
+              class="text-lg font-bold font-mono leading-tight transition-colors duration-[140ms]"
               :class="dashboard?.kpi.isPoolConstrained ? 'text-rose-500' : isDark ? 'text-sky-300' : 'text-sky-600'"
             >
-              {{ formatNum(dashboard?.kpi.effectiveRemainingCredits ?? dashboard?.kpi.remainingCredits) }}
+              {{ formatNum(animRemainingCredits) }}
             </span>
           </div>
           <div class="text-[10px] leading-snug mt-0.5">
@@ -1284,7 +1361,7 @@ onUnmounted(() => {
           </Tooltip>
           <div class="flex items-center justify-center gap-1 leading-tight pr-2">
             <span class="text-lg font-bold font-mono" :class="isDark ? 'text-indigo-200' : 'text-indigo-600'">
-              {{ formatNum(dashboard?.kpi.remainingDailyAvg) }}
+              {{ formatNum(animRemainingDailyAvg) }}
             </span>
             <span
               v-if="dashboard?.kpi.burnRate"
@@ -1319,7 +1396,7 @@ onUnmounted(() => {
             <span class="i-lucide-help-circle w-3 h-3 absolute top-1.5 right-1.5 opacity-45 hover:opacity-100 cursor-help" />
           </Tooltip>
           <div class="text-lg font-bold font-mono leading-tight" :class="isDark ? 'text-indigo-200' : 'text-indigo-600'">
-            {{ formatNum(dashboard?.kpi.dailyMedian) }}
+            {{ formatNum(animDailyMedian) }}
           </div>
           <div class="text-[10px] mt-1 opacity-80 leading-snug">日常水位<br />(日中位数)</div>
         </div>
@@ -1333,7 +1410,7 @@ onUnmounted(() => {
             <span class="i-lucide-help-circle w-3 h-3 absolute top-1.5 right-1.5 opacity-45 hover:opacity-100 cursor-help" />
           </Tooltip>
           <div class="text-lg font-bold font-mono leading-tight" :class="isDark ? 'text-indigo-200' : 'text-indigo-600'">
-            {{ formatNum(dashboard?.kpi.dailyAvg) }}
+            {{ formatNum(animDailyAvg) }}
           </div>
           <div class="text-[10px] opacity-80 leading-snug">活跃日平均</div>
           <svg v-if="dailySparklinePath" viewBox="0 0 100 20" class="w-full h-2.5 mt-0.5 overflow-visible opacity-85">
@@ -1358,16 +1435,16 @@ onUnmounted(() => {
             <div class="h-full w-[25%]" :class="isDark ? 'bg-amber-950/40' : 'bg-amber-200/70'" />
             <div class="h-full w-[15%] rounded-r-sm" :class="isDark ? 'bg-rose-950/50' : 'bg-rose-200/80'" />
             <div
-              class="absolute left-0 top-0.5 bottom-0.5 rounded-sm transition-all duration-500"
+              class="absolute inset-x-0 top-0.5 bottom-0.5 rounded-sm origin-left transition-[transform,background-color] duration-[320ms] ease-[var(--motion-ease-out)]"
               :class="
                 (dashboard?.kpi.usagePercentage ?? 0) > (dashboard?.kpi.cycleElapsedPercentage ?? 0) + 15
                   ? 'bg-amber-500'
                   : 'bg-indigo-500'
               "
-              :style="{ width: `${Math.min(100, dashboard?.kpi.usagePercentage ?? 0)}%` }"
+              :style="{ transform: `scaleX(${Math.min(100, Math.max(0, dashboard?.kpi.usagePercentage ?? 0)) / 100})` }"
             />
             <div
-              class="absolute -top-0.5 -bottom-0.5 w-[2px] bg-cyan-500 shadow-sm z-10"
+              class="absolute -top-0.5 -bottom-0.5 w-[2px] bg-cyan-500 shadow-sm z-10 transition-[left] duration-[320ms] ease-[var(--motion-ease-out)]"
               :style="{ left: `calc(${Math.min(98, dashboard?.kpi.cycleElapsedPercentage ?? 0)}% - 1px)` }"
             />
           </div>
@@ -1376,11 +1453,14 @@ onUnmounted(() => {
           </div>
         </div>
       </div>
+      </Transition>
 
       <!-- 一句话人话诊断条 -->
+      <Transition name="motion-banner">
+      <div v-if="plainSummary" class="mb-2">
+      <div class="overflow-hidden">
       <div
-        v-if="plainSummary"
-        class="mb-2 px-3 py-1.5 rounded-xl border flex items-start gap-2 text-xs leading-snug"
+        class="px-3 py-1.5 rounded-xl border flex items-start gap-2 text-xs leading-snug transition-colors duration-[220ms]"
         :class="
           plainSummary.tone === 'danger'
             ? isDark
@@ -1444,19 +1524,26 @@ onUnmounted(() => {
           </Tooltip>
         </div>
       </div>
+      </div>
+      </div>
+      </Transition>
 
       <!-- 主图表与明细卡片 -->
       <div
-        class="relative rounded-2xl border p-2.5 overflow-hidden"
-        :class="[
-          isDark ? 'bg-[#151230] border-[#292556]' : 'bg-white border-slate-200/90 shadow-sm',
-          loading ? 'qoder-border-beam' : '',
-        ]"
+        class="relative rounded-2xl border p-2.5 overflow-hidden transition-colors duration-[220ms]"
+        :class="isDark ? 'bg-[#151230] border-[#292556]' : 'bg-white border-slate-200/90 shadow-sm'"
       >
+        <!-- GPU 合成 2px 顶边加载进度细条（替代重绘整张卡片的 conic-gradient 光束） -->
+        <Transition name="motion-tab">
+          <div v-if="loading" class="apple-progress-strip absolute top-0 left-0 right-0 z-20" />
+        </Transition>
+
         <!-- 主视图切换 + 上下文控件 -->
         <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-          <div class="flex items-center gap-1.5 min-w-0">
-            <SegmentedControl v-model="activeTab" :options="visibleChartTabOptions" class="!w-auto" />
+          <div class="flex items-center gap-1.5 min-w-0 max-w-full">
+            <div class="overflow-x-auto max-w-full pb-0.5 -mb-0.5">
+              <SegmentedControl v-model="activeTab" :options="visibleChartTabOptions" class="!w-auto" />
+            </div>
             <DropdownMenu align="end">
               <template #trigger>
                 <Button
@@ -1519,8 +1606,11 @@ onUnmounted(() => {
           </div>
         </div>
 
+        <!-- 主视图内容区（刷新期间轻柔降透明，Tab 切换顺滑 crossfade） -->
+        <div class="transition-opacity duration-[140ms]" :class="loading && dashboard ? 'opacity-75' : 'opacity-100'">
+        <Transition name="motion-tab" mode="out-in">
         <!-- Tab 1: 每日趋势图 -->
-        <div v-if="activeTab === 'daily'">
+        <div v-if="activeTab === 'daily'" key="tab-daily">
           <QoderTrendChart
             :points="dailyChartPoints"
             :rate-points="dailyRatePoints"
@@ -1538,7 +1628,7 @@ onUnmounted(() => {
         </div>
 
         <!-- Tab 2: 配速燃尽图 -->
-        <div v-else-if="activeTab === 'burndown'">
+        <div v-else-if="activeTab === 'burndown'" key="tab-burndown">
           <QoderBurndownChart
             :points="dashboard?.burndownSeries ?? []"
             :limit-credits="dashboard?.kpi.limitCredits ?? 0"
@@ -1552,7 +1642,7 @@ onUnmounted(() => {
         </div>
 
         <!-- Tab 3: 明细与会话 -->
-        <div v-else-if="activeTab === 'today-detail'" class="space-y-2.5">
+        <div v-else-if="activeTab === 'today-detail'" key="tab-today-detail" class="space-y-2.5">
           <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
             <div class="flex items-center gap-2 flex-wrap">
               <SegmentedControl v-model="detailViewMode" :options="detailModeOptions" class="!w-auto" />
@@ -1564,6 +1654,7 @@ onUnmounted(() => {
                   placeholder="搜索会话/模型..."
                   clearable
                   class="!w-40 !h-8"
+                  :class="searchPulse ? 'motion-focus-pulse !border-indigo-400' : ''"
                 />
                 <Select
                   v-model="sourceFilter"
@@ -1598,9 +1689,11 @@ onUnmounted(() => {
             </span>
           </div>
 
-          <!-- 流水列表 -->
+          <!-- 流水列表 ↔ 高耗能会话 Top 排行 -->
+          <Transition name="motion-tab" mode="out-in">
           <div
             v-if="detailViewMode === 'list'"
+            key="detail-list"
             class="max-h-[200px] overflow-y-auto rounded-xl border"
             :class="isDark ? 'border-[#292556]' : 'border-slate-200'"
           >
@@ -1666,9 +1759,9 @@ onUnmounted(() => {
             </table>
           </div>
 
-          <!-- 高耗能会话 Top 排行（点击可穿透至流水） -->
           <div
             v-else
+            key="detail-sessions"
             class="max-h-[200px] overflow-y-auto rounded-xl border"
             :class="isDark ? 'border-[#292556]' : 'border-slate-200'"
           >
@@ -1703,7 +1796,7 @@ onUnmounted(() => {
                     </span>
                   </td>
                   <td class="py-1.5 px-2 whitespace-nowrap">
-                    <div class="font-mono text-[11px]" :class="privacyMode ? 'blur-[3px]' : ''">{{ ses.shortId }}</div>
+                    <div class="font-mono text-[11px] transition-[filter] duration-[220ms]" :class="privacyMode ? 'blur-[3px]' : ''">{{ ses.shortId }}</div>
                     <div class="text-[10px] opacity-55">
                       {{ dayjs(ses.firstAt).format('HH:mm') }}–{{ dayjs(ses.lastAt).format('HH:mm') }}
                     </div>
@@ -1724,10 +1817,11 @@ onUnmounted(() => {
               </tbody>
             </table>
           </div>
+          </Transition>
         </div>
 
         <!-- Tab 4: 模型与来源统计 -->
-        <div v-else-if="activeTab === 'today-model'">
+        <div v-else-if="activeTab === 'today-model'" key="tab-today-model">
           <QoderModelRings
             :models="activeDaySnapshot?.modelStats ?? []"
             :sources="activeDaySnapshot?.sourceStats ?? []"
@@ -1742,9 +1836,11 @@ onUnmounted(() => {
         </div>
 
         <!-- Tab 5: 滚动 24h 总量趋势 / 分模型消耗图 -->
-        <div v-else-if="activeTab === 'today-trend'">
+        <div v-else-if="activeTab === 'today-trend'" key="tab-today-trend">
+          <Transition name="motion-tab" mode="out-in">
           <QoderTrendChart
             v-if="hourlyViewMode === 'total'"
+            key="hourly-total"
             :points="hourlyChartPoints"
             :compare-points="yesterdayHourlyComparePoints"
             compare-label="前 24h"
@@ -1762,16 +1858,18 @@ onUnmounted(() => {
           />
           <QoderHourlyModelChart
             v-else
+            key="hourly-by-model"
             :histories="rollingHistories"
             :global-hour-baseline="globalHourBaseline"
             :height="mode === 'popup' ? 200 : 255"
             :is-dark="isDark"
             :currency="displayCurrency"
           />
+          </Transition>
         </div>
 
         <!-- Tab 6: 53周年度热力图 -->
-        <div v-else-if="activeTab === 'heatmap'">
+        <div v-else-if="activeTab === 'heatmap'" key="tab-heatmap">
           <QoderHeatmap
             v-if="dashboard?.heatmap?.items?.length"
             :items="dashboard.heatmap.items"
@@ -1783,12 +1881,12 @@ onUnmounted(() => {
         </div>
 
         <!-- Tab 7: 趣味洞察 -->
-        <div v-else-if="activeTab === 'insights' && dashboard">
+        <div v-else-if="activeTab === 'insights' && dashboard" key="tab-insights">
           <QoderInsightsPanel :dashboard="dashboard" :is-dark="isDark" :currency="displayCurrency" />
         </div>
 
         <!-- Tab 8: 任务归因分解 -->
-        <div v-else-if="activeTab === 'attribution'">
+        <div v-else-if="activeTab === 'attribution'" key="tab-attribution">
           <QoderAttributionPanel
             v-if="dashboard?.attribution"
             :attribution="dashboard.attribution"
@@ -1800,7 +1898,7 @@ onUnmounted(() => {
         </div>
 
         <!-- Tab 9: 速率与倍率 -->
-        <div v-else-if="activeTab === 'rate'">
+        <div v-else-if="activeTab === 'rate'" key="tab-rate">
           <QoderRatePanel
             :histories="rollingHistories"
             :global-hour-baseline="globalHourBaseline"
@@ -1816,7 +1914,7 @@ onUnmounted(() => {
         </div>
 
         <!-- Tab 10: FinOps 智能治理 -->
-        <div v-else-if="activeTab === 'finops' && dashboard">
+        <div v-else-if="activeTab === 'finops' && dashboard" key="tab-finops">
           <QoderFinOpsPanel
             :dashboard="dashboard"
             :is-dark="isDark"
@@ -1831,12 +1929,14 @@ onUnmounted(() => {
         </div>
 
         <!-- Tab 11: AI 效能与 ROI 漏斗 -->
-        <div v-else-if="activeTab === 'roi' && dashboard">
+        <div v-else-if="activeTab === 'roi' && dashboard" key="tab-roi">
           <QoderRoiPanel
             :dashboard="dashboard"
             :is-dark="isDark"
             :currency="displayCurrency"
           />
+        </div>
+        </Transition>
         </div>
       </div>
 
@@ -1898,29 +1998,5 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.qoder-border-beam::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 1.5px;
-  background: conic-gradient(from var(--qoder-beam-angle, 0deg), transparent 65%, #818cf8 82%, #fbbf24 92%, transparent 100%);
-  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  animation: qoder-beam-spin 1.8s linear infinite;
-  pointer-events: none;
-}
-
-@property --qoder-beam-angle {
-  syntax: '<angle>';
-  initial-value: 0deg;
-  inherits: false;
-}
-
-@keyframes qoder-beam-spin {
-  to {
-    --qoder-beam-angle: 360deg;
-  }
-}
+/* QoderDashboard-specific styles are powered by shared tokens in assets/motion.css */
 </style>

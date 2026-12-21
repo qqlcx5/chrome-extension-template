@@ -223,16 +223,21 @@ const xTickIndices = computed(() => {
         stroke-width="1.5"
       />
 
-      <!-- 悬停指示 -->
+      <!-- 悬停指示（合成层平滑跟随） -->
       <line
         v-if="activeCoord"
-        :x1="activeCoord.x"
-        :x2="activeCoord.x"
+        :x1="0"
+        :x2="0"
         :y1="padTop"
         :y2="padTop + plotH"
         stroke="#a5b4fc"
         stroke-width="1"
         stroke-dasharray="2 2"
+        class="pointer-events-none"
+        :style="{
+          transform: `translateX(${activeCoord.x}px)`,
+          transition: 'transform 80ms var(--motion-ease-out)',
+        }"
       />
 
       <!-- 交互热区 -->
@@ -241,7 +246,7 @@ const xTickIndices = computed(() => {
         :key="'hit-' + c.index"
         :x="c.x - plotW / Math.max(1, coords.length) / 2"
         :y="padTop"
-        :width="Math.max(8, plotW / Math.max(1, coords.length))"
+        :width="Math.max(4, plotW / Math.max(1, coords.length))"
         :height="plotH"
         fill="transparent"
         class="cursor-pointer"
