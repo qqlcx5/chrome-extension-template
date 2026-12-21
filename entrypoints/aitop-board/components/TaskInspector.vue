@@ -16,6 +16,7 @@ import {
 } from '@/services/aitop/source';
 import { buildAiDevContextPack, loadAitmsExportContext } from '@/services/aitop/aiContextPack';
 import type { ReconcileItem, WriteCheck } from '@/services/aitop/writable';
+import ScheduleHoursPanel from './ScheduleHoursPanel.vue';
 
 export type InspectorTab = 'detail' | 'reconcile';
 
@@ -30,8 +31,11 @@ const props = defineProps<{
   tomorrowStr: string;
   localHours: number;
   remoteHours: number;
+  localHoursOfDate?: (date: string) => number;
   writeCheck?: WriteCheck;
+  writeCheckOfDate?: (date: string, hours: number) => WriteCheck;
   writing?: boolean;
+  isWritingDate?: (date: string) => boolean;
   savingPlanHours?: boolean;
   savingSolution?: boolean;
   snoozed?: boolean;
@@ -56,8 +60,12 @@ const emit = defineEmits<{
   (e: 'toggleSnooze'): void;
   (e: 'appetite', hours: number): void;
   (e: 'log', delta: number): void;
+  (e: 'setLocalHours', payload: { date: string; hours: number }): void;
   (e: 'write'): void;
+  (e: 'writeDateHours', payload: { date: string; hours: number }): void;
   (e: 'clearHours'): void;
+  (e: 'clearDateHours', date: string): void;
+  (e: 'saveDates', payload: { planStart?: string; planEnd?: string; planHours?: number | null; actualStart?: string; actualEnd?: string }): void;
   (e: 'updatePlanHours', hours: number): void;
   (e: 'updateSolution', solution: string): void;
   (e: 'reason', text: string): void;
@@ -67,6 +75,7 @@ const emit = defineEmits<{
   (e: 'openExternal'): void;
   (e: 'toggleTimer'): void;
   (e: 'finishTimer'): void;
+  (e: 'startWorking'): void;
   (e: 'copyPending'): void;
   (e: 'writeRow', row: ReconcileItem): void;
   (e: 'dismissRow', row: ReconcileItem): void;
@@ -99,6 +108,17 @@ const severityVariant = computed(() =>
 );
 
 const copiedForAi = ref(false);
+const copiedKey = ref(false);
+
+async function copyItemKey(withTitle = false) {
+  if (!props.item) return;
+  const text = withTitle ? `${props.item.key} ${props.item.name}` : props.item.key;
+  try {
+    await navigator.clipboard.writeText(text);
+    copiedKey.value = true;
+    setTimeout(() => (copiedKey.value = false), 1400);
+  } catch {}
+}
 
 async function copyItemForAi() {
   if (!props.item) return;
@@ -352,7 +372,6 @@ const attachments = computed(() => detailData.value?.attachments ?? []);
 const imageAttachments = computed(() => attachments.value.filter((a) => a.isImage));
 const fileAttachments = computed(() => attachments.value.filter((a) => !a.isImage));
 const lightboxImage = ref<{ url: string; name: string } | null>(null);
-const scheduleEditOpen = ref(false);
 
 const scheduleSummaryText = computed(() => {
   if (!props.entry) return '未排期';
@@ -405,7 +424,6 @@ watch(
   () => props.item?.objectId,
   (id) => {
     solutionSaveError.value = '';
-    scheduleEditOpen.value = false;
     if (!id) {
       detailData.value = null;
       commentsData.value = [];
@@ -429,11 +447,23 @@ watch(
       <!-- Left: Status + Focus Timer (Clean single-purpose detail bar) -->
       <div class="flex flex-wrap items-center gap-2">
         <template v-if="item">
+          <Tooltip v-if="statusBlocked || !timerRunning" content="一键开干：自动排入今天 + 扭转至处理中 + 启动专注计时">
+            <Button
+              variant="primary"
+              size="sm"
+              icon="i-lucide-rocket"
+              class="!h-7 !rounded-lg !px-2.5 !text-[11px]"
+              @click="emit('startWorking')"
+            >
+              一键开干
+            </Button>
+          </Tooltip>
           <Button
-            :variant="statusBlocked ? 'primary' : 'secondary'"
+            :variant="statusBlocked ? 'secondary' : 'secondary'"
             size="sm"
             icon="i-lucide-git-branch"
             class="!h-7 !rounded-lg !px-2.5 !text-[11px]"
+            :class="statusBlocked ? '!border-amber-300 !bg-amber-50 !text-amber-800 dark:!border-amber-500/35 dark:!bg-amber-500/15 dark:!text-amber-300' : ''"
             @click="emit('transition')"
           >
             {{ item.status }}
@@ -560,7 +590,16 @@ watch(
             <!-- Header Badges & Full Title -->
             <div>
               <div class="flex flex-wrap items-center gap-1.5">
-                <span class="font-mono text-xs font-semibold text-indigo-600 dark:text-indigo-300">{{ item.key }}</span>
+                <Tooltip content="点击复制单号（Shift+点击 复制单号+标题）">
+                  <button
+                    type="button"
+                    class="inline-flex items-center gap-1 rounded px-1 py-0.5 font-mono text-xs font-semibold text-indigo-600 transition-colors hover:bg-indigo-500/10 dark:text-indigo-300"
+                    @click="copyItemKey($event.shiftKey)"
+                  >
+                    <span>{{ item.key }}</span>
+                    <i :class="copiedKey ? 'i-lucide-check text-emerald-500' : 'i-lucide-copy opacity-45'" class="h-3 w-3" />
+                  </button>
+                </Tooltip>
                 <Badge :variant="isDefect(item) ? 'destructive' : 'indigo'" class="!px-1.5 !py-0 !text-[10px]">
                   {{ item.itemType }}
                 </Badge>
@@ -733,6 +772,26 @@ watch(
                   </span>
                 </a>
               </div>
+            </div>
+
+            <!-- Unified Plan/Actual Dates + Per-Day Man-Hours Ledger (AITOP Native Parity) -->
+            <div class="border-t border-slate-200/70 pt-4 dark:border-white/[0.07]">
+              <ScheduleHoursPanel
+                :item="item"
+                :selected-date="selectedDate"
+                :today-str="todayStr"
+                :local-hours-of-date="(d) => localHoursOfDate ? localHoursOfDate(d) : (d === selectedDate ? localHours : 0)"
+                :write-check-of-date="(d, h) => writeCheckOfDate ? writeCheckOfDate(d, h) : (writeCheck ?? { ok: false, reason: '校验未就绪' })"
+                :is-writing-date="(d) => isWritingDate ? isWritingDate(d) : (d === selectedDate && !!writing)"
+                :saving-dates="savingPlanHours"
+                :status-blocked="statusBlocked"
+                :required-status="requiredStatus"
+                @save-dates="emit('saveDates', $event)"
+                @set-local-hours="emit('setLocalHours', $event)"
+                @write-date-hours="emit('writeDateHours', $event)"
+                @clear-date-hours="emit('clearDateHours', $event)"
+                @transition="emit('transition')"
+              />
             </div>
 
             <!-- Compact Note & Optional Handoff (Only expands SBAR box when content exists) -->
@@ -1025,24 +1084,13 @@ watch(
               <p v-else class="mt-1 text-[11px] opacity-45">暂无远端登记记录</p>
             </div>
 
-            <!-- Section 2: Progressive Disclosure Local Schedule Card -->
+            <!-- Section 2: Local Schedule Card (Always Expanded) -->
             <div class="mt-3.5 rounded-xl border border-slate-200/80 bg-white/85 p-3 dark:border-white/[0.08] dark:bg-white/[0.03]">
-              <div class="flex items-center justify-between gap-2">
-                <div class="min-w-0">
-                  <div class="text-[10px] font-semibold tracking-wide text-slate-400 uppercase">本地排期</div>
-                  <div class="mt-0.5 truncate font-mono text-xs font-semibold text-slate-800 dark:text-slate-100">
-                    {{ scheduleSummaryText }}
-                  </div>
+              <div class="min-w-0">
+                <div class="text-[10px] font-semibold tracking-wide text-slate-400 uppercase">本地排期</div>
+                <div class="mt-0.5 truncate font-mono text-xs font-semibold text-slate-800 dark:text-slate-100">
+                  {{ scheduleSummaryText }}
                 </div>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  :icon="scheduleEditOpen ? 'i-lucide-chevron-up' : 'i-lucide-sliders-horizontal'"
-                  class="!h-6 shrink-0 !rounded-md !px-2 !text-[10.5px]"
-                  @click="scheduleEditOpen = !scheduleEditOpen"
-                >
-                  {{ scheduleEditOpen ? '收起' : '调整' }}
-                </Button>
               </div>
 
               <!-- High-frequency 3 quick actions -->
@@ -1084,27 +1132,31 @@ watch(
                 </Button>
               </div>
 
-              <!-- Progressive Disclosure Advanced Controls -->
-              <div v-if="scheduleEditOpen" class="mt-3 space-y-2.5 border-t border-slate-200/70 pt-2.5 dark:border-white/[0.07]">
+              <!-- Direct Schedule Controls (No Collapse) -->
+              <div class="mt-3 space-y-2.5 border-t border-slate-200/70 pt-2.5 dark:border-white/[0.07]">
                 <template v-if="entry">
                   <div class="space-y-1.5">
                     <div class="flex items-center justify-between gap-2">
                       <span class="shrink-0 text-[11px] opacity-60">开始日</span>
-                      <Select
-                        :model-value="entry.date"
-                        :options="DATE_SELECT_OPTIONS"
-                        class="!h-7 w-[160px] !text-[11px]"
-                        @update:model-value="(v) => v && handleStartDateSelect(String(v))"
-                      />
+                      <div class="w-[156px]">
+                        <Select
+                          :model-value="entry.date"
+                          :options="DATE_SELECT_OPTIONS"
+                          trigger-class="!h-7 !text-[11px]"
+                          @update:model-value="(v) => v && handleStartDateSelect(String(v))"
+                        />
+                      </div>
                     </div>
                     <div class="flex items-center justify-between gap-2">
                       <span class="shrink-0 text-[11px] opacity-60">结束日</span>
-                      <Select
-                        :model-value="entryEnd"
-                        :options="DATE_SELECT_OPTIONS"
-                        class="!h-7 w-[160px] !text-[11px]"
-                        @update:model-value="(v) => v && handleEndDateSelect(String(v))"
-                      />
+                      <div class="w-[156px]">
+                        <Select
+                          :model-value="entryEnd"
+                          :options="DATE_SELECT_OPTIONS"
+                          trigger-class="!h-7 !text-[11px]"
+                          @update:model-value="(v) => v && handleEndDateSelect(String(v))"
+                        />
+                      </div>
                     </div>
                   </div>
 
@@ -1133,9 +1185,10 @@ watch(
                     size="sm"
                     icon="i-lucide-cloud-upload"
                     class="w-full !h-7 !rounded-lg !text-[11px]"
+                    :disabled="savingPlanHours"
                     @click="emit('writeSchedule', { startDate: entry.date, endDate: entryEnd, hours: entry.appetite })"
                   >
-                    将此排期同步写回 AITOP
+                    {{ savingPlanHours ? '写回中…' : '将此排期同步写回 AITOP' }}
                   </Button>
                 </template>
 

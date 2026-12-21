@@ -72,12 +72,14 @@ const props = defineProps<{
   hoursAvailable: boolean;
   copied: boolean;
   writingAll: boolean;
+  gapCount?: number;
   batchRunning?: boolean;
   savingPlanHours: boolean;
   savingSolution: boolean;
   isSnoozed: (objectId: string) => boolean;
   needsTransition: (item: AitopItem) => boolean;
   localHours: (objectId: string) => number;
+  localHoursOfDate: (objectId: string, date: string) => number;
   remoteHours: (item: AitopItem) => number;
   writeCheck: (item: AitopItem, date: string, hours: number) => WriteCheck;
   isWriting: (objectId: string, date: string) => boolean;
@@ -108,8 +110,12 @@ const emit = defineEmits<{
   (e: 'toggleSnooze', objectId: string): void;
   (e: 'appetite', payload: { objectId: string; hours: number }): void;
   (e: 'log', payload: { objectId: string; delta: number }): void;
+  (e: 'setLocalHours', payload: { objectId: string; date: string; hours: number }): void;
   (e: 'write', objectId: string): void;
+  (e: 'writeDateHours', payload: { objectId: string; date: string; hours: number }): void;
   (e: 'clearHours', objectId: string): void;
+  (e: 'clearDateHours', payload: { objectId: string; date: string }): void;
+  (e: 'saveDates', payload: { objectId: string; data: { planStart?: string; planEnd?: string; planHours?: number | null; actualStart?: string; actualEnd?: string } }): void;
   (e: 'updatePlanHours', payload: { objectId: string; hours: number }): void;
   (e: 'updateSolution', payload: { objectId: string; solution: string }): void;
   (e: 'reason', payload: { objectId: string; text: string }): void;
@@ -119,6 +125,9 @@ const emit = defineEmits<{
   (e: 'openExternal', key: string): void;
   (e: 'copyDay', mode: 'keys' | 'ai' | 'report'): void;
   (e: 'openShutdown'): void;
+  (e: 'writeAll'): void;
+  (e: 'startWorking', item: AitopItem): void;
+  (e: 'copyKey', payload: { item: AitopItem; withTitle?: boolean }): void;
   (e: 'openBatchTransition', items: AitopItem[]): void;
   (e: 'batchPlanDate', payload: { objectIds: string[]; date: string }): void;
   (e: 'batchUnplan', objectIds: string[]): void;
@@ -131,8 +140,26 @@ const emit = defineEmits<{
 
 const scope = ref<TableScope>('today');
 const drawerOpen = ref(false);
-const doneArchiveOpen = ref(false);
+const readyToCloseOnly = ref(false);
 const selectMode = ref(false);
+
+const nextMondayStr = computed(() => {
+  const d = dayjs(props.todayStr);
+  const offset = (8 - d.day()) % 7 || 7;
+  return d.add(offset, 'day').format('YYYY-MM-DD');
+});
+
+function rowScheduleMenu(e: BoardEntry) {
+  return [
+    { label: '排到今天', icon: 'i-lucide-calendar-check', onSelect: () => emit('planTo', { objectId: e.item.objectId, date: props.todayStr }) },
+    { label: '排到明天', icon: 'i-lucide-calendar-arrow-up', onSelect: () => emit('planTo', { objectId: e.item.objectId, date: props.tomorrowStr }) },
+    { label: `顺延下一工作日 (${nextWorkdayAfterSelected.value.slice(5)})`, icon: 'i-lucide-fast-forward', onSelect: () => emit('planTo', { objectId: e.item.objectId, date: nextWorkdayAfterSelected.value }) },
+    { label: `排到下周一 (${nextMondayStr.value.slice(5)})`, icon: 'i-lucide-calendar', onSelect: () => emit('planTo', { objectId: e.item.objectId, date: nextMondayStr.value }) },
+    ...(e.entry
+      ? [{ label: '移出排期', icon: 'i-lucide-calendar-x', onSelect: () => emit('unplan', e.item.objectId) }]
+      : []),
+  ];
+}
 const batch = useBatchSelection();
 const { isCocked, toggleCock, getCockedNote } = useCockedStrips();
 const cohortRequest = ref<CohortBatchRequest | null>(null);
@@ -221,6 +248,7 @@ const GROUP_STYLE: Record<TableGroup['tone'], { text: string; dot: string }> = {
 };
 
 function matchesSearchAndKind(item: AitopItem): boolean {
+  if (readyToCloseOnly.value && totalLoggedOf(item) <= 0) return false;
   if (props.backlogKind === 'defect' && !isDefect(item)) return false;
   if (props.backlogKind === 'task' && isDefect(item)) return false;
   const q = (props.searchQuery ?? '').trim().toLowerCase();
@@ -229,6 +257,24 @@ function matchesSearchAndKind(item: AitopItem): boolean {
     .toLowerCase()
     .includes(q);
 }
+
+const readyToCloseCount = computed(() => {
+  const seen = new Set<string>();
+  let n = 0;
+  for (const e of props.selectedEntries) {
+    if (seen.has(e.item.objectId)) continue;
+    seen.add(e.item.objectId);
+    if (totalLoggedOf(e.item) > 0) n++;
+  }
+  for (const g of props.backlogGroups) {
+    for (const e of g.items) {
+      if (seen.has(e.item.objectId)) continue;
+      seen.add(e.item.objectId);
+      if (totalLoggedOf(e.item) > 0) n++;
+    }
+  }
+  return n;
+});
 
 const visibleGroups = computed<TableGroup[]>(() => {
   const out: TableGroup[] = [];
@@ -260,12 +306,14 @@ const visibleGroups = computed<TableGroup[]>(() => {
 
   if (scope.value === 'backlog' || scope.value === 'all') {
     for (const g of props.backlogGroups) {
+      const filtered = readyToCloseOnly.value ? g.items.filter((e) => totalLoggedOf(e.item) > 0) : g.items;
+      if (!filtered.length) continue;
       out.push({
         key: `backlog-${g.key}`,
         label: g.label,
         tone: g.tone,
         isTodayGroup: false,
-        items: g.items.slice(0, 80),
+        items: filtered.slice(0, 80),
         hours: g.hours,
       });
     }
@@ -339,6 +387,8 @@ function stepPeek(delta: -1 | 1) {
 }
 
 useEventListener(window, 'keydown', (e: KeyboardEvent) => {
+  const target = e.target as HTMLElement | null;
+  const inInput = target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.isContentEditable;
   if (e.key === 'Escape') {
     if (drawerOpen.value) {
       drawerOpen.value = false;
@@ -347,8 +397,33 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
     if (selectMode.value || batch.count.value > 0) {
       exitSelectMode();
     }
+    return;
+  }
+  if (e.key === ' ' && !inInput && props.selectedEntry) {
+    e.preventDefault();
+    drawerOpen.value = !drawerOpen.value;
   }
 });
+
+function totalLoggedOf(item: AitopItem): number {
+  const sum = (item.manHours ?? []).reduce((a, r) => a + (r.hours || 0), 0);
+  return Math.round(Math.max(sum, item.doneHours ?? 0, props.localHours(item.objectId)) * 10) / 10;
+}
+
+function isLooksDone(item: AitopItem): boolean {
+  if (isClosed(item)) return false;
+  const logged = totalLoggedOf(item);
+  if (logged <= 0) return false;
+  const est = item.planHours ?? item.aiHours ?? 0;
+  return est <= 0 || logged >= est;
+}
+
+function onInlineHoursChange(objectId: string, raw: string) {
+  const v = Number(raw);
+  if (!Number.isFinite(v)) return;
+  const clamped = Math.max(0, Math.min(12, Math.round(v * 10) / 10));
+  emit('setLocalHours', { objectId, date: props.selectedDate, hours: clamped });
+}
 
 function scheduleLabelOf(e: BoardEntry): { text: string; tone: 'indigo' | 'amber' | 'slate' } {
   if (!e.entry) return { text: '未排期', tone: 'slate' };
@@ -623,6 +698,21 @@ const activeTimerItem = computed(() =>
             <i class="i-lucide-check-square h-3 w-3" />
             任务 {{ backlogCountsByKind.task }}
           </button>
+          <button
+            v-if="readyToCloseCount > 0"
+            type="button"
+            class="inline-flex h-7 items-center gap-1 rounded-lg px-2 font-mono text-[11px] font-medium transition-colors"
+            :class="
+              readyToCloseOnly
+                ? 'bg-emerald-600 text-white'
+                : 'bg-emerald-500/12 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300'
+            "
+            title="一键筛出所有已登工时的待收尾事项"
+            @click="readyToCloseOnly = !readyToCloseOnly"
+          >
+            <i class="i-lucide-check-circle-2 h-3 w-3" />
+            待收尾 {{ readyToCloseCount }}
+          </button>
         </div>
 
         <!-- State Filter Pills (visible in backlog/all scope) -->
@@ -648,8 +738,19 @@ const activeTimerItem = computed(() =>
         </div>
       </div>
 
-      <!-- Right: Sort + On-Demand Multi-Select + Export -->
+      <!-- Right: Quick Writeback + Sort + On-Demand Multi-Select + Export -->
       <div class="flex shrink-0 items-center gap-1.5">
+        <Button
+          v-if="(gapCount ?? 0) > 0"
+          variant="primary"
+          size="sm"
+          icon="i-lucide-cloud-upload"
+          class="!h-7 !rounded-lg !px-2.5 !text-[11px]"
+          :disabled="writingAll"
+          @click="emit('writeAll')"
+        >
+          {{ writingAll ? '写回中…' : `一键写回 (${gapCount})` }}
+        </Button>
         <div v-if="scope !== 'today'" class="w-[96px]">
           <Select
             :model-value="backlogSort"
@@ -776,8 +877,8 @@ const activeTimerItem = computed(() =>
                 <i class="i-lucide-check h-3 w-3" />
               </span>
 
-              <!-- Col 1: Key & Type -->
-              <div class="flex w-[144px] shrink-0 items-center gap-2">
+              <!-- Col 1: Key (click to copy) & Type -->
+              <div class="flex w-[144px] shrink-0 items-center gap-2" @click.stop>
                 <span
                   class="h-2 w-2 shrink-0 rounded-full"
                   :class="
@@ -788,9 +889,14 @@ const activeTimerItem = computed(() =>
                         : 'bg-indigo-500'
                   "
                 />
-                <span class="truncate font-mono text-[11.5px] font-semibold text-slate-600 dark:text-slate-300">
+                <button
+                  type="button"
+                  class="truncate rounded px-1 py-0.5 font-mono text-[11.5px] font-semibold text-slate-600 transition-colors hover:bg-indigo-500/10 hover:text-indigo-600 dark:text-slate-300 dark:hover:text-indigo-300"
+                  title="点击复制单号（Shift+点击 复制单号+标题）"
+                  @click="emit('copyKey', { item: e.item, withTitle: $event.shiftKey })"
+                >
                   {{ e.item.key }}
-                </span>
+                </button>
               </div>
 
               <!-- Col 2: Full Title + Rich Badges -->
@@ -805,6 +911,21 @@ const activeTimerItem = computed(() =>
                     class="!px-1.5 !py-0 !text-[9.5px]"
                   >
                     {{ e.item.severity }}
+                  </Badge>
+                  <Badge
+                    v-if="isLooksDone(e.item)"
+                    variant="success"
+                    class="!px-1.5 !py-0 !text-[9.5px]"
+                    title="已有工时记录或已达到预估工时，可直接扭转完成"
+                  >
+                    已登 {{ totalLoggedOf(e.item) }}h · 可收尾
+                  </Badge>
+                  <Badge
+                    v-else-if="totalLoggedOf(e.item) > 0"
+                    variant="indigo"
+                    class="font-mono !px-1.5 !py-0 !text-[9.5px]"
+                  >
+                    已登 {{ totalLoggedOf(e.item) }}h
                   </Badge>
                   <Badge v-if="e.item.defectType" variant="secondary" class="!px-1.5 !py-0 !text-[9.5px]">
                     {{ e.item.defectType }}
@@ -850,54 +971,68 @@ const activeTimerItem = computed(() =>
                 </span>
               </div>
 
-              <!-- Col 5: Schedule (Inline Plan / Postpone / Unplan) -->
-              <div class="flex w-[152px] shrink-0 items-center gap-1" @click.stop>
-                <span
-                  class="truncate rounded-md px-1.5 py-0.5 font-mono text-[10.5px] tabular-nums"
-                  :class="
-                    scheduleLabelOf(e).tone === 'indigo'
-                      ? 'bg-indigo-500/10 font-medium text-indigo-700 dark:text-indigo-300'
-                      : scheduleLabelOf(e).tone === 'amber'
-                        ? 'bg-amber-500/12 font-medium text-amber-700 dark:text-amber-300'
-                        : 'text-slate-400 dark:text-slate-500'
-                  "
-                >
-                  {{ scheduleLabelOf(e).text }}
-                </span>
+              <!-- Col 5: Schedule (Clickable Inline Reschedule Menu + Remote Plan Dates) -->
+              <div class="flex w-[164px] shrink-0 flex-col gap-0.5" @click.stop>
+                <div class="flex items-center gap-1">
+                  <DropdownMenu :items="rowScheduleMenu(e)" align="start">
+                    <button
+                      type="button"
+                      class="truncate rounded-md px-1.5 py-0.5 font-mono text-[10.5px] transition-colors hover:ring-1 hover:ring-indigo-400/50 tabular-nums"
+                      :class="
+                        scheduleLabelOf(e).tone === 'indigo'
+                          ? 'bg-indigo-500/10 font-medium text-indigo-700 dark:text-indigo-300'
+                          : scheduleLabelOf(e).tone === 'amber'
+                            ? 'bg-amber-500/12 font-medium text-amber-700 dark:text-amber-300'
+                            : 'bg-slate-100 text-slate-500 hover:text-slate-800 dark:bg-white/[0.06] dark:text-slate-400'
+                      "
+                      title="点击快速改期（今天/明天/下周一/移出）"
+                    >
+                      {{ scheduleLabelOf(e).text }} ▾
+                    </button>
+                  </DropdownMenu>
 
-                <Tooltip v-if="!g.isTodayGroup" :content="`排入${targetDateLabel}`">
-                  <Button
-                    variant="secondary"
-                    size="icon-sm"
-                    icon="i-lucide-plus"
-                    class="!h-6 !w-6 shrink-0 !rounded-md"
-                    @click="emit('planTo', { objectId: e.item.objectId, date: selectedDate })"
-                  />
-                </Tooltip>
-                <template v-else>
-                  <Tooltip :content="`顺延到下一工作日 (${nextWorkdayAfterSelected.slice(5)})`">
+                  <Tooltip v-if="!g.isTodayGroup" :content="`排入${targetDateLabel}`">
                     <Button
-                      variant="ghost"
+                      variant="secondary"
                       size="icon-sm"
-                      icon="i-lucide-calendar-arrow-up"
-                      class="!h-6 !w-6 shrink-0 opacity-60 hover:opacity-100"
-                      @click="emit('planTo', { objectId: e.item.objectId, date: nextWorkdayAfterSelected })"
+                      icon="i-lucide-plus"
+                      class="!h-6 !w-6 shrink-0 !rounded-md"
+                      @click="emit('planTo', { objectId: e.item.objectId, date: selectedDate })"
                     />
                   </Tooltip>
-                  <Tooltip content="移出当日排期">
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      icon="i-lucide-x"
-                      class="!h-6 !w-6 shrink-0 opacity-60 hover:!text-rose-500 hover:opacity-100"
-                      @click="emit('unplan', e.item.objectId)"
-                    />
-                  </Tooltip>
-                </template>
+                  <template v-else>
+                    <Tooltip :content="`顺延到下一工作日 (${nextWorkdayAfterSelected.slice(5)})`">
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        icon="i-lucide-calendar-arrow-up"
+                        class="!h-6 !w-6 shrink-0 opacity-60 hover:opacity-100"
+                        @click="emit('planTo', { objectId: e.item.objectId, date: nextWorkdayAfterSelected })"
+                      />
+                    </Tooltip>
+                    <Tooltip content="移出当日排期">
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        icon="i-lucide-x"
+                        class="!h-6 !w-6 shrink-0 opacity-60 hover:!text-rose-500 hover:opacity-100"
+                        @click="emit('unplan', e.item.objectId)"
+                      />
+                    </Tooltip>
+                  </template>
+                </div>
+                <span
+                  v-if="e.item.planStart || e.item.planEnd"
+                  class="cursor-pointer truncate pl-1 font-mono text-[9.5px] opacity-50 hover:opacity-90"
+                  title="AITOP 原单计划起止（点击打开详情修改）"
+                  @click="openPeek(e.item.objectId)"
+                >
+                  原排 {{ e.item.planStart?.slice(5) ?? '-' }}~{{ e.item.planEnd?.slice(5) ?? '-' }}
+                </span>
               </div>
 
-              <!-- Col 6: Time Log Stepper + Writeback + Remaining -->
-              <div class="flex w-[176px] shrink-0 items-center gap-1.5" @click.stop>
+              <!-- Col 6: Time Log Direct Input + Stepper + Writeback -->
+              <div class="flex w-[184px] shrink-0 items-center gap-1.5" @click.stop>
                 <div class="flex items-center rounded-md border border-slate-200/80 bg-slate-50/90 dark:border-white/[0.1] dark:bg-white/[0.04]">
                   <button
                     type="button"
@@ -907,13 +1042,17 @@ const activeTimerItem = computed(() =>
                   >
                     -
                   </button>
-                  <span
-                    class="min-w-[30px] text-center font-mono text-[11px] font-semibold tabular-nums"
-                    :class="localHours(e.item.objectId) > 0 ? 'text-indigo-600 dark:text-indigo-300' : 'opacity-50'"
-                    :title="`本地 ${localHours(e.item.objectId)}h / AITOP ${remoteHours(e.item)}h`"
-                  >
-                    {{ localHours(e.item.objectId) }}h
-                  </span>
+                  <input
+                    :value="localHours(e.item.objectId)"
+                    type="number"
+                    step="0.5"
+                    min="0"
+                    max="12"
+                    class="h-6 w-11 bg-transparent text-center font-mono text-[11px] font-semibold outline-none tabular-nums"
+                    :class="localHours(e.item.objectId) > 0 ? 'text-indigo-600 dark:text-indigo-300' : 'opacity-55'"
+                    :title="`直接输入精确工时（0-12h 一位小数）；AITOP 已登 ${remoteHours(e.item)}h`"
+                    @change="onInlineHoursChange(e.item.objectId, ($event.target as HTMLInputElement).value)"
+                  />
                   <button
                     type="button"
                     class="px-1.5 py-0.5 font-mono text-[11px] opacity-65 hover:text-indigo-600 hover:opacity-100"
@@ -947,8 +1086,17 @@ const activeTimerItem = computed(() =>
                 </span>
               </div>
 
-              <!-- Col 7: Quick Utilities -->
-              <div class="flex w-[74px] shrink-0 items-center justify-end gap-0.5" @click.stop>
+              <!-- Col 7: Quick Utilities (Start Working + Cock + Snooze + External) -->
+              <div class="flex w-[96px] shrink-0 items-center justify-end gap-0.5" @click.stop>
+                <Tooltip content="一键开干：排今天 + 自动扭转处理中 + 开启计时">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    icon="i-lucide-rocket"
+                    class="!h-6 !w-6 opacity-50 hover:!text-indigo-600 hover:opacity-100"
+                    @click="emit('startWorking', e.item)"
+                  />
+                </Tooltip>
                 <Tooltip
                   v-if="!popup"
                   :content="isCocked(e.item.objectId) ? '已标记歪斜锚点（点击归位）' : '标记歪斜锚点'"
@@ -1031,18 +1179,13 @@ const activeTimerItem = computed(() =>
         </div>
       </div>
 
-      <!-- Collapsed Done Archive -->
+      <!-- Done Archive (Always Expanded) -->
       <div v-if="scope === 'today' && doneItems.length" class="mt-4 border-t border-slate-200/70 pt-3 dark:border-white/[0.07]">
         <div class="flex items-center justify-between gap-2 px-1">
-          <button
-            type="button"
-            class="flex items-center gap-1.5 text-xs font-semibold text-emerald-600 hover:opacity-80 dark:text-emerald-400"
-            @click="doneArchiveOpen = !doneArchiveOpen"
-          >
-            <i :class="doneArchiveOpen ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'" class="h-3.5 w-3.5" />
+          <span class="flex items-center gap-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
             <i class="i-lucide-check-circle-2 h-3.5 w-3.5" />
             <span>已完成归档 ({{ doneItems.length }})</span>
-          </button>
+          </span>
           <Button
             v-if="donePlannedIds.length > 0"
             variant="ghost"
@@ -1053,7 +1196,7 @@ const activeTimerItem = computed(() =>
             清残留排期 ({{ donePlannedIds.length }})
           </Button>
         </div>
-        <div v-if="doneArchiveOpen" class="mt-2 divide-y divide-slate-200/60 overflow-hidden rounded-xl border border-slate-200/70 bg-white/75 dark:divide-white/[0.06] dark:border-white/[0.06] dark:bg-white/[0.02]">
+        <div class="mt-2 divide-y divide-slate-200/60 overflow-hidden rounded-xl border border-slate-200/70 bg-white/75 dark:divide-white/[0.06] dark:border-white/[0.06] dark:bg-white/[0.02]">
           <div
             v-for="d in doneItems.slice(0, 20)"
             :key="d.objectId"
@@ -1113,9 +1256,12 @@ const activeTimerItem = computed(() =>
               :today-str="todayStr"
               :tomorrow-str="tomorrowStr"
               :local-hours="localHours(selectedEntry.item.objectId)"
+              :local-hours-of-date="(d) => selectedEntry ? localHoursOfDate(selectedEntry.item.objectId, d) : 0"
               :remote-hours="remoteHours(selectedEntry.item)"
               :write-check="writeCheck(selectedEntry.item, selectedDate, localHours(selectedEntry.item.objectId))"
+              :write-check-of-date="(d, h) => selectedEntry ? writeCheck(selectedEntry.item, d, h) : { ok: false, reason: '未选中事项' }"
               :writing="isWriting(selectedEntry.item.objectId, selectedDate)"
+              :is-writing-date="(d) => selectedEntry ? isWriting(selectedEntry.item.objectId, d) : false"
               :saving-plan-hours="savingPlanHours"
               :saving-solution="savingSolution"
               :snoozed="isSnoozed(selectedEntry.item.objectId)"
@@ -1136,8 +1282,12 @@ const activeTimerItem = computed(() =>
               @toggle-snooze="selectedEntry && emit('toggleSnooze', selectedEntry.item.objectId)"
               @appetite="(hours) => selectedEntry && emit('appetite', { objectId: selectedEntry.item.objectId, hours })"
               @log="(delta) => selectedEntry && emit('log', { objectId: selectedEntry.item.objectId, delta })"
+              @set-local-hours="({ date, hours }) => selectedEntry && emit('setLocalHours', { objectId: selectedEntry.item.objectId, date, hours })"
               @write="selectedEntry && emit('write', selectedEntry.item.objectId)"
+              @write-date-hours="({ date, hours }) => selectedEntry && emit('writeDateHours', { objectId: selectedEntry.item.objectId, date, hours })"
               @clear-hours="selectedEntry && emit('clearHours', selectedEntry.item.objectId)"
+              @clear-date-hours="(date) => selectedEntry && emit('clearDateHours', { objectId: selectedEntry.item.objectId, date })"
+              @save-dates="(data) => selectedEntry && emit('saveDates', { objectId: selectedEntry.item.objectId, data })"
               @update-plan-hours="(hours) => selectedEntry && emit('updatePlanHours', { objectId: selectedEntry.item.objectId, hours })"
               @update-solution="(solution) => selectedEntry && emit('updateSolution', { objectId: selectedEntry.item.objectId, solution })"
               @reason="(text) => selectedEntry && emit('reason', { objectId: selectedEntry.item.objectId, text })"
@@ -1147,6 +1297,7 @@ const activeTimerItem = computed(() =>
               @open-external="selectedEntry && emit('openExternal', selectedEntry.item.key)"
               @toggle-timer="handleToggleFocusTimer"
               @finish-timer="handleFinishFocusTimer"
+              @start-working="selectedEntry && emit('startWorking', selectedEntry.item)"
             />
           </div>
         </div>

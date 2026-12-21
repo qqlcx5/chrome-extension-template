@@ -151,6 +151,95 @@ export function useBoardActions(deps: {
     return res.ok;
   }
 
+  async function updateItemDates(
+    objectId: string,
+    input: {
+      planStart?: string;
+      planEnd?: string;
+      planHours?: number | null;
+      actualStart?: string;
+      actualEnd?: string;
+    },
+  ): Promise<boolean> {
+    const item = deps.byId.value.get(objectId);
+    if (!item) return false;
+    const values: Record<string, number | null> = {};
+    const localPatch: Partial<AitopItem> = {};
+
+    if (input.planStart !== undefined && input.planStart !== (item.planStart ?? '')) {
+      values.PlanStartTime = input.planStart ? dayjs(input.planStart).startOf('day').valueOf() : null;
+      localPatch.planStart = input.planStart || undefined;
+    }
+    if (input.planEnd !== undefined && input.planEnd !== (item.planEnd ?? '')) {
+      values.PlanFinishTime = input.planEnd ? dayjs(input.planEnd).startOf('day').valueOf() : null;
+      localPatch.planEnd = input.planEnd || undefined;
+    }
+    if (input.planHours !== undefined) {
+      if (input.planHours !== null && (!Number.isFinite(input.planHours) || input.planHours < 0 || input.planHours > 240)) {
+        deps.showToast('计划用时需在 0–240h 之间', 'warning');
+        return false;
+      }
+      const rounded = input.planHours === null ? null : Math.round(input.planHours * 10) / 10;
+      if (rounded !== (item.planHours ?? null)) {
+        values.PlanTime = rounded;
+        localPatch.planHours = rounded ?? undefined;
+      }
+    }
+    if (input.actualStart !== undefined && input.actualStart !== (item.actualStart ?? '')) {
+      values.Actual_start_time = input.actualStart ? dayjs(input.actualStart).startOf('day').valueOf() : null;
+      localPatch.actualStart = input.actualStart || undefined;
+    }
+    if (input.actualEnd !== undefined && input.actualEnd !== (item.actualEnd ?? '')) {
+      values.Actual_end_time = input.actualEnd ? dayjs(input.actualEnd).startOf('day').valueOf() : null;
+      localPatch.actualEnd = input.actualEnd || undefined;
+    }
+
+    if (Object.keys(values).length === 0) return true;
+
+    const FIELD_META: Array<{ apiKey: string; patchKey: keyof AitopItem; label: string; re: RegExp }> = [
+      { apiKey: 'PlanStartTime', patchKey: 'planStart', label: '计划开始时间', re: /计划开始|PlanStartTime/i },
+      { apiKey: 'PlanFinishTime', patchKey: 'planEnd', label: '计划完成时间', re: /计划完成|PlanFinishTime/i },
+      { apiKey: 'PlanTime', patchKey: 'planHours', label: '计划用时', re: /计划用时|计划工时|PlanTime/i },
+      { apiKey: 'Actual_start_time', patchKey: 'actualStart', label: '实际开始时间', re: /实际开始|Actual_start_time/i },
+      { apiKey: 'Actual_end_time', patchKey: 'actualEnd', label: '实际完成时间', re: /实际完成|Actual_end_time/i },
+    ];
+
+    savingPlanHours.value = true;
+    const skippedLabels: string[] = [];
+    let res = await updateItemFields({ objectId, values: values as Record<string, number> });
+
+    // 若 AITOP 提示某些字段只读，自动剔除只读字段并重试写入其余可写字段
+    for (let attempt = 0; !res.ok && attempt < 4; attempt++) {
+      const err = res.error ?? '';
+      if (!/只读|read.?only|不可编辑/i.test(err)) break;
+      const matched = FIELD_META.find((m) => m.apiKey in values && m.re.test(err));
+      if (!matched) break;
+      delete values[matched.apiKey];
+      delete localPatch[matched.patchKey];
+      skippedLabels.push(matched.label);
+      if (Object.keys(values).length === 0) break;
+      res = await updateItemFields({ objectId, values: values as Record<string, number> });
+    }
+
+    savingPlanHours.value = false;
+    if (Object.keys(values).length === 0 && skippedLabels.length > 0) {
+      deps.showToast(`${skippedLabels.join('、')}在当前状态（${item.status}）下为只读，无法修改`, 'warning');
+      return false;
+    }
+    if (!res.ok) {
+      deps.showToast(`写回时间/计划失败：${res.error}`, 'error');
+      return false;
+    }
+    deps.patchItem(objectId, localPatch);
+    await deps.persist();
+    if (skippedLabels.length > 0) {
+      deps.showToast(`已更新 ${item.key}（${skippedLabels.join('、')}当前只读，已跳过）`, 'warning');
+    } else {
+      deps.showToast(`已更新 ${item.key} 的时间与计划`);
+    }
+    return true;
+  }
+
   async function updatePlanHours(objectId: string, hours: number): Promise<boolean> {
     const item = deps.byId.value.get(objectId);
     if (!item) return false;
@@ -296,7 +385,7 @@ export function useBoardActions(deps: {
     startDate: string;
     endDate: string;
     hours: number;
-  }): Promise<{ ok: boolean; error?: string }> {
+  }): Promise<{ ok: boolean; error?: string; message?: string }> {
     const item = deps.byId.value.get(input.objectId);
     if (!item) return { ok: false, error: '事项不存在' };
     const endDate = input.endDate >= input.startDate ? input.endDate : input.startDate;
@@ -309,54 +398,93 @@ export function useBoardActions(deps: {
       PlanFinishTime: endMs,
       PlanTime: planHours,
     };
-    const res = await updateItemFields({ objectId: input.objectId, values });
+    const FIELD_META: Array<{ apiKey: string; label: string; re: RegExp }> = [
+      { apiKey: 'PlanStartTime', label: '计划开始时间', re: /计划开始|PlanStartTime/i },
+      { apiKey: 'PlanFinishTime', label: '计划完成时间', re: /计划完成|PlanFinishTime/i },
+      { apiKey: 'PlanTime', label: '计划用时', re: /计划用时|计划工时|PlanTime/i },
+    ];
+
+    savingPlanHours.value = true;
+    const skippedLabels: string[] = [];
+    let res = await updateItemFields({ objectId: input.objectId, values });
+
+    for (let attempt = 0; !res.ok && attempt < 3; attempt++) {
+      const err = res.error ?? '';
+      if (!/只读|read.?only|不可编辑/i.test(err)) break;
+      const matched = FIELD_META.find((m) => m.apiKey in values && m.re.test(err));
+      if (!matched) break;
+      delete values[matched.apiKey];
+      skippedLabels.push(matched.label);
+      if (Object.keys(values).length === 0) break;
+      res = await updateItemFields({ objectId: input.objectId, values });
+    }
+
+    if (Object.keys(values).length === 0 && skippedLabels.length > 0) {
+      savingPlanHours.value = false;
+      return {
+        ok: false,
+        error: `${skippedLabels.join('、')}在当前状态（${item.status}）下为只读，AITOP 不允许修改`,
+      };
+    }
     if (!res.ok) {
+      savingPlanHours.value = false;
       return { ok: false, error: res.error ?? '写回 AITOP 失败' };
     }
 
-    // 写后回读校验：防网关静默丢字段（与 updatePlanHours / confirmTransition 策略对齐）
-    const [landedStart, landedEnd, landedPlanTime] = await Promise.all([
-      fetchItemValue(input.objectId, 'PlanStartTime'),
-      fetchItemValue(input.objectId, 'PlanFinishTime'),
-      fetchItemValue(input.objectId, 'PlanTime'),
-    ]);
-    if (!landedStart.ok || !landedEnd.ok || !landedPlanTime.ok) {
-      const err = landedStart.error ?? landedEnd.error ?? landedPlanTime.error ?? '回读校验失败';
-      return { ok: false, error: `排期写后回读校验失败：${err}` };
+    // 写后回读校验：仅校验本次实际写入的字段
+    const patch: Partial<AitopItem> = {};
+    const checks: Array<Promise<void>> = [];
+    const missing: string[] = [];
+    let readErr = '';
+
+    if ('PlanStartTime' in values) {
+      checks.push(
+        fetchItemValue(input.objectId, 'PlanStartTime').then((r) => {
+          if (!r.ok) readErr ||= r.error ?? '回读失败';
+          else if (r.value == null) missing.push('计划开始时间');
+          else patch.planStart = dayjs(Number(r.value)).isValid() ? dayjs(Number(r.value)).format('YYYY-MM-DD') : input.startDate;
+        }),
+      );
+    }
+    if ('PlanFinishTime' in values) {
+      checks.push(
+        fetchItemValue(input.objectId, 'PlanFinishTime').then((r) => {
+          if (!r.ok) readErr ||= r.error ?? '回读失败';
+          else if (r.value == null) missing.push('计划完成时间');
+          else patch.planEnd = dayjs(Number(r.value)).isValid() ? dayjs(Number(r.value)).format('YYYY-MM-DD') : endDate;
+        }),
+      );
+    }
+    if ('PlanTime' in values) {
+      checks.push(
+        fetchItemValue(input.objectId, 'PlanTime').then((r) => {
+          if (!r.ok) readErr ||= r.error ?? '回读失败';
+          else if (r.value == null) missing.push('计划用时');
+          else patch.planHours = Number(r.value);
+        }),
+      );
     }
 
-    const missing: string[] = [];
-    if (landedStart.value == null) missing.push('PlanStartTime');
-    if (landedEnd.value == null) missing.push('PlanFinishTime');
-    if (landedPlanTime.value == null) missing.push('PlanTime');
+    await Promise.all(checks);
+    savingPlanHours.value = false;
+
+    if (readErr) {
+      return { ok: false, error: `排期写后回读校验失败：${readErr}` };
+    }
     if (missing.length > 0) {
       return {
         ok: false,
-        error: `排期字段未落库（${missing.join('、')}），可能受事项类型权限限制或被网关静默丢弃`,
+        error: `排期字段未落库（${missing.join('、')}），可能受事项类型权限限制`,
       };
     }
 
-    const verifiedStart = dayjs(Number(landedStart.value)).isValid()
-      ? dayjs(Number(landedStart.value)).format('YYYY-MM-DD')
-      : input.startDate;
-    const verifiedEnd = dayjs(Number(landedEnd.value)).isValid()
-      ? dayjs(Number(landedEnd.value)).format('YYYY-MM-DD')
-      : endDate;
-    const verifiedHours = Number(landedPlanTime.value);
-    if (!Number.isFinite(verifiedHours) || Math.abs(verifiedHours - planHours) > 0.05) {
-      return {
-        ok: false,
-        error: `计划工时回读不一致（期望 ${planHours}h，实际 ${String(landedPlanTime.value)}）`,
-      };
-    }
-
-    deps.patchItem(input.objectId, {
-      planStart: verifiedStart,
-      planEnd: verifiedEnd,
-      planHours: verifiedHours,
-    });
+    deps.patchItem(input.objectId, patch);
     await deps.persist();
-    return { ok: true };
+    const message =
+      skippedLabels.length > 0
+        ? `已写回 ${item.key} 部分排期（${skippedLabels.join('、')}当前只读，已跳过）`
+        : `已将 ${item.key} 排期写回 AITOP`;
+    return { ok: true, message };
   }
 
   async function transitionSingleToActive(
@@ -513,6 +641,7 @@ export function useBoardActions(deps: {
     writeFailedCount,
     writeHours,
     clearHours,
+    updateItemDates,
     updatePlanHours,
     updateSolution,
     writeItemSchedule,

@@ -24,6 +24,7 @@ import { useAitopData } from './composables/useAitopData';
 import { useBoardPlan, type BoardEntry } from './composables/useBoardPlan';
 import { useBoardActions } from './composables/useBoardActions';
 import { useCockedStrips } from './composables/useCockedStrips';
+import { useFocusTimer } from './composables/useFocusTimer';
 import TopNav, { type MainTab } from './components/TopNav.vue';
 import SidebarRail from './components/SidebarRail.vue';
 import CommandPalette, { type MnemonicCommand } from './components/CommandPalette.vue';
@@ -48,6 +49,7 @@ import InsightsView from './views/InsightsView.vue';
 const props = defineProps<{ popup?: boolean }>();
 
 const cockedStrips = useCockedStrips();
+const focusTimer = useFocusTimer();
 const loadedState = loadState();
 const initialCockedIds = cockedStrips.cockedIds.value;
 if (initialCockedIds.length && JSON.stringify(loadedState.cockedIds ?? []) !== JSON.stringify(initialCockedIds)) {
@@ -371,6 +373,29 @@ async function copySelectedItems(objectIds: string[], mode: 'keys' | 'report') {
   showToast(`已复制选中的 ${targetItems.length} 条事项（${mode === 'keys' ? 'Key 清单' : '日报格式'}）`);
 }
 
+async function copyItemKey(item: AitopItem, withTitle = false) {
+  const text = withTitle ? `${item.key} ${item.name}` : item.key;
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast(`已复制 ${withTitle ? '单号与标题' : item.key}`, 'info');
+  } catch {}
+}
+
+async function handleStartWorking(item: AitopItem) {
+  plan.planTo(item.objectId, plan.todayStr, undefined, { silent: true });
+  let transitioned = false;
+  if (plan.needsTransition(item)) {
+    const res = await actions.transitionSingleToActive(item);
+    if (res.ok) transitioned = true;
+    else showToast(`${item.key} 自动扭转受阻：${res.reason ?? '请手动扭转'}`, 'warning');
+  }
+  focusTimer.start(item.objectId);
+  showToast(
+    `已开干 ${item.key}：排入今天${transitioned ? ' + 已扭转处理中' : ''} + 专注计时已启动`,
+    'success',
+  );
+}
+
 function handlePaletteCommand(cmd: string) {
   if (cmd === 'copy-keys') void copyDayItems('keys', true);
   else if (cmd === 'copy-ai-prompt') void copyDayItems('ai', true);
@@ -498,7 +523,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
     return;
   }
 
-  if (activeTab.value !== 'workspace') return;
+  if (activeTab.value !== 'workspace' && activeTab.value !== 'table') return;
 
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     const list = navigableIds.value;
@@ -535,6 +560,13 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
   } else if (e.key === '-') {
     e.preventDefault();
     plan.logHours(entry.item.objectId, -0.5);
+  } else if (e.key === 'c' || e.key === 'C') {
+    e.preventDefault();
+    void copyItemKey(entry.item, e.shiftKey);
+  } else if (e.key === 'w' || e.key === 'W') {
+    e.preventDefault();
+    const h = plan.localHours(entry.item.objectId);
+    if (h > 0) void actions.writeHours(entry.item.objectId, plan.selected.value, h);
   }
 });
 
@@ -710,12 +742,14 @@ onMounted(async () => {
           :hours-available="data.hoursAvailable.value"
           :copied="actions.copied.value"
           :writing-all="actions.writingAll.value"
+          :gap-count="actions.gapCount.value"
           :batch-running="actions.batchRunning.value"
           :saving-plan-hours="actions.savingPlanHours.value"
           :saving-solution="actions.savingSolution.value"
           :is-snoozed="plan.isItemSnoozed"
           :needs-transition="plan.needsTransition"
           :local-hours="plan.localHours"
+          :local-hours-of-date="(id, date) => state.logs[date]?.[id] ?? 0"
           :remote-hours="plan.remoteHours"
           :write-check="actions.writeCheck"
           :is-writing="actions.isWriting"
@@ -734,15 +768,25 @@ onMounted(async () => {
           @open-insert-forecast="insertForecastOpen = true"
           @postpone-undone="plan.postponeUndoneToTomorrow()"
           @clear-plans="plan.clearAllPlans"
-          @write-schedule="(payload) => actions.writeItemSchedule(payload)"
+          @write-schedule="
+            async (payload) => {
+              const res = await actions.writeItemSchedule(payload);
+              if (res.ok) showToast(res.message ?? '已将排期同步写回 AITOP');
+              else showToast(`写回排期失败：${res.error ?? '未知错误'}`, 'warning');
+            }
+          "
           @plan-to="({ objectId, date }) => plan.planTo(objectId, date)"
           @plan-range="({ objectId, startDate, endDate }) => plan.setPlanRange(objectId, startDate, endDate)"
           @unplan="plan.unplan"
           @toggle-snooze="plan.toggleItemSnooze"
           @appetite="({ objectId, hours }) => plan.setAppetite(objectId, hours)"
           @log="({ objectId, delta }) => plan.logHours(objectId, delta)"
+          @set-local-hours="({ objectId, date, hours }) => setLocalLog(state, date, objectId, hours)"
           @write="(objectId) => actions.writeHours(objectId, plan.selected.value, plan.localHours(objectId))"
+          @write-date-hours="({ objectId, date, hours }) => actions.writeHours(objectId, date, hours)"
           @clear-hours="handleClearHours"
+          @clear-date-hours="({ objectId, date }) => actions.clearHours(objectId, date, () => setLocalLog(state, date, objectId, 0))"
+          @save-dates="({ objectId, data }) => actions.updateItemDates(objectId, data)"
           @update-plan-hours="({ objectId, hours }) => actions.updatePlanHours(objectId, hours)"
           @update-solution="({ objectId, solution }) => actions.updateSolution(objectId, solution)"
           @reason="({ objectId, text }) => plan.setReason(objectId, text)"
@@ -752,6 +796,9 @@ onMounted(async () => {
           @open-external="openItemDetail"
           @copy-day="(mode) => copyDayItems(mode, false)"
           @open-shutdown="shutdownOpen = true"
+          @write-all="actions.writeAllPending"
+          @start-working="handleStartWorking"
+          @copy-key="({ item, withTitle }) => copyItemKey(item, withTitle)"
           @open-batch-transition="(items) => (batchTransitionItems = items)"
           @batch-plan-date="({ objectIds, date }) => plan.batchPlanTo(objectIds, date)"
           @batch-unplan="(ids) => plan.batchUnplan(ids)"

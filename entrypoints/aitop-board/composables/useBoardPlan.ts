@@ -936,7 +936,8 @@ export function useBoardPlan(
       const item = byId.value.get(objectId);
       const closed = item ? isClosed(item) : false;
       for (const d of entryActiveDays(e, state.restDays)) {
-        if (closed && d >= curToday) continue;
+        const hasHoursOnDay = item ? itemLoggedOn(item, d) > 0 || (state.logs[d]?.[objectId] ?? 0) > 0 : false;
+        if (closed && d >= curToday && !hasHoursOnDay) continue;
         out[d] = (out[d] ?? 0) + 1;
       }
     }
@@ -990,7 +991,8 @@ export function useBoardPlan(
       if (!item || entry.lane === 'resume') continue;
       const closed = isClosed(item);
       for (const d of entryActiveDays(entry, state.restDays)) {
-        if (closed && d >= curToday) continue;
+        const hasHoursOnDay = itemLoggedOn(item, d) > 0 || (state.logs[d]?.[objectId] ?? 0) > 0;
+        if (closed && d >= curToday && !hasHoursOnDay) continue;
         if (!seen(d, item.objectId)) push(d, item, entry);
       }
     }
@@ -1100,14 +1102,17 @@ export function useBoardPlan(
     // 若目标日是周末或休息日，未显式传 endDate 时强制落成单日排期，防止 entryActiveDays 跳过该日导致添加后在当日面板不可见
     const dow = dayjs(date).day();
     const isOffDay = dow === 0 || dow === 6 || state.restDays.includes(date);
+    const rest = item ? remainingHours(item) : null;
+    const loggedOnDate = item ? Math.max(itemLoggedOn(item, date), state.logs[date]?.[objectId] ?? 0) : 0;
+    const matchLoggedOnly = loggedOnDate > 0 && Boolean(item && (isClosed(item) || rest === null || rest <= 0));
     const finalEnd =
       endDate && endDate >= date
         ? endDate
-        : isOffDay
+        : isOffDay || matchLoggedOnly
           ? date
           : defaultEndDate(date, item, prevSpan);
-    const rest = item ? remainingHours(item) : null;
-    const defaultAppetite = prev?.appetite ?? round1(Math.max(0.5, Math.min(24, rest ?? 2)));
+    const defaultAppetite =
+      prev?.appetite ?? (matchLoggedOnly ? round1(loggedOnDate) : round1(Math.max(0.5, Math.min(24, rest ?? 2))));
     const curToday = todayStrRef.value;
     const coversToday = date <= curToday && finalEnd >= curToday;
     // 若事项之前被本地挂起，显式排期时自动恢复活跃，避免出现「排了却看不到」

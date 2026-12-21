@@ -1,6 +1,6 @@
 {
-  "name": "qoder-usage-monitor",
-  "description": "Qoder 用量统计与算力监控浏览器扩展",
+  "name": "aitop-workbench-extension",
+  "description": "AITOP 个人研发工作台与工时排期浏览器扩展",
   "private": true,
   "version": "1.0.0",
   "type": "module",

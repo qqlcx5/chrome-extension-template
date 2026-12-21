@@ -35,10 +35,15 @@ export default defineConfig({
     ],
   }),
   manifest: {
-    name: 'Qoder 用量统计助手',
-    short_name: 'Qoder用量',
+    name: 'AITOP 研发工作台',
+    short_name: 'AITOP工作台',
     version: '1.0.0',
-    description: '实时监控 Qoder 算力消耗、团队共享池水位、燃烧率预测、53周热力图与每日模型成本分析的企业级看板扩展',
+    description: '面向研发的 AITOP 个人工作台：双栏与全宽表格执行视图、周月历排期、状态流转、工时对账直写与批量处理助手',
+    browser_specific_settings: {
+      gecko: {
+        id: 'aitop-workbench@local.extension',
+      },
+    },
     options_ui: {
       page: 'options.html',
       open_in_tab: true,
@@ -65,21 +70,21 @@ export default defineConfig({
           default: 'Ctrl+Shift+Y',
           mac: 'Command+Shift+Y',
         },
-        description: '打开 Qoder 用量统计弹窗',
+        description: '打开 AITOP 研发工作台弹窗',
       },
       'open-sidepanel': {
         suggested_key: {
           default: 'Ctrl+Shift+S',
           mac: 'Command+Shift+S',
         },
-        description: '在侧边栏打开 Qoder 用量看板',
+        description: '在侧边栏打开 AITOP 工作台',
       },
       'open-aitop-board': {
         suggested_key: {
           default: 'Ctrl+Shift+B',
           mac: 'Command+Shift+B',
         },
-        description: '打开 AITOP 工时看板',
+        description: '全屏打开 AITOP 研发工作台',
       },
     },
   },

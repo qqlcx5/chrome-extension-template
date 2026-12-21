@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { Badge, Button, Tooltip } from '@/components/ui';
 import type { AitopItem, PlanEntry } from '@/types/aitop';
 import { isClosed, isDefect, itemAgeDays } from '@/services/aitop/plan';
@@ -46,6 +46,15 @@ const cockedNextAction = computed(() => getCockedNote(props.item.objectId)?.next
 
 const remaining = computed(() => remainingHours(props.item));
 const defect = computed(() => isDefect(props.item));
+const totalLogged = computed(() => {
+  const sum = (props.item.manHours ?? []).reduce((a, r) => a + (r.hours || 0), 0);
+  return Math.round(Math.max(sum, props.item.doneHours ?? 0, props.localHours ?? 0) * 10) / 10;
+});
+const looksDone = computed(() => {
+  if (isClosed(props.item) || totalLogged.value <= 0) return false;
+  const est = props.item.planHours ?? props.item.aiHours ?? 0;
+  return est <= 0 || totalLogged.value >= est;
+});
 const ageDays = computed(() => (isClosed(props.item) ? null : itemAgeDays(props.item)));
 const hasWriteDiff = computed(
   () => props.mode === 'active' && (props.localHours ?? 0) > 0 && props.localHours !== props.remoteHours,
@@ -63,6 +72,18 @@ const remotePlanLabel = computed(() => {
   if (s) return `起${s}`;
   return '';
 });
+
+const copiedKey = ref(false);
+
+async function copyKey(e: MouseEvent) {
+  e.stopPropagation();
+  const text = e.shiftKey ? `${props.item.key} ${props.item.name}` : props.item.key;
+  try {
+    await navigator.clipboard.writeText(text);
+    copiedKey.value = true;
+    setTimeout(() => (copiedKey.value = false), 1200);
+  } catch {}
+}
 
 function onRowClick(e: MouseEvent) {
   if (props.selectMode || e.ctrlKey || e.metaKey) {
@@ -152,9 +173,19 @@ function onDragEnd() {
           </span>
         </div>
 
-        <!-- Line 2: Key, Status, Severity, Plan Note -->
+        <!-- Line 2: Key (click to copy), Status, Severity, Plan Note -->
         <div class="mt-1 flex flex-wrap items-center gap-1 text-[10.5px] leading-none">
-          <span class="font-mono opacity-60">{{ item.key }}</span>
+          <button
+            type="button"
+            draggable="false"
+            class="inline-flex items-center gap-0.5 rounded px-0.5 font-mono opacity-65 transition-colors hover:bg-indigo-500/10 hover:text-indigo-600 hover:opacity-100 dark:hover:text-indigo-300"
+            title="点击复制单号（Shift+点击 复制单号+标题）"
+            @mousedown.stop
+            @click="copyKey"
+          >
+            <span>{{ item.key }}</span>
+            <i v-if="copiedKey" class="i-lucide-check h-2.5 w-2.5 text-emerald-500" />
+          </button>
           <span
             class="opacity-60"
             :class="statusBlocked ? 'font-medium text-amber-600 opacity-100 dark:text-amber-400' : ''"
@@ -163,6 +194,21 @@ function onDragEnd() {
           </span>
           <Badge v-if="severityTone" :variant="severityTone" class="!px-1 !py-0 !text-[9px]">
             {{ item.severity }}
+          </Badge>
+          <Badge
+            v-if="looksDone"
+            variant="success"
+            class="!px-1 !py-0 !text-[9px]"
+            title="已登记工时达到预估或已有工时记录，可直接流转收尾"
+          >
+            已登 {{ totalLogged }}h · 可收尾
+          </Badge>
+          <Badge
+            v-else-if="totalLogged > 0"
+            variant="indigo"
+            class="font-mono !px-1 !py-0 !text-[9px]"
+          >
+            已登 {{ totalLogged }}h
           </Badge>
           <Badge
             v-if="planNote"

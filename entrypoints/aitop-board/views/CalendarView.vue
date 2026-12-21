@@ -154,6 +154,7 @@ const agendaUnplanned = computed(() => selectedAgenda.value.filter((i) => !i.pla
 const agendaOrderedIds = computed(() => [
   ...agendaDefects.value.map((i) => i.objectId),
   ...agendaTasks.value.map((i) => i.objectId),
+  ...agendaUnplanned.value.map((i) => i.objectId),
 ]);
 
 const batchBlockedCount = computed(() => {
@@ -1092,31 +1093,92 @@ function onSelect(date: string, openDrawer = false) {
         </div>
 
         <div v-if="agendaUnplanned.length">
-          <div class="mb-1.5 flex items-center justify-between text-[11px] font-semibold text-amber-600 dark:text-amber-400">
-            <span class="flex items-center gap-1"><i class="i-lucide-clock h-3.5 w-3.5" />有工时未排期</span>
-            <span class="font-mono opacity-75">{{ agendaUnplanned.length }} 条</span>
+          <div class="mb-1.5 flex items-center justify-between gap-2 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+            <span class="flex items-center gap-1.5">
+              <button
+                type="button"
+                class="flex h-3.5 w-3.5 items-center justify-center rounded border"
+                :class="
+                  batch.isGroupAllSelected(agendaUnplanned.map((u) => u.objectId))
+                    ? 'border-amber-500 bg-amber-500 text-white'
+                    : 'border-amber-300 text-transparent dark:border-amber-400/40'
+                "
+                title="全选有工时未排期"
+                @click="batch.toggleGroup(agendaUnplanned.map((u) => u.objectId))"
+              >
+                <i class="i-lucide-check h-2.5 w-2.5" />
+              </button>
+              <i class="i-lucide-clock h-3.5 w-3.5" />
+              <span>有工时未排期</span>
+              <span class="font-mono opacity-75">{{ agendaUnplanned.length }} 条</span>
+            </span>
+            <Tooltip :content="`将这 ${agendaUnplanned.length} 条按当日工时一键补排入 ${dayjs(selected).format('M月D日')}`">
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="i-lucide-calendar-check-2"
+                class="!h-6 !rounded-lg !border-amber-300/80 !bg-amber-50 !px-2 !text-[10px] !text-amber-700 hover:!bg-amber-100 dark:!border-amber-500/40 dark:!bg-amber-500/15 dark:!text-amber-300"
+                @click="emit('batchPlanDate', { objectIds: agendaUnplanned.map((u) => u.objectId), date: selected })"
+              >
+                一键补排
+              </Button>
+            </Tooltip>
           </div>
           <div class="space-y-1.5">
             <div
               v-for="u in agendaUnplanned"
               :key="u.objectId"
-              class="flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-amber-300/80 bg-amber-50/50 px-2.5 py-2 dark:border-amber-500/35 dark:bg-amber-500/10"
+              class="group flex cursor-pointer items-center gap-2 rounded-xl border px-2.5 py-2 transition-colors"
+              :class="
+                batch.isSelected(u.objectId)
+                  ? 'border-indigo-400/80 bg-indigo-500/[0.08] dark:border-indigo-400/60 dark:bg-indigo-500/[0.16]'
+                  : 'border-dashed border-amber-300/80 bg-amber-50/50 hover:bg-amber-50 dark:border-amber-500/35 dark:bg-amber-500/10'
+              "
               @click="emit('openInWorkspace', selected, u.objectId)"
             >
+              <button
+                type="button"
+                role="checkbox"
+                :aria-checked="batch.isSelected(u.objectId)"
+                class="flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors"
+                :class="
+                  batch.isSelected(u.objectId)
+                    ? 'border-indigo-500 bg-indigo-500 text-white'
+                    : 'border-amber-300 bg-white/80 text-transparent hover:border-indigo-400 dark:border-amber-400/40 dark:bg-white/[0.05]'
+                "
+                @click.stop="(e) => batch.toggle(u.objectId, { shiftKey: e.shiftKey, orderedIds: agendaOrderedIds })"
+              >
+                <i class="i-lucide-check h-3 w-3" />
+              </button>
               <div class="min-w-0 flex-1">
-                <div class="font-mono text-[10px] opacity-60">{{ u.key }}</div>
+                <div class="flex items-center gap-1.5 font-mono text-[10px] opacity-60">
+                  <span>{{ u.key }}</span>
+                  <span v-if="u.status">· {{ u.status }}</span>
+                </div>
                 <p class="mt-0.5 truncate text-xs font-medium">{{ u.name }}</p>
               </div>
-              <span class="shrink-0 font-mono text-[11px] font-semibold text-amber-700 dark:text-amber-300">{{ u.logged }}h</span>
-              <Tooltip content="在 AITOP 打开原详情页">
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  icon="i-lucide-external-link"
-                  class="!h-6 !w-6 opacity-50 hover:!opacity-100"
-                  @click.stop="emit('openExternal', u.key)"
-                />
-              </Tooltip>
+              <div class="flex shrink-0 items-center gap-1" @click.stop>
+                <span class="font-mono text-[11px] font-semibold text-amber-700 dark:text-amber-300">{{ u.logged }}h</span>
+                <Tooltip :content="`补排入 ${dayjs(selected).format('M月D日')}`">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    class="!h-6 !rounded-lg !px-1.5 !text-[10px] opacity-0 group-hover:opacity-100 focus:opacity-100"
+                    @click="emit('dropItem', { objectId: u.objectId, date: selected })"
+                  >
+                    + 排入
+                  </Button>
+                </Tooltip>
+                <Tooltip content="在 AITOP 打开原详情页">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    icon="i-lucide-external-link"
+                    class="!h-6 !w-6 opacity-50 hover:!opacity-100"
+                    @click="emit('openExternal', u.key)"
+                  />
+                </Tooltip>
+              </div>
             </div>
           </div>
         </div>
