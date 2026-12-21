@@ -1,13 +1,15 @@
 <script lang="ts" setup>
 import { computed, ref, watch } from 'vue';
 import dayjs from 'dayjs';
-import { Badge, Button, DropdownMenu, Empty, Input, SegmentedControl, Select, Skeleton } from '@/components/ui';
+import { useEventListener } from '@vueuse/core';
+import { Badge, Button, DropdownMenu, Empty, Input, SegmentedControl, Select, Skeleton, Tooltip } from '@/components/ui';
 import type { AitopItem, DayItem } from '@/types/aitop';
 import type { DayLoad } from '@/services/aitop/plan';
 import { itemLoggedOn } from '@/services/aitop/plan';
 import type { ReconcileItem, WriteCheck } from '@/services/aitop/writable';
 import { requiredStatus } from '@/services/aitop/writable';
 import { useFocusTimer } from '../composables/useFocusTimer';
+import { useBatchSelection } from '../composables/useBatchSelection';
 import type {
   BacklogFilter,
   BacklogGroup,
@@ -19,6 +21,7 @@ import type {
 import WeekStrip from '../components/WeekStrip.vue';
 import TaskRow from '../components/TaskRow.vue';
 import TaskInspector, { type InspectorTab } from '../components/TaskInspector.vue';
+import BatchActionBar from '../components/BatchActionBar.vue';
 import CohortBatchDialog, { type CohortBatchRequest } from '../components/CohortBatchDialog.vue';
 
 export type MobilePane = 'today' | 'backlog';
@@ -67,6 +70,7 @@ const props = defineProps<{
   hoursAvailable: boolean;
   copied: boolean;
   writingAll: boolean;
+  batchRunning?: boolean;
   savingPlanHours: boolean;
   savingSolution: boolean;
   isSnoozed: (objectId: string) => boolean;
@@ -75,6 +79,7 @@ const props = defineProps<{
   remoteHours: (item: AitopItem) => number;
   writeCheck: (item: AitopItem, date: string, hours: number) => WriteCheck;
   isWriting: (objectId: string, date: string) => boolean;
+  byId: Map<string, AitopItem>;
 }>();
 
 const emit = defineEmits<{
@@ -116,7 +121,9 @@ const emit = defineEmits<{
   (e: 'batchPlanDate', payload: { objectIds: string[]; date: string }): void;
   (e: 'batchUnplan', objectIds: string[]): void;
   (e: 'batchSnooze', payload: { objectIds: string[]; snooze: boolean }): void;
+  (e: 'batchTransition', objectIds: string[]): void;
   (e: 'batchLog', payload: { objectIds: string[]; delta: number }): void;
+  (e: 'batchWrite', objectIds: string[]): void;
   (e: 'batchCopy', payload: { objectIds: string[]; mode: 'keys' | 'report' }): void;
 }>();
 
@@ -124,11 +131,71 @@ const dropActive = ref(false);
 const drawerOpen = ref(false);
 const railTab = ref<'today' | 'backlog'>('today');
 const doneArchiveOpen = ref(false);
+const selectMode = ref(false);
+const batch = useBatchSelection();
 const plannedSet = computed(() => new Set(props.plannedIds));
 const donePlannedIds = computed(() =>
   props.doneItems.filter((d) => plannedSet.value.has(d.objectId)).map((d) => d.objectId),
 );
 const cohortRequest = ref<CohortBatchRequest | null>(null);
+
+watch(
+  () => props.byId,
+  (map) => {
+    batch.prune(new Set(map.keys()));
+  },
+);
+
+function exitSelectMode() {
+  selectMode.value = false;
+  batch.clear();
+}
+
+function toggleSelectMode() {
+  if (selectMode.value) exitSelectMode();
+  else selectMode.value = true;
+}
+
+function handleToggleRowCheck(objectId: string, shiftKey: boolean, orderedIds: readonly string[]) {
+  if (!selectMode.value) selectMode.value = true;
+  batch.toggle(objectId, { shiftKey, orderedIds });
+}
+
+useEventListener(window, 'keydown', (e: KeyboardEvent) => {
+  if (e.key === 'Escape' && (selectMode.value || batch.count.value > 0)) {
+    exitSelectMode();
+  }
+});
+
+const todayOrderedIds = computed(() => [
+  ...props.selectedDefects.map((e) => e.item.objectId),
+  ...props.selectedTasks.map((e) => e.item.objectId),
+]);
+
+const backlogOrderedIds = computed(() =>
+  props.backlogGroups.flatMap((g) => g.items.slice(0, 60).map((e) => e.item.objectId)),
+);
+
+const batchBlockedCount = computed(() => {
+  let n = 0;
+  for (const id of batch.idsList.value) {
+    const item = props.byId.get(id);
+    if (item && props.needsTransition(item)) n++;
+  }
+  return n;
+});
+
+const batchWritableCount = computed(() => {
+  let n = 0;
+  for (const id of batch.idsList.value) {
+    const item = props.byId.get(id);
+    if (!item) continue;
+    const local = props.localHours(id);
+    const remote = props.remoteHours(item);
+    if (local > 0 && local !== remote && props.writeCheck(item, props.selectedDate, local).ok) n++;
+  }
+  return n;
+});
 
 const activeMobilePane = computed<MobilePane>({
   get: () => props.mobilePane ?? 'today',
@@ -398,18 +465,24 @@ function onDropToSelected(e: DragEvent) {
     >
       <!-- LEFT QUEUE RAIL (Streamlined 2-Row Header) -->
       <aside class="flex min-h-0 flex-col border-r border-slate-200/80 bg-slate-50/55 dark:border-white/[0.07] dark:bg-[#0f0c22]/65">
-        <!-- Row 1: Primary Mode Switcher + Context Metric / Sort -->
+        <!-- Row 1: Primary Mode Switcher + On-Demand Multi-Select (Clean 2-item row, zero overlap) -->
         <div class="flex shrink-0 items-center gap-2 border-b border-slate-200/75 px-3 py-2 dark:border-white/[0.07]">
-          <SegmentedControl v-model="railTab" class="flex-1" :options="RAIL_TAB_OPTIONS" />
-          <Select
-            v-if="railTab === 'backlog'"
-            :model-value="backlogSort"
-            :options="SORT_OPTIONS"
-            class="!h-7 w-[92px] shrink-0 !rounded-lg !px-2 !text-[10.5px]"
-            @update:model-value="(v) => v && emit('update:backlogSort', v as BacklogSort)"
-          />
+          <div class="min-w-0 flex-1">
+            <SegmentedControl v-model="railTab" class="!h-8 w-full" :options="RAIL_TAB_OPTIONS" />
+          </div>
+          <Tooltip :content="selectMode ? '退出多选模式 (Esc)' : '进入多选模式：可勾选任意几条批量操作（也可按住 Ctrl/Cmd 点击行）'">
+            <Button
+              :variant="selectMode ? 'primary' : 'secondary'"
+              size="sm"
+              :icon="selectMode ? 'i-lucide-check' : 'i-lucide-list-checks'"
+              class="!h-8 shrink-0 !rounded-lg !px-2.5 !text-[11px]"
+              @click="toggleSelectMode"
+            >
+              {{ selectMode ? '完成' : '多选' }}
+            </Button>
+          </Tooltip>
           <DropdownMenu
-            v-else
+            v-if="railTab === 'today'"
             :items="[
               { label: '复制当日 Key 清单', icon: 'i-lucide-copy', onSelect: () => emit('copyDay', 'keys') },
               { label: '复制当日日报', icon: 'i-lucide-file-text', onSelect: () => emit('copyDay', 'report') },
@@ -418,7 +491,7 @@ function onDropToSelected(e: DragEvent) {
             ]"
             align="end"
           >
-            <Button variant="ghost" size="icon-sm" icon="i-lucide-more-horizontal" class="!h-7 !w-7 shrink-0 rounded-lg border border-slate-200/80 dark:border-white/10" />
+            <Button variant="ghost" size="icon-sm" icon="i-lucide-more-horizontal" class="!h-8 !w-8 shrink-0 rounded-lg border border-slate-200/80 dark:border-white/10" />
           </DropdownMenu>
         </div>
 
@@ -470,6 +543,8 @@ function onDropToSelected(e: DragEvent) {
                     :item="e.item"
                     :entry="e.entry"
                     :selected="selectedItemId === e.item.objectId"
+                    :select-mode="selectMode"
+                    :checked="batch.isSelected(e.item.objectId)"
                     :show-cock="!popup"
                     :status-blocked="needsTransition(e.item)"
                     :local-hours="localHours(e.item.objectId)"
@@ -477,6 +552,7 @@ function onDropToSelected(e: DragEvent) {
                     :write-check="writeCheck(e.item, selectedDate, localHours(e.item.objectId))"
                     :writing="isWriting(e.item.objectId, selectedDate)"
                     @select="handleSelectItem(e.item.objectId)"
+                    @toggle-check="(shiftKey) => handleToggleRowCheck(e.item.objectId, shiftKey, todayOrderedIds)"
                     @log="(delta) => emit('log', { objectId: e.item.objectId, delta })"
                     @write="emit('write', e.item.objectId)"
                     @transition="emit('transition', e.item)"
@@ -512,6 +588,8 @@ function onDropToSelected(e: DragEvent) {
                     :item="e.item"
                     :entry="e.entry"
                     :selected="selectedItemId === e.item.objectId"
+                    :select-mode="selectMode"
+                    :checked="batch.isSelected(e.item.objectId)"
                     :show-cock="!popup"
                     :status-blocked="needsTransition(e.item)"
                     :local-hours="localHours(e.item.objectId)"
@@ -519,6 +597,7 @@ function onDropToSelected(e: DragEvent) {
                     :write-check="writeCheck(e.item, selectedDate, localHours(e.item.objectId))"
                     :writing="isWriting(e.item.objectId, selectedDate)"
                     @select="handleSelectItem(e.item.objectId)"
+                    @toggle-check="(shiftKey) => handleToggleRowCheck(e.item.objectId, shiftKey, todayOrderedIds)"
                     @log="(delta) => emit('log', { objectId: e.item.objectId, delta })"
                     @write="emit('write', e.item.objectId)"
                     @transition="emit('transition', e.item)"
@@ -621,25 +700,34 @@ function onDropToSelected(e: DragEvent) {
           </div>
         </div>
 
-        <!-- PANE B: Backlog Triage Inbox (Row 2: Search + Single-Line Unified Filters) -->
+        <!-- PANE B: Backlog Triage Inbox (Search + Sort + Unified Filter Pills) -->
         <div v-else class="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <div class="shrink-0 space-y-1.5 border-b border-slate-200/75 px-3 py-2 dark:border-white/[0.07]">
-            <div class="flex items-center gap-1.5">
+          <div class="shrink-0 space-y-2 border-b border-slate-200/75 px-3 py-2 dark:border-white/[0.07]">
+            <div class="grid grid-cols-[minmax(0,1fr)_96px] items-center gap-1.5">
               <Input
                 :model-value="searchQuery ?? ''"
                 icon="i-lucide-search"
                 placeholder="搜标题 / Key…"
                 clearable
-                class="flex-1 !h-7 !rounded-lg !text-[11px]"
+                class="!h-7 !rounded-lg !text-[11px]"
                 @update:model-value="emit('update:searchQuery', String($event ?? ''))"
               />
+              <Select
+                :model-value="backlogSort"
+                :options="SORT_OPTIONS"
+                trigger-class="!h-7 !rounded-lg !px-2 !text-[11px]"
+                @update:model-value="(v) => v && emit('update:backlogSort', v as BacklogSort)"
+              />
+            </div>
+
+            <div class="flex flex-wrap items-center gap-1">
               <button
                 type="button"
-                class="h-7 shrink-0 rounded-lg border px-2 font-mono text-[10px] transition-colors"
+                class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[10px] font-medium transition-colors"
                 :class="
                   backlogKind === 'defect'
-                    ? 'border-rose-400 bg-rose-500/12 text-rose-700 dark:text-rose-300'
-                    : 'border-slate-200/80 bg-white text-slate-500 hover:text-slate-800 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-300'
+                    ? 'bg-rose-500 text-white'
+                    : 'bg-rose-500/10 text-rose-700 hover:bg-rose-500/20 dark:text-rose-300'
                 "
                 @click="emit('update:backlogKind', backlogKind === 'defect' ? 'all' : 'defect')"
               >
@@ -647,19 +735,17 @@ function onDropToSelected(e: DragEvent) {
               </button>
               <button
                 type="button"
-                class="h-7 shrink-0 rounded-lg border px-2 font-mono text-[10px] transition-colors"
+                class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[10px] font-medium transition-colors"
                 :class="
                   backlogKind === 'task'
-                    ? 'border-indigo-400 bg-indigo-500/12 text-indigo-700 dark:text-indigo-300'
-                    : 'border-slate-200/80 bg-white text-slate-500 hover:text-slate-800 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-300'
+                    ? 'bg-indigo-500 text-white'
+                    : 'bg-indigo-500/10 text-indigo-700 hover:bg-indigo-500/20 dark:text-indigo-300'
                 "
                 @click="emit('update:backlogKind', backlogKind === 'task' ? 'all' : 'task')"
               >
                 任务 {{ backlogCountsByKind.task }}
               </button>
-            </div>
-
-            <div class="flex flex-wrap items-center gap-1">
+              <span class="mx-0.5 h-3 w-px bg-slate-200 dark:bg-white/10" />
               <button
                 v-for="f in FILTERS"
                 :key="f.key"
@@ -712,12 +798,15 @@ function onDropToSelected(e: DragEvent) {
                     :item="e.item"
                     :entry="e.entry"
                     :selected="selectedItemId === e.item.objectId"
+                    :select-mode="selectMode"
+                    :checked="batch.isSelected(e.item.objectId)"
                     :show-cock="!popup"
                     :snoozed="isSnoozed(e.item.objectId)"
                     :status-blocked="needsTransition(e.item)"
                     :plan-note="backlogNote(e)"
                     :target-date-label="targetDateLabel"
                     @select="handleSelectItem(e.item.objectId)"
+                    @toggle-check="(shiftKey) => handleToggleRowCheck(e.item.objectId, shiftKey, backlogOrderedIds)"
                     @plan="emit('planTo', { objectId: e.item.objectId, date: selectedDate })"
                     @snooze="emit('toggleSnooze', e.item.objectId)"
                     @transition="emit('transition', e.item)"
@@ -858,5 +947,39 @@ function onDropToSelected(e: DragEvent) {
 
     <!-- Opt-Out Cohort Batch Confirmation Dialog -->
     <CohortBatchDialog :request="cohortRequest" @close="cohortRequest = null" @confirm="handleConfirmCohort" />
+
+    <!-- On-Demand Multi-Select Floating Batch Action Bar (for picking any specific subset) -->
+    <BatchActionBar
+      :count="batch.count.value"
+      :selected-date="selectedDate"
+      :today-str="todayStr"
+      :tomorrow-str="tomorrowStr"
+      :blocked-count="batchBlockedCount"
+      :writable-count="batchWritableCount"
+      :running="batchRunning"
+      @clear="exitSelectMode"
+      @plan-date="
+        (date) => {
+          emit('batchPlanDate', { objectIds: batch.idsList.value, date });
+          exitSelectMode();
+        }
+      "
+      @unplan="
+        () => {
+          emit('batchUnplan', batch.idsList.value);
+          exitSelectMode();
+        }
+      "
+      @snooze="
+        (snooze) => {
+          emit('batchSnooze', { objectIds: batch.idsList.value, snooze });
+          exitSelectMode();
+        }
+      "
+      @transition="emit('batchTransition', batch.idsList.value)"
+      @log="(delta) => emit('batchLog', { objectIds: batch.idsList.value, delta })"
+      @write="emit('batchWrite', batch.idsList.value)"
+      @copy="(mode) => emit('batchCopy', { objectIds: batch.idsList.value, mode })"
+    />
   </div>
 </template>

@@ -135,14 +135,31 @@ export function useAitopData(
       );
     }
 
-    // 2. 清理既不在最新拉取中、又无历史工时且无本地排期/日志的无效残留项；其余历史有工时/排期的项完整保留
-    let nextItems = Array.from(mergedById.values()).filter((it) => {
-      if (freshIds.has(it.objectId)) return true;
-      if (it.manHours.length > 0) return true;
-      if (state.plan[it.objectId]) return true;
-      if (Object.values(state.logs).some((per) => per[it.objectId] != null)) return true;
-      return false;
-    });
+    // 2. 不在最新远端列表中的旧缓存项：仅保留有历史工时/日志的记录用于洞察复盘，并强制标为已归档（防止旧的「待处理/进行中」僵尸项继续卡在待排期）
+    let nextItems: AitopItem[] = [];
+    for (const it of mergedById.values()) {
+      if (freshIds.has(it.objectId)) {
+        nextItems.push(it);
+        continue;
+      }
+      const hasHistory =
+        it.manHours.length > 0 ||
+        Object.values(state.logs).some((per) => (per[it.objectId] ?? 0) > 0);
+      if (hasHistory) {
+        nextItems.push(
+          isClosed(it)
+            ? it
+            : {
+                ...it,
+                status: '已归档/已转出',
+                statusType: 'Finished',
+              },
+        );
+      }
+      if (state.plan[it.objectId]) {
+        delete state.plan[it.objectId];
+      }
+    }
 
     const ids = hoursTargets(nextItems);
     let hoursOk = nextItems.some((i) => i.manHours.length > 0);
@@ -178,10 +195,9 @@ export function useAitopData(
   }
 
   /**
-   * 本地优先启动：
-   * - 有本地缓存直接秒开，绝不擅自自动重抓；
-   * - 仅首次打开无任何缓存时自动拉取一次；
-   * - 之后仅在用户手动点刷新、按 R 键、改设置时才重新拉取。
+   * 0ms 缓存秒开 + 后台静默同步最新状态（Stale-While-Revalidate）：
+   * - 有缓存立刻渲染首帧不白屏；
+   * - 若缓存距今超过 60 秒，后台静默拉取 AITOP 最新状态，确保已关闭任务/缺陷自动更新。
    */
   async function initData() {
     settings.value = await loadSettings();
@@ -192,6 +208,9 @@ export function useAitopData(
         source.value = cache.source;
         syncedAt.value = cache.at;
         hoursAvailable.value = cache.items.some((i) => i.manHours.length > 0);
+      }
+      if (Date.now() - syncedAt.value > 60_000) {
+        void refresh({ silent: true });
       }
       return;
     }

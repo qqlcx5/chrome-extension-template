@@ -12,6 +12,8 @@ const props = defineProps<{
   entry?: PlanEntry;
   mode: 'backlog' | 'active';
   selected?: boolean;
+  selectMode?: boolean;
+  checked?: boolean;
   snoozed?: boolean;
   showCock?: boolean;
   planNote?: { text: string; warn?: boolean };
@@ -25,6 +27,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'select'): void;
+  (e: 'toggleCheck', shiftKey: boolean): void;
   (e: 'plan'): void;
   (e: 'postpone'): void;
   (e: 'log', delta: number): void;
@@ -61,6 +64,14 @@ const remotePlanLabel = computed(() => {
   return '';
 });
 
+function onRowClick(e: MouseEvent) {
+  if (props.selectMode || e.ctrlKey || e.metaKey) {
+    emit('toggleCheck', e.shiftKey);
+    return;
+  }
+  emit('select');
+}
+
 function onDragStart(e: DragEvent) {
   if (!e.dataTransfer) return;
   e.dataTransfer.effectAllowed = 'move';
@@ -81,13 +92,15 @@ function onDragEnd() {
     class="group relative flex cursor-pointer flex-col rounded-xl border px-2 py-2 transition-all duration-150 focus:outline-none"
     :class="[
       cocked ? 'translate-x-1' : '',
-      selected
-        ? 'border-indigo-500/75 bg-indigo-500/[0.06] shadow-xs dark:border-indigo-400/65 dark:bg-indigo-500/[0.12]'
-        : cocked
-          ? 'border-amber-400/70 bg-amber-50/50 dark:border-amber-400/45 dark:bg-amber-500/[0.08]'
-          : 'border-transparent bg-white/85 hover:border-slate-200/90 hover:bg-white dark:bg-[#171433]/75 dark:hover:border-white/[0.12] dark:hover:bg-[#1b173c]',
+      checked
+        ? 'border-indigo-500/85 bg-indigo-500/[0.09] shadow-xs dark:border-indigo-400/70 dark:bg-indigo-500/[0.18]'
+        : selected
+          ? 'border-indigo-500/75 bg-indigo-500/[0.06] shadow-xs dark:border-indigo-400/65 dark:bg-indigo-500/[0.12]'
+          : cocked
+            ? 'border-amber-400/70 bg-amber-50/50 dark:border-amber-400/45 dark:bg-amber-500/[0.08]'
+            : 'border-transparent bg-white/85 hover:border-slate-200/90 hover:bg-white dark:bg-[#171433]/75 dark:hover:border-white/[0.12] dark:hover:bg-[#1b173c]',
     ]"
-    @click="emit('select')"
+    @click="onRowClick"
     @keydown.enter.self="emit('select')"
     @dragstart="onDragStart"
     @dragend="onDragEnd"
@@ -102,6 +115,19 @@ function onDragEnd() {
     />
 
     <div class="flex items-start gap-2">
+      <!-- On-demand Multi-Select Checkbox (only rendered in selectMode) -->
+      <span
+        v-if="selectMode"
+        class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors"
+        :class="
+          checked
+            ? 'border-indigo-500 bg-indigo-500 text-white'
+            : 'border-slate-300 bg-white text-transparent dark:border-white/30 dark:bg-white/[0.05]'
+        "
+      >
+        <i class="i-lucide-check h-3 w-3" />
+      </span>
+
       <!-- Status / Type Dot -->
       <Tooltip :content="`${item.itemType} · ${item.status}${statusBlocked ? '（需先扭转状态才能登工时）' : ''}`">
         <div class="mt-1 flex h-3.5 w-3.5 shrink-0 items-center justify-center">

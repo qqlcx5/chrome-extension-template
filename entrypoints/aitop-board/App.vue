@@ -707,6 +707,7 @@ onMounted(async () => {
           :hours-available="data.hoursAvailable.value"
           :copied="actions.copied.value"
           :writing-all="actions.writingAll.value"
+          :batch-running="actions.batchRunning.value"
           :saving-plan-hours="actions.savingPlanHours.value"
           :saving-solution="actions.savingSolution.value"
           :is-snoozed="plan.isItemSnoozed"
@@ -715,6 +716,7 @@ onMounted(async () => {
           :remote-hours="plan.remoteHours"
           :write-check="actions.writeCheck"
           :is-writing="actions.isWriting"
+          :by-id="plan.byId.value"
           @update:backlog-filter="(v) => (plan.backlogFilter.value = v)"
           @update:backlog-kind="(v) => (plan.backlogKind.value = v)"
           @update:backlog-sort="(v) => (plan.backlogSort.value = v)"
@@ -751,7 +753,9 @@ onMounted(async () => {
           @batch-plan-date="({ objectIds, date }) => plan.batchPlanTo(objectIds, date)"
           @batch-unplan="(ids) => plan.batchUnplan(ids)"
           @batch-snooze="({ objectIds, snooze }) => plan.batchSnooze(objectIds, snooze)"
+          @batch-transition="(ids) => actions.batchTransitionToActive(ids)"
           @batch-log="({ objectIds, delta }) => plan.batchLogHours(objectIds, delta)"
+          @batch-write="(ids) => actions.batchWriteHours(ids, plan.selected.value, plan.localHours)"
           @batch-copy="({ objectIds, mode }) => copySelectedItems(objectIds, mode)"
         />
 

@@ -65,9 +65,11 @@ export function toTransitionOptions(
       if (isClosing) {
         runnable = true;
         hint = check.message ? `流转前将自动补齐前置字段（平台提示：${check.message}）` : '流转前请先填写下方收尾字段';
-      } else if (isStarting) {
+      } else if (isStarting || /计划开始|计划完成|计划时间|实际开始/.test(check.message ?? '')) {
         runnable = true;
-        hint = check.message ? `流转前将自动补齐实际开始时间（平台提示：${check.message}）` : '流转前将自动补齐实际开始时间';
+        hint = check.message
+          ? `流转前将自动补齐计划/实际时间（平台提示：${check.message}）`
+          : '流转前将自动补齐实际开始与计划起止时间';
       } else {
         reason = check.message ?? '平台不允许现在做这条流转';
       }
