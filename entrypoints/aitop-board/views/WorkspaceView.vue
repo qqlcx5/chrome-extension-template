@@ -1,37 +1,32 @@
 <script lang="ts" setup>
 import { computed, ref, watch } from 'vue';
 import dayjs from 'dayjs';
-import { Badge, Button, DropdownMenu, Empty, Input, SegmentedControl, Select, Skeleton, Tooltip } from '@/components/ui';
+import { useEventListener } from '@vueuse/core';
+import { Badge, Button, Empty, Input, SegmentedControl, Select, Skeleton, Tooltip } from '@/components/ui';
 import type { AitopItem, DayItem } from '@/types/aitop';
 import type { DayLoad } from '@/services/aitop/plan';
 import { isDefect, itemLoggedOn } from '@/services/aitop/plan';
-import { GOAL, remainingHours } from '@/services/aitop/goal';
-import type { AgingInfo } from '@/services/aitop/flowMetrics';
 import type { ReconcileItem, WriteCheck } from '@/services/aitop/writable';
 import { requiredStatus } from '@/services/aitop/writable';
 import { useFocusTimer } from '../composables/useFocusTimer';
-import { useCockedStrips } from '../composables/useCockedStrips';
-import {
-  computeContextSwitchTax,
-  type BacklogFilter,
-  type BacklogGroup,
-  type BacklogKind,
-  type BacklogSort,
-  type BoardEntry,
-  type DayContextSwitchInfo,
-  type GhostDayProjection,
-  type GhostLoadLevel,
-  type GhostMutation,
-  type GhostProbeResult,
-  type PlannedBoardEntry,
+import { useBatchSelection } from '../composables/useBatchSelection';
+import type {
+  BacklogFilter,
+  BacklogGroup,
+  BacklogKind,
+  BacklogSort,
+  BoardEntry,
+  PlannedBoardEntry,
 } from '../composables/useBoardPlan';
 import WeekStrip from '../components/WeekStrip.vue';
 import TaskRow from '../components/TaskRow.vue';
 import TaskInspector, { type InspectorTab } from '../components/TaskInspector.vue';
+import BatchActionBar from '../components/BatchActionBar.vue';
 
 export type MobilePane = 'today' | 'backlog' | 'reconcile';
 
 const props = defineProps<{
+  popup?: boolean;
   loading?: boolean;
   workspaceKey?: string;
   searchQuery?: string;
@@ -74,6 +69,7 @@ const props = defineProps<{
   hoursAvailable: boolean;
   copied: boolean;
   writingAll: boolean;
+  batchRunning?: boolean;
   savingPlanHours: boolean;
   savingSolution: boolean;
   isSnoozed: (objectId: string) => boolean;
@@ -82,15 +78,7 @@ const props = defineProps<{
   remoteHours: (item: AitopItem) => number;
   writeCheck: (item: AitopItem, date: string, hours: number) => WriteCheck;
   isWriting: (objectId: string, date: string) => boolean;
-  agingMap?: Map<string, AgingInfo>;
-  /** 可选：每日上下文切换税（未传时自动由 dayItems 实时推导） */
-  contextSwitchTaxByDay?: Record<string, DayContextSwitchInfo>;
-  /** 可选：Wave 1 Ghost 沙盒冲突探针函数（未传时自动基于周视图数据零副作用预演） */
-  previewGhost?: (
-    mutations: readonly GhostMutation[],
-    startDate?: string,
-    horizonDays?: number,
-  ) => GhostProbeResult;
+  byId: Map<string, AitopItem>;
 }>();
 
 const emit = defineEmits<{
@@ -108,6 +96,7 @@ const emit = defineEmits<{
   (e: 'fillToday'): void;
   (e: 'planBySchedule'): void;
   (e: 'openInsertForecast'): void;
+  (e: 'postponeUndone'): void;
   (e: 'clearPlans'): void;
   (e: 'writeSchedule', payload: { objectId: string; startDate: string; endDate: string; hours: number }): void;
   (e: 'planTo', payload: { objectId: string; date: string }): void;
@@ -131,6 +120,13 @@ const emit = defineEmits<{
   (e: 'writeRow', row: ReconcileItem): void;
   (e: 'dismissRow', row: ReconcileItem): void;
   (e: 'writeAll'): void;
+  (e: 'batchPlanDate', payload: { objectIds: string[]; date: string }): void;
+  (e: 'batchUnplan', objectIds: string[]): void;
+  (e: 'batchSnooze', payload: { objectIds: string[]; snooze: boolean }): void;
+  (e: 'batchTransition', objectIds: string[]): void;
+  (e: 'batchLog', payload: { objectIds: string[]; delta: number }): void;
+  (e: 'batchWrite', objectIds: string[]): void;
+  (e: 'batchCopy', payload: { objectIds: string[]; mode: 'keys' | 'report' }): void;
 }>();
 
 const dropActive = ref(false);
@@ -138,12 +134,26 @@ const drawerOpen = ref(false);
 const railTab = ref<'today' | 'backlog'>('today');
 const plannedSet = computed(() => new Set(props.plannedIds));
 
+const batch = useBatchSelection();
+
+watch(
+  () => props.byId,
+  (map) => {
+    batch.prune(new Set(map.keys()));
+  },
+);
+
+useEventListener(window, 'keydown', (e: KeyboardEvent) => {
+  if (e.key === 'Escape' && batch.count.value > 0) {
+    batch.clear();
+  }
+});
+
 const activeMobilePane = computed<MobilePane>({
   get: () => props.mobilePane ?? 'today',
   set: (v) => emit('update:mobilePane', v),
 });
 
-// 同步左侧轨 Tab 与外部 mobilePane 切换（如点击遥测条缺陷/任务药丸时）
 watch(
   () => props.mobilePane,
   (pane) => {
@@ -154,12 +164,12 @@ watch(
 const gapCount = computed(() => props.reconcileRows.filter((r) => r.gap > 0).length);
 
 const RAIL_TAB_OPTIONS = computed(() => [
-  { value: 'today', label: `今日 (${props.selectedEntries.length})`, icon: 'i-lucide-play' },
+  { value: 'today', label: `当日 (${props.selectedEntries.length})`, icon: 'i-lucide-play' },
   { value: 'backlog', label: `待排期 (${props.backlogAllCount})`, icon: 'i-lucide-inbox' },
 ]);
 
 const MOBILE_PANE_OPTIONS = computed(() => [
-  { value: 'today', label: `今日 (${props.selectedEntries.length})`, icon: 'i-lucide-play' },
+  { value: 'today', label: `当日 (${props.selectedEntries.length})`, icon: 'i-lucide-play' },
   { value: 'backlog', label: `待排期 (${props.backlogAllCount})`, icon: 'i-lucide-inbox' },
   {
     value: 'reconcile',
@@ -186,9 +196,7 @@ function handleInspectorTab(nextTab: InspectorTab) {
 watch(
   () => props.openDrawerTick,
   (tick) => {
-    if (tick && props.selectedEntry) {
-      drawerOpen.value = true;
-    }
+    if (tick && props.selectedEntry) drawerOpen.value = true;
   },
 );
 
@@ -223,29 +231,69 @@ const FILTERS = computed<Array<{ key: BacklogFilter; label: string; count: numbe
     : []),
 ]);
 
+const GROUP_STYLE: Record<BacklogGroup['tone'], { text: string; dot: string }> = {
+  amber: { text: 'text-amber-600 dark:text-amber-400', dot: 'bg-amber-500' },
+  rose: { text: 'text-rose-600 dark:text-rose-400', dot: 'bg-rose-500' },
+  indigo: { text: 'text-indigo-600 dark:text-indigo-300', dot: 'bg-indigo-500' },
+  slate: { text: 'text-slate-500 dark:text-slate-400', dot: 'bg-slate-400' },
+};
+
 const targetDateLabel = computed(() =>
   props.selectedDate === props.todayStr ? '今天' : dayjs(props.selectedDate).format('M/D'),
 );
 
-// === 持久化心流计时器（挂载在当前选中任务的统一操作栏上） ===
-const focusTimer = useFocusTimer();
-
-function notifyFocusTimerChanged() {
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('aitop:focus-timer-changed'));
+const nextWorkdayAfterSelected = computed(() => {
+  let cursor = dayjs(props.selectedDate).add(1, 'day');
+  for (let i = 0; i < 14; i++) {
+    const ds = cursor.format('YYYY-MM-DD');
+    const dow = cursor.day();
+    if (dow !== 0 && dow !== 6 && !props.restDays.includes(ds)) return ds;
+    cursor = cursor.add(1, 'day');
   }
-}
-
-const selectedAging = computed<AgingInfo | null>(() => {
-  const id = props.selectedEntry?.item.objectId;
-  if (!id || !props.agingMap) return null;
-  return props.agingMap.get(id) ?? null;
+  return props.tomorrowStr;
 });
 
+const todayOrderedIds = computed(() => [
+  ...props.selectedDefects.map((e) => e.item.objectId),
+  ...props.selectedTasks.map((e) => e.item.objectId),
+]);
+
+const backlogOrderedIds = computed(() =>
+  props.backlogGroups.flatMap((g) => g.items.slice(0, 60).map((e) => e.item.objectId)),
+);
+
+const defectHours = computed(
+  () => Math.round(props.selectedDefects.reduce((s, e) => s + e.entry.appetite, 0) * 10) / 10,
+);
+const taskHours = computed(
+  () => Math.round(props.selectedTasks.reduce((s, e) => s + e.entry.appetite, 0) * 10) / 10,
+);
+
+const batchBlockedCount = computed(() => {
+  let n = 0;
+  for (const id of batch.idsList.value) {
+    const item = props.byId.get(id);
+    if (item && props.needsTransition(item)) n++;
+  }
+  return n;
+});
+
+const batchWritableCount = computed(() => {
+  let n = 0;
+  for (const id of batch.idsList.value) {
+    const item = props.byId.get(id);
+    if (!item) continue;
+    const local = props.localHours(id);
+    const remote = props.remoteHours(item);
+    if (local > 0 && local !== remote && props.writeCheck(item, props.selectedDate, local).ok) n++;
+  }
+  return n;
+});
+
+// Focus timer
+const focusTimer = useFocusTimer();
 const isTimerOnSelected = computed(
-  () =>
-    !!props.selectedEntry &&
-    focusTimer.activeObjectId.value === props.selectedEntry.item.objectId,
+  () => !!props.selectedEntry && focusTimer.activeObjectId.value === props.selectedEntry.item.objectId,
 );
 
 function handleToggleFocusTimer() {
@@ -256,225 +304,17 @@ function handleToggleFocusTimer() {
   } else {
     focusTimer.start(id);
   }
-  notifyFocusTimerChanged();
 }
 
 function handleFinishFocusTimer() {
+  if (!props.selectedEntry) return;
   const collected = focusTimer.stopAndCollect();
-  notifyFocusTimerChanged();
-  if (!collected) return;
-  emit('log', { objectId: collected.objectId, delta: collected.hours });
-}
-
-// === ATC 歪斜锚点（Cocked Strip）+ 微缩 I-PASS ===
-const cockedStrips = useCockedStrips();
-const editingCockId = ref<string | null>(null);
-const draftCockNext = ref('');
-const draftCockIfThen = ref('');
-const showCockIfThen = ref(false);
-
-function openQueueCockEdit(objectId: string, fallbackNext?: string) {
-  const note = cockedStrips.getCockedNote(objectId);
-  draftCockNext.value = note?.nextAction || fallbackNext || '';
-  draftCockIfThen.value = note?.ifThen || '';
-  showCockIfThen.value = Boolean(note?.ifThen);
-  editingCockId.value = objectId;
-}
-
-function saveQueueCockEdit(objectId: string) {
-  cockedStrips.updateCockedNote(objectId, {
-    nextAction: draftCockNext.value.trim(),
-    ifThen: draftCockIfThen.value.trim(),
-  });
-  editingCockId.value = null;
-}
-
-function handleToggleQueueCock(objectId: string, fallbackNext?: string) {
-  if (cockedStrips.isCocked(objectId)) {
-    cockedStrips.uncock(objectId);
-    if (editingCockId.value === objectId) editingCockId.value = null;
-    return;
-  }
-  cockedStrips.cock(objectId, { nextAction: fallbackNext ?? '' });
-  if (!fallbackNext) {
-    openQueueCockEdit(objectId, '');
+  if (collected && collected.hours > 0) {
+    emit('log', { objectId: collected.objectId, delta: collected.hours });
   }
 }
-
-// === 上下文切换税（优先消费传入 prop，未传时由 dayItems 实时推导） ===
-const effectiveContextSwitchTaxByDay = computed<Record<string, DayContextSwitchInfo>>(() => {
-  if (props.contextSwitchTaxByDay) return props.contextSwitchTaxByDay;
-  return Object.fromEntries(
-    props.days.map((d) => {
-      const planned = (props.dayItems[d] ?? []).filter((i) => i.planned);
-      return [
-        d,
-        computeContextSwitchTax(
-          planned.map((i) => ({
-            name: i.name,
-            key: i.key,
-            itemType: i.defect ? '缺陷' : '任务',
-          })),
-          d,
-        ),
-      ];
-    }),
-  );
-});
-
-// === Factorio Ghost 沙盒冲突探针（拖拽悬停 WeekStrip / 试排预演，零副作用） ===
-const draggingItemId = ref<string | null>(null);
-const ghostTarget = ref<{ objectId: string; date: string; hours: number; label: string } | null>(null);
-
-function lookupItemById(objectId: string): AitopItem | null {
-  if (props.selectedEntry?.item.objectId === objectId) return props.selectedEntry.item;
-  const fromToday = props.selectedEntries.find((e) => e.item.objectId === objectId)?.item;
-  if (fromToday) return fromToday;
-  for (const g of props.backlogGroups) {
-    const found = g.items.find((e) => e.item.objectId === objectId)?.item;
-    if (found) return found;
-  }
-  return props.selectedUnplanned.find((i) => i.objectId === objectId) ?? null;
-}
-
-function estimateGhostHours(item: AitopItem): number {
-  const rem = remainingHours(item);
-  const raw = rem !== null && rem > 0 ? rem : isDefect(item) ? 1.5 : 3;
-  return Math.max(0.5, Math.min(8, Math.round(raw * 2) / 2));
-}
-
-function handleDragStart(objectId: string) {
-  draggingItemId.value = objectId;
-}
-
-function handleDragEnd() {
-  draggingItemId.value = null;
-  ghostTarget.value = null;
-}
-
-function handleQueueDragStart(objectId: string, e: DragEvent) {
-  if (e.dataTransfer) {
-    e.dataTransfer.effectAllowed = 'move';
-    e.dataTransfer.setData('text/plain', objectId);
-  }
-  draggingItemId.value = objectId;
-}
-
-function handleWeekDragHover(payload: { date: string; objectId?: string } | null) {
-  if (!payload) {
-    if (draggingItemId.value) ghostTarget.value = null;
-    return;
-  }
-  const id = payload.objectId || draggingItemId.value || props.selectedItemId;
-  if (!id) return;
-  const item = lookupItemById(id);
-  const hours = item ? estimateGhostHours(item) : 2;
-  const label = item ? `${item.key} ${item.name}` : id;
-  ghostTarget.value = { objectId: id, date: payload.date, hours, label };
-}
-
-function handleConfirmGhost() {
-  const target = ghostTarget.value;
-  if (!target) return;
-  emit('planTo', { objectId: target.objectId, date: target.date });
-  ghostTarget.value = null;
-  draggingItemId.value = null;
-}
-
-function handleCancelGhost() {
-  ghostTarget.value = null;
-  draggingItemId.value = null;
-}
-
-const activeGhostPreview = computed<GhostProbeResult | null>(() => {
-  const target = ghostTarget.value;
-  if (!target) return null;
-
-  if (props.previewGhost) {
-    return props.previewGhost(
-      [{ type: 'upsert', objectId: target.objectId, date: target.date, appetite: target.hours }],
-      props.days[0] ?? props.todayStr,
-      Math.max(5, props.days.length),
-    );
-  }
-
-  // 零副作用本地 5~7 日水位形变投影（兼容未透传 previewGhost prop 的宿主）
-  const draggedItem = lookupItemById(target.objectId);
-  const round1 = (n: number) => Math.round(n * 10) / 10;
-  const days: GhostDayProjection[] = [];
-  let hasOverflow = false;
-  let hasSwitchTax = false;
-  let maxEffectiveLoad = 0;
-
-  for (const ds of props.days) {
-    const isRest = props.restDays.includes(ds);
-    const beforePlanned = round1(props.weekLoads[ds]?.planned ?? 0);
-    const plannedItems = (props.dayItems[ds] ?? []).filter((i) => i.planned);
-    const alreadyOnDay = plannedItems.find((i) => i.objectId === target.objectId);
-
-    let afterPlanned = beforePlanned;
-    const simItems: Array<{ name: string; key: string; itemType: string }> = plannedItems.map((i) => ({
-      name: i.name,
-      key: i.key,
-      itemType: i.defect ? '缺陷' : '任务',
-    }));
-
-    if (ds === target.date && !alreadyOnDay) {
-      afterPlanned = round1(beforePlanned + target.hours);
-      if (draggedItem) {
-        simItems.push({
-          name: draggedItem.name,
-          key: draggedItem.key,
-          itemType: draggedItem.itemType,
-        });
-      }
-    }
-
-    const switchInfo = computeContextSwitchTax(simItems, ds);
-    const effectiveLoad = round1(afterPlanned + switchInfo.taxHours);
-
-    let level: GhostLoadLevel = 'ok';
-    if (isRest && afterPlanned === 0) level = 'rest';
-    else if (effectiveLoad > GOAL.dailyMax) level = 'over';
-    else if (effectiveLoad > GOAL.dailyHours) level = 'stretch';
-    else if (effectiveLoad > GOAL.dailyPlannableHours) level = 'buffer';
-
-    if (level === 'over') hasOverflow = true;
-    if (switchInfo.hasTax) hasSwitchTax = true;
-    if (effectiveLoad > maxEffectiveLoad) maxEffectiveLoad = effectiveLoad;
-
-    days.push({
-      date: ds,
-      isRest,
-      beforePlanned,
-      afterPlanned,
-      deltaPlanned: round1(afterPlanned - beforePlanned),
-      switchTaxHours: switchInfo.taxHours,
-      effectiveLoad,
-      level,
-      contextCount: switchInfo.contextCount,
-    });
-  }
-
-  return { days, hasOverflow, hasSwitchTax, maxEffectiveLoad };
-});
-
-const defectsPlannedHours = computed(
-  () => Math.round(props.selectedDefects.reduce((s, e) => s + e.entry.appetite, 0) * 10) / 10,
-);
-const tasksPlannedHours = computed(
-  () => Math.round(props.selectedTasks.reduce((s, e) => s + e.entry.appetite, 0) * 10) / 10,
-);
-
-const GROUP_STYLE: Record<BacklogGroup['tone'], { dot: string; text: string }> = {
-  amber: { dot: 'bg-amber-500', text: 'text-amber-700 dark:text-amber-300' },
-  rose: { dot: 'bg-rose-500', text: 'text-rose-600 dark:text-rose-400' },
-  indigo: { dot: 'bg-indigo-500', text: 'text-indigo-600 dark:text-indigo-300' },
-  slate: { dot: 'bg-slate-400', text: 'text-slate-500 dark:text-slate-400' },
-};
 
 function onDropToSelected(e: DragEvent) {
-  e.preventDefault();
   dropActive.value = false;
   const objectId = e.dataTransfer?.getData('text/plain');
   if (objectId) emit('planTo', { objectId, date: props.selectedDate });
@@ -494,23 +334,11 @@ function onDropToSelected(e: DragEvent) {
         :rest-days="restDays"
         :selected="selectedDate"
         :today-str="todayStr"
-        :context-switch-tax-by-day="effectiveContextSwitchTaxByDay"
-        :ghost-preview="activeGhostPreview"
-        :ghost-label="ghostTarget?.label ?? null"
-        :ghost-target-date="ghostTarget?.date ?? null"
         @select="emit('selectDate', $event)"
         @shift-week="emit('shiftWeek', $event)"
         @go-today="emit('goToday')"
         @toggle-rest="emit('toggleRest')"
-        @drop-item="
-          (payload) => {
-            handleCancelGhost();
-            emit('planTo', payload);
-          }
-        "
-        @drag-hover-date="handleWeekDragHover"
-        @confirm-ghost="handleConfirmGhost"
-        @cancel-ghost="handleCancelGhost"
+        @drop-item="emit('planTo', $event)"
       />
     </div>
 
@@ -536,30 +364,24 @@ function onDropToSelected(e: DragEvent) {
       </div>
     </div>
 
-    <!-- Main 30% Left Queue Rail + 70% Right Wide Task Canvas -->
+    <!-- Main Left Queue Rail + Right Linear-Style Detail Canvas -->
     <div
-      class="grid min-h-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[330px_minmax(0,1fr)] xl:grid-cols-[370px_minmax(0,1fr)]"
+      class="grid min-h-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[350px_minmax(0,1fr)] xl:grid-cols-[390px_minmax(0,1fr)]"
     >
-      <!-- LEFT QUEUE RAIL (30%): Dual Tab (Today Queue | Backlog Inbox), Zero Collapsibles -->
+      <!-- LEFT QUEUE RAIL -->
       <aside
         class="min-h-0 flex-col border-r border-slate-200/80 bg-slate-50/55 lg:flex dark:border-white/[0.07] dark:bg-[#0f0c22]/65"
         :class="activeMobilePane === 'reconcile' ? 'hidden' : 'flex'"
       >
-        <!-- Desktop Rail Tab Switcher + Always-Visible Planning Bar -->
-        <div
-          class="shrink-0 space-y-2 border-b border-slate-200/75 px-3 py-2 dark:border-white/[0.07]"
-        >
-          <SegmentedControl
-            v-model="railTab"
-            class="hidden w-full lg:flex"
-            :options="RAIL_TAB_OPTIONS"
-          />
-          <div class="grid grid-cols-3 gap-1.5">
+        <!-- Desktop Rail Tab Switcher + Practical Planning Actions -->
+        <div class="shrink-0 space-y-2 border-b border-slate-200/75 px-3 py-2 dark:border-white/[0.07]">
+          <SegmentedControl v-model="railTab" class="hidden w-full lg:flex" :options="RAIL_TAB_OPTIONS" />
+          <div class="grid gap-1.5" :class="popup ? 'grid-cols-3' : 'grid-cols-4'">
             <Button
               variant="secondary"
               size="sm"
               icon="i-lucide-calendar-range"
-              class="!h-7 !rounded-lg !px-1.5 !text-[11px]"
+              class="!h-7 !rounded-lg !px-1 !text-[11px]"
               @click="emit('planBySchedule')"
             >
               排 2 周
@@ -568,34 +390,68 @@ function onDropToSelected(e: DragEvent) {
               variant="primary"
               size="sm"
               icon="i-lucide-wand-2"
-              class="!h-7 !rounded-lg !px-1.5 !text-[11px]"
+              class="!h-7 !rounded-lg !px-1 !text-[11px]"
               :disabled="restToday"
               @click="emit('fillToday')"
             >
               补今日
             </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              icon="i-lucide-dice-5"
-              class="!h-7 !rounded-lg !px-1.5 !text-[11px]"
-              @click="emit('openInsertForecast')"
-            >
-              插单试算
-            </Button>
+            <Tooltip content="将当前日期未完成的排期一键顺延到下一工作日">
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="i-lucide-calendar-arrow-up"
+                class="!h-7 !rounded-lg !px-1 !text-[11px]"
+                :disabled="selectedEntries.length === 0"
+                @click="emit('postponeUndone')"
+              >
+                顺延
+              </Button>
+            </Tooltip>
+            <Tooltip v-if="!popup" content="蒙特卡洛 1000 次概率试算：评估新增插单的大概交付日">
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="i-lucide-dice-5"
+                class="!h-7 !rounded-lg !px-1 !text-[11px]"
+                @click="emit('openInsertForecast')"
+              >
+                试算
+              </Button>
+            </Tooltip>
           </div>
         </div>
 
-        <!-- PANE A: Today Execution Queue -->
+        <!-- PANE A: Selected Day Execution Queue -->
         <div
           v-show="railTab === 'today' || activeMobilePane === 'today'"
           class="flex min-h-0 flex-1 flex-col overflow-hidden"
           :class="railTab === 'today' ? 'lg:flex' : 'lg:hidden'"
         >
-          <!-- Day Summary Subheader + Flat Quick Actions (No ... Dropdown) -->
           <div class="shrink-0 space-y-1.5 border-b border-slate-200/70 px-3 py-2 dark:border-white/[0.06]">
             <div class="flex items-center justify-between gap-2">
               <div class="flex min-w-0 items-center gap-1.5">
+                <button
+                  v-if="todayOrderedIds.length > 0"
+                  type="button"
+                  role="checkbox"
+                  :aria-checked="batch.isGroupAllSelected(todayOrderedIds)"
+                  title="全选/取消全选当日全部事项"
+                  class="flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors"
+                  :class="
+                    batch.isGroupAllSelected(todayOrderedIds)
+                      ? 'border-indigo-500 bg-indigo-500 text-white'
+                      : batch.isGroupPartialSelected(todayOrderedIds)
+                        ? 'border-indigo-400 bg-indigo-500/20 text-indigo-600'
+                        : 'border-slate-300 bg-white text-transparent hover:border-indigo-400 dark:border-white/25 dark:bg-white/[0.05]'
+                  "
+                  @click="batch.toggleGroup(todayOrderedIds)"
+                >
+                  <i
+                    :class="batch.isGroupPartialSelected(todayOrderedIds) ? 'i-lucide-minus' : 'i-lucide-check'"
+                    class="h-3 w-3"
+                  />
+                </button>
                 <span class="truncate text-xs font-semibold">
                   {{ selectedDate === todayStr ? '今日执行' : `${dayjs(selectedDate).format('M月D日')} 排期` }}
                 </span>
@@ -646,168 +502,62 @@ function onDropToSelected(e: DragEvent) {
             </div>
           </div>
 
-          <!-- Scrollable Today Queue (Drag-drop target) -->
+          <!-- Scrollable Today Queue -->
           <div
-            class="min-h-0 flex-1 overflow-y-auto p-2.5 transition-colors"
+            class="min-h-0 flex-1 overflow-y-auto p-2.5 pb-16 transition-colors"
             :class="dropActive ? 'bg-indigo-500/8 ring-2 ring-inset ring-indigo-500/40' : ''"
             @dragover.prevent="dropActive = true"
             @dragleave="dropActive = false"
             @drop="onDropToSelected"
           >
-            <!-- Cocked Strip Soft Limit Hint (>3, friendly non-blocking) -->
-            <div
-              v-if="cockedStrips.softLimitHint.value"
-              class="mb-2 flex items-center gap-1.5 rounded-lg border border-amber-300/60 bg-amber-50/75 px-2.5 py-1.5 text-[10px] text-amber-800 dark:border-amber-400/30 dark:bg-amber-500/10 dark:text-amber-200"
-            >
-              <i class="i-lucide-bookmark-check h-3.5 w-3.5 shrink-0 text-amber-500" />
-              <span class="min-w-0 flex-1">{{ cockedStrips.softLimitHint.value }}</span>
-            </div>
-
             <div v-if="selectedEntries.length" class="space-y-3">
               <!-- Defects Section -->
               <div v-if="selectedDefects.length">
                 <div class="mb-1.5 flex items-center justify-between px-1">
                   <div class="flex items-center gap-1.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                    <button
+                      type="button"
+                      class="flex h-3.5 w-3.5 items-center justify-center rounded border transition-colors"
+                      :class="
+                        batch.isGroupAllSelected(selectedDefects.map((e) => e.item.objectId))
+                          ? 'border-rose-500 bg-rose-500 text-white'
+                          : 'border-rose-300 text-transparent hover:border-rose-500 dark:border-rose-400/40'
+                      "
+                      title="全选本组缺陷"
+                      @click="batch.toggleGroup(selectedDefects.map((e) => e.item.objectId))"
+                    >
+                      <i class="i-lucide-check h-2.5 w-2.5" />
+                    </button>
                     <i class="i-lucide-bug h-3.5 w-3.5" />
                     <span>缺陷修复</span>
-                    <span class="font-mono text-[10px] tabular-nums opacity-70">{{ selectedDefects.length }}</span>
+                    <span class="font-mono text-[10px] opacity-75">{{ selectedDefects.length }}</span>
                   </div>
-                  <span class="font-mono text-[10px] tabular-nums opacity-55">{{ defectsPlannedHours }}h</span>
+                  <span class="font-mono text-[10px] opacity-60 tabular-nums">{{ defectHours }}h</span>
                 </div>
                 <div class="space-y-1">
-                  <div
+                  <TaskRow
                     v-for="e in selectedDefects"
                     :key="e.item.objectId"
-                    draggable="true"
-                    role="button"
-                    tabindex="0"
-                    class="group relative flex w-full cursor-pointer flex-col gap-1 rounded-xl border px-2.5 py-2 text-left transition-all duration-150 focus:outline-none"
-                    :class="[
-                      cockedStrips.isCocked(e.item.objectId) ? 'translate-x-1.5' : '',
-                      selectedItemId === e.item.objectId
-                        ? 'border-indigo-400/80 bg-indigo-50/85 shadow-xs dark:border-indigo-500/50 dark:bg-indigo-500/15'
-                        : cockedStrips.isCocked(e.item.objectId)
-                          ? 'border-amber-400/75 bg-amber-50/55 shadow-xs dark:border-amber-400/45 dark:bg-amber-500/[0.08]'
-                          : 'border-slate-200/75 bg-white/85 hover:border-slate-300 dark:border-white/[0.07] dark:bg-white/[0.03] dark:hover:border-white/[0.14]',
-                    ]"
-                    @click="handleSelectItem(e.item.objectId)"
-                    @keydown.enter.self="handleSelectItem(e.item.objectId)"
-                    @dragstart="handleQueueDragStart(e.item.objectId, $event)"
-                    @dragend="handleDragEnd"
-                  >
-                    <template v-if="cockedStrips.isCocked(e.item.objectId)">
-                      <span class="pointer-events-none absolute bottom-1.5 left-0 top-1.5 w-[3px] rounded-r-full bg-amber-500 dark:bg-amber-400" />
-                      <span
-                        class="pointer-events-none absolute left-0 top-0 h-2.5 w-2.5 rounded-tl-xl bg-amber-500/85 dark:bg-amber-400/85"
-                        style="clip-path: polygon(0 0, 100% 0, 0 100%)"
-                      />
-                    </template>
-                    <div class="flex items-start justify-between gap-1.5">
-                      <div class="flex min-w-0 items-center gap-1.5">
-                        <span
-                          class="h-2 w-2 shrink-0 rounded-full"
-                          :class="needsTransition(e.item) ? 'bg-amber-400' : 'bg-rose-500'"
-                        />
-                        <span class="truncate text-xs font-medium text-slate-900 dark:text-slate-100">
-                          {{ e.item.name || e.item.key }}
-                        </span>
-                      </div>
-                      <div class="flex shrink-0 items-center gap-1" @click.stop>
-                        <Tooltip :content="cockedStrips.isCocked(e.item.objectId) ? '已错位：点击归位' : '微错位（保留断点）'">
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            :icon="cockedStrips.isCocked(e.item.objectId) ? 'i-lucide-bookmark-check' : 'i-lucide-corner-up-right'"
-                            class="!h-5 !w-5 transition-opacity"
-                            :class="
-                              cockedStrips.isCocked(e.item.objectId)
-                                ? '!text-amber-600 opacity-100 dark:!text-amber-400'
-                                : 'opacity-0 group-hover:opacity-70 hover:!opacity-100'
-                            "
-                            @click="handleToggleQueueCock(e.item.objectId, e.entry.nextStep)"
-                          />
-                        </Tooltip>
-                        <span
-                          v-if="focusTimer.activeObjectId.value === e.item.objectId && focusTimer.isRunning.value"
-                          class="shrink-0 rounded-full bg-indigo-500 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-white tabular-nums"
-                        >
-                          {{ focusTimer.formattedElapsed.value }}
-                        </span>
-                      </div>
-                    </div>
-                    <div class="flex items-center justify-between gap-2 pl-3.5 font-mono text-[10px] opacity-65">
-                      <span class="truncate">
-                        {{ e.item.key }} · {{ e.item.status }}
-                      </span>
-                      <span class="shrink-0 tabular-nums">
-                        {{ localHours(e.item.objectId) }}h / {{ e.entry.appetite }}h
-                      </span>
-                    </div>
-
-                    <!-- Inline Micro I-PASS for Cocked Defect -->
-                    <div
-                      v-if="cockedStrips.isCocked(e.item.objectId)"
-                      class="mt-0.5 border-t border-amber-300/50 pt-1 pl-3 dark:border-amber-400/20"
-                      @click.stop
-                    >
-                      <div v-if="editingCockId === e.item.objectId" class="space-y-1">
-                        <div class="flex items-center gap-1">
-                          <Input
-                            v-model="draftCockNext"
-                            placeholder="回来先做什么（回车保存）"
-                            class="!h-6 flex-1 !rounded-md !text-[10px]"
-                            @keydown.enter.prevent="saveQueueCockEdit(e.item.objectId)"
-                            @keydown.esc.prevent="editingCockId = null"
-                          />
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            icon="i-lucide-git-fork"
-                            class="!h-6 !w-6 shrink-0"
-                            @click="showCockIfThen = !showCockIfThen"
-                          />
-                          <Button
-                            variant="primary"
-                            size="sm"
-                            icon="i-lucide-check"
-                            class="!h-6 shrink-0 !rounded-md !px-1.5 !text-[10px]"
-                            @click="saveQueueCockEdit(e.item.objectId)"
-                          >
-                            存
-                          </Button>
-                        </div>
-                        <Input
-                          v-if="showCockIfThen"
-                          v-model="draftCockIfThen"
-                          placeholder="If-Then（可选）：若遇到阻塞，则先…"
-                          class="!h-6 !rounded-md !text-[10px]"
-                          @keydown.enter.prevent="saveQueueCockEdit(e.item.objectId)"
-                          @keydown.esc.prevent="editingCockId = null"
-                        />
-                      </div>
-                      <div v-else class="flex items-center justify-between gap-1">
-                        <button
-                          type="button"
-                          class="flex min-w-0 flex-1 items-center gap-1 rounded px-1 py-0.5 text-left text-[10px] hover:bg-amber-500/10"
-                          @click="openQueueCockEdit(e.item.objectId, e.entry.nextStep)"
-                        >
-                          <i class="i-lucide-corner-down-right h-3 w-3 shrink-0 text-amber-600 dark:text-amber-400" />
-                          <span class="truncate font-medium text-amber-800 dark:text-amber-200">
-                            {{ cockedStrips.getCockedNote(e.item.objectId)?.nextAction || e.entry.nextStep || '点击写 1 行回来先做什么…' }}
-                          </span>
-                        </button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          icon="i-lucide-undo-2"
-                          class="!h-5 shrink-0 !px-1 !text-[10px] !text-amber-700 dark:!text-amber-300"
-                          @click="cockedStrips.uncock(e.item.objectId)"
-                        >
-                          归位
-                        </Button>
-                      </div>
-                    </div>
-                  </div>
+                    mode="active"
+                    :item="e.item"
+                    :entry="e.entry"
+                    :selected="selectedItemId === e.item.objectId"
+                    :checked="batch.isSelected(e.item.objectId)"
+                    :show-cock="!popup"
+                    :status-blocked="needsTransition(e.item)"
+                    :local-hours="localHours(e.item.objectId)"
+                    :remote-hours="remoteHours(e.item)"
+                    :write-check="writeCheck(e.item, selectedDate, localHours(e.item.objectId))"
+                    :writing="isWriting(e.item.objectId, selectedDate)"
+                    @select="handleSelectItem(e.item.objectId)"
+                    @toggle-check="(shiftKey) => batch.toggle(e.item.objectId, { shiftKey, orderedIds: todayOrderedIds })"
+                    @log="(delta) => emit('log', { objectId: e.item.objectId, delta })"
+                    @write="emit('write', e.item.objectId)"
+                    @transition="emit('transition', e.item)"
+                    @postpone="emit('planTo', { objectId: e.item.objectId, date: nextWorkdayAfterSelected })"
+                    @unplan="emit('unplan', e.item.objectId)"
+                    @open-external="emit('openExternal', e.item.key)"
+                  />
                 </div>
               </div>
 
@@ -815,246 +565,150 @@ function onDropToSelected(e: DragEvent) {
               <div v-if="selectedTasks.length">
                 <div class="mb-1.5 flex items-center justify-between px-1">
                   <div class="flex items-center gap-1.5 text-[11px] font-semibold text-indigo-600 dark:text-indigo-300">
+                    <button
+                      type="button"
+                      class="flex h-3.5 w-3.5 items-center justify-center rounded border transition-colors"
+                      :class="
+                        batch.isGroupAllSelected(selectedTasks.map((e) => e.item.objectId))
+                          ? 'border-indigo-500 bg-indigo-500 text-white'
+                          : 'border-indigo-300 text-transparent hover:border-indigo-500 dark:border-indigo-400/40'
+                      "
+                      title="全选本组任务"
+                      @click="batch.toggleGroup(selectedTasks.map((e) => e.item.objectId))"
+                    >
+                      <i class="i-lucide-check h-2.5 w-2.5" />
+                    </button>
                     <i class="i-lucide-check-square h-3.5 w-3.5" />
                     <span>研发任务</span>
-                    <span class="font-mono text-[10px] tabular-nums opacity-70">{{ selectedTasks.length }}</span>
+                    <span class="font-mono text-[10px] opacity-75">{{ selectedTasks.length }}</span>
                   </div>
-                  <span class="font-mono text-[10px] tabular-nums opacity-55">{{ tasksPlannedHours }}h</span>
+                  <span class="font-mono text-[10px] opacity-60 tabular-nums">{{ taskHours }}h</span>
                 </div>
                 <div class="space-y-1">
-                  <div
+                  <TaskRow
                     v-for="e in selectedTasks"
                     :key="e.item.objectId"
-                    draggable="true"
-                    role="button"
-                    tabindex="0"
-                    class="group relative flex w-full cursor-pointer flex-col gap-1 rounded-xl border px-2.5 py-2 text-left transition-all duration-150 focus:outline-none"
-                    :class="[
-                      cockedStrips.isCocked(e.item.objectId) ? 'translate-x-1.5' : '',
-                      selectedItemId === e.item.objectId
-                        ? 'border-indigo-400/80 bg-indigo-50/85 shadow-xs dark:border-indigo-500/50 dark:bg-indigo-500/15'
-                        : cockedStrips.isCocked(e.item.objectId)
-                          ? 'border-amber-400/75 bg-amber-50/55 shadow-xs dark:border-amber-400/45 dark:bg-amber-500/[0.08]'
-                          : 'border-slate-200/75 bg-white/85 hover:border-slate-300 dark:border-white/[0.07] dark:bg-white/[0.03] dark:hover:border-white/[0.14]',
-                    ]"
-                    @click="handleSelectItem(e.item.objectId)"
-                    @keydown.enter.self="handleSelectItem(e.item.objectId)"
-                    @dragstart="handleQueueDragStart(e.item.objectId, $event)"
-                    @dragend="handleDragEnd"
-                  >
-                    <template v-if="cockedStrips.isCocked(e.item.objectId)">
-                      <span class="pointer-events-none absolute bottom-1.5 left-0 top-1.5 w-[3px] rounded-r-full bg-amber-500 dark:bg-amber-400" />
-                      <span
-                        class="pointer-events-none absolute left-0 top-0 h-2.5 w-2.5 rounded-tl-xl bg-amber-500/85 dark:bg-amber-400/85"
-                        style="clip-path: polygon(0 0, 100% 0, 0 100%)"
-                      />
-                    </template>
-                    <div class="flex items-start justify-between gap-1.5">
-                      <div class="flex min-w-0 items-center gap-1.5">
-                        <span
-                          class="h-2 w-2 shrink-0 rounded-full"
-                          :class="needsTransition(e.item) ? 'bg-amber-400' : 'bg-indigo-500'"
-                        />
-                        <span class="truncate text-xs font-medium text-slate-900 dark:text-slate-100">
-                          {{ e.item.name || e.item.key }}
-                        </span>
-                      </div>
-                      <div class="flex shrink-0 items-center gap-1" @click.stop>
-                        <Tooltip :content="cockedStrips.isCocked(e.item.objectId) ? '已错位：点击归位' : '微错位（保留断点）'">
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            :icon="cockedStrips.isCocked(e.item.objectId) ? 'i-lucide-bookmark-check' : 'i-lucide-corner-up-right'"
-                            class="!h-5 !w-5 transition-opacity"
-                            :class="
-                              cockedStrips.isCocked(e.item.objectId)
-                                ? '!text-amber-600 opacity-100 dark:!text-amber-400'
-                                : 'opacity-0 group-hover:opacity-70 hover:!opacity-100'
-                            "
-                            @click="handleToggleQueueCock(e.item.objectId, e.entry.nextStep)"
-                          />
-                        </Tooltip>
-                        <span
-                          v-if="focusTimer.activeObjectId.value === e.item.objectId && focusTimer.isRunning.value"
-                          class="shrink-0 rounded-full bg-indigo-500 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-white tabular-nums"
-                        >
-                          {{ focusTimer.formattedElapsed.value }}
-                        </span>
-                      </div>
-                    </div>
-                    <div class="flex items-center justify-between gap-2 pl-3.5 font-mono text-[10px] opacity-65">
-                      <span class="truncate">
-                        {{ e.item.key }} · {{ e.item.status }}
-                      </span>
-                      <span class="shrink-0 tabular-nums">
-                        {{ localHours(e.item.objectId) }}h / {{ e.entry.appetite }}h
-                      </span>
-                    </div>
-
-                    <!-- Inline Micro I-PASS for Cocked Task -->
-                    <div
-                      v-if="cockedStrips.isCocked(e.item.objectId)"
-                      class="mt-0.5 border-t border-amber-300/50 pt-1 pl-3 dark:border-amber-400/20"
-                      @click.stop
-                    >
-                      <div v-if="editingCockId === e.item.objectId" class="space-y-1">
-                        <div class="flex items-center gap-1">
-                          <Input
-                            v-model="draftCockNext"
-                            placeholder="回来先做什么（回车保存）"
-                            class="!h-6 flex-1 !rounded-md !text-[10px]"
-                            @keydown.enter.prevent="saveQueueCockEdit(e.item.objectId)"
-                            @keydown.esc.prevent="editingCockId = null"
-                          />
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            icon="i-lucide-git-fork"
-                            class="!h-6 !w-6 shrink-0"
-                            @click="showCockIfThen = !showCockIfThen"
-                          />
-                          <Button
-                            variant="primary"
-                            size="sm"
-                            icon="i-lucide-check"
-                            class="!h-6 shrink-0 !rounded-md !px-1.5 !text-[10px]"
-                            @click="saveQueueCockEdit(e.item.objectId)"
-                          >
-                            存
-                          </Button>
-                        </div>
-                        <Input
-                          v-if="showCockIfThen"
-                          v-model="draftCockIfThen"
-                          placeholder="If-Then（可选）：若遇到阻塞，则先…"
-                          class="!h-6 !rounded-md !text-[10px]"
-                          @keydown.enter.prevent="saveQueueCockEdit(e.item.objectId)"
-                          @keydown.esc.prevent="editingCockId = null"
-                        />
-                      </div>
-                      <div v-else class="flex items-center justify-between gap-1">
-                        <button
-                          type="button"
-                          class="flex min-w-0 flex-1 items-center gap-1 rounded px-1 py-0.5 text-left text-[10px] hover:bg-amber-500/10"
-                          @click="openQueueCockEdit(e.item.objectId, e.entry.nextStep)"
-                        >
-                          <i class="i-lucide-corner-down-right h-3 w-3 shrink-0 text-amber-600 dark:text-amber-400" />
-                          <span class="truncate font-medium text-amber-800 dark:text-amber-200">
-                            {{ cockedStrips.getCockedNote(e.item.objectId)?.nextAction || e.entry.nextStep || '点击写 1 行回来先做什么…' }}
-                          </span>
-                        </button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          icon="i-lucide-undo-2"
-                          class="!h-5 shrink-0 !px-1 !text-[10px] !text-amber-700 dark:!text-amber-300"
-                          @click="cockedStrips.uncock(e.item.objectId)"
-                        >
-                          归位
-                        </Button>
-                      </div>
-                    </div>
-                  </div>
+                    mode="active"
+                    :item="e.item"
+                    :entry="e.entry"
+                    :selected="selectedItemId === e.item.objectId"
+                    :checked="batch.isSelected(e.item.objectId)"
+                    :show-cock="!popup"
+                    :status-blocked="needsTransition(e.item)"
+                    :local-hours="localHours(e.item.objectId)"
+                    :remote-hours="remoteHours(e.item)"
+                    :write-check="writeCheck(e.item, selectedDate, localHours(e.item.objectId))"
+                    :writing="isWriting(e.item.objectId, selectedDate)"
+                    @select="handleSelectItem(e.item.objectId)"
+                    @toggle-check="(shiftKey) => batch.toggle(e.item.objectId, { shiftKey, orderedIds: todayOrderedIds })"
+                    @log="(delta) => emit('log', { objectId: e.item.objectId, delta })"
+                    @write="emit('write', e.item.objectId)"
+                    @transition="emit('transition', e.item)"
+                    @postpone="emit('planTo', { objectId: e.item.objectId, date: nextWorkdayAfterSelected })"
+                    @unplan="emit('unplan', e.item.objectId)"
+                    @open-external="emit('openExternal', e.item.key)"
+                  />
                 </div>
               </div>
             </div>
 
             <!-- Empty Day State -->
-            <div v-else class="py-8">
-              <Empty
-                icon="i-lucide-calendar-plus"
-                :title="selectedRest ? '这一天已标记为休息日' : `${selectedDate === todayStr ? '今天' : dayjs(selectedDate).format('M月D日')} 暂未排期`"
-                :description="selectedRest ? '如需排活，可先在右上角取消休息日标记' : '切到「待排期」挑活，或一键自动补满今日'"
-              >
-                <template v-if="!selectedRest && selectedDate === todayStr && !restToday" #action>
-                  <Button variant="primary" size="sm" icon="i-lucide-wand-2" @click="emit('fillToday')">
-                    按优先级补满今日 8h
-                  </Button>
-                </template>
-              </Empty>
-            </div>
-
-            <!-- Unplanned items with logged hours on selected date -->
-            <div v-if="selectedUnplanned.length" class="mt-4 border-t border-slate-200/70 pt-3 dark:border-white/[0.06]">
-              <div class="mb-1.5 flex items-center gap-1.5 px-1 text-[11px] font-medium opacity-65">
-                <i class="i-lucide-clock h-3.5 w-3.5" />
-                <span>当天有工时未排期 ({{ selectedUnplanned.length }})</span>
-              </div>
-              <div class="space-y-1">
-                <button
-                  v-for="item in selectedUnplanned"
-                  :key="item.objectId"
-                  type="button"
-                  class="flex w-full items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-left transition-colors"
-                  :class="
-                    selectedItemId === item.objectId
-                      ? 'border-indigo-400/80 bg-indigo-50/85 dark:border-indigo-500/50 dark:bg-indigo-500/15'
-                      : 'border-slate-200/70 bg-white/75 hover:border-slate-300 dark:border-white/[0.07] dark:bg-white/[0.02]'
-                  "
-                  @click="handleSelectItem(item.objectId)"
+            <Empty
+              v-else
+              icon="i-lucide-calendar-plus"
+              :title="selectedRest ? '这一天是休息日' : '这一天还没有排期'"
+              description="切到「待排期」勾选批量排入，或点击下方自动补满"
+              class="py-8"
+            >
+              <template #action>
+                <Button
+                  v-if="selectedDate === todayStr && !restToday && backlogAllCount > 0"
+                  variant="primary"
+                  size="sm"
+                  icon="i-lucide-wand-2"
+                  @click="emit('fillToday')"
                 >
-                  <div class="min-w-0">
-                    <div class="truncate text-xs font-medium">{{ item.name || item.key }}</div>
-                    <div class="font-mono text-[10px] opacity-55">{{ item.key }} · {{ item.status }}</div>
-                  </div>
-                  <span class="shrink-0 font-mono text-xs font-semibold tabular-nums">
-                    {{ localHours(item.objectId) }}h
-                  </span>
-                </button>
-              </div>
-            </div>
+                  按优先级补满今日 8h
+                </Button>
+              </template>
+            </Empty>
 
-            <!-- Done Archive (Always Visible, Zero Collapsibles) -->
-            <div v-if="doneItems.length" class="mt-4 border-t border-slate-200/70 pt-3 dark:border-white/[0.06]">
-              <div class="mb-1.5 flex items-center justify-between px-1 text-[11px] font-medium opacity-60">
-                <span class="flex items-center gap-1.5">
-                  <i class="i-lucide-check-circle-2 h-3.5 w-3.5 text-emerald-500" />
-                  <span>已完成归档（近 14 天）</span>
+            <!-- Unplanned items with logged hours -->
+            <div v-if="selectedUnplanned.length" class="mt-4 border-t border-slate-200/70 pt-3 dark:border-white/[0.07]">
+              <div class="mb-1.5 flex items-center justify-between px-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                <span class="flex items-center gap-1">
+                  <i class="i-lucide-clock h-3.5 w-3.5" />
+                  <span>有工时但未排期 ({{ selectedUnplanned.length }})</span>
                 </span>
-                <span class="font-mono text-[10px]">{{ doneItems.length }}</span>
               </div>
               <div class="space-y-1">
                 <div
-                  v-for="item in doneItems"
-                  :key="item.objectId"
-                  class="flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-xs transition-colors"
-                  :class="
-                    selectedItemId === item.objectId
-                      ? 'border-indigo-400/80 bg-indigo-50/75 dark:border-indigo-500/40 dark:bg-indigo-500/12'
-                      : 'border-slate-200/60 bg-white/60 hover:border-slate-300 dark:border-white/[0.06] dark:bg-white/[0.02]'
-                  "
-                  @click="handleSelectItem(item.objectId)"
+                  v-for="u in selectedUnplanned"
+                  :key="u.objectId"
+                  class="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-dashed border-amber-300/80 bg-amber-50/45 px-2.5 py-1.5 text-xs hover:bg-amber-50 dark:border-amber-500/30 dark:bg-amber-500/10"
+                  @click="handleSelectItem(u.objectId)"
                 >
                   <div class="min-w-0 flex-1">
-                    <div class="truncate opacity-85">{{ item.name || item.key }}</div>
-                    <div class="font-mono text-[10px] opacity-50">
-                      {{ item.key }} · {{ selectedDate.slice(5) }} 记 {{ itemLoggedOn(item, selectedDate) }}h
-                    </div>
+                    <span class="font-mono text-[10px] opacity-60">{{ u.key }}</span>
+                    <p class="truncate font-medium">{{ u.name }}</p>
                   </div>
-                  <Button
-                    v-if="plannedSet.has(item.objectId)"
-                    variant="ghost"
-                    size="sm"
-                    icon="i-lucide-x"
-                    class="!h-5 shrink-0 !px-1 !text-[10px]"
-                    @click.stop="emit('unplan', item.objectId)"
-                  >
-                    清排期
-                  </Button>
+                  <span class="shrink-0 font-mono text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                    {{ Math.max(localHours(u.objectId), itemLoggedOn(u, selectedDate)) }}h
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Done Archive (Recent 14 days) -->
+            <div v-if="doneItems.length" class="mt-4 border-t border-slate-200/70 pt-3 dark:border-white/[0.07]">
+              <div class="mb-1.5 flex items-center justify-between px-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                <span class="flex items-center gap-1">
+                  <i class="i-lucide-check-circle-2 h-3.5 w-3.5" />
+                  <span>已完成归档 ({{ doneItems.length }})</span>
+                </span>
+              </div>
+              <div class="space-y-1">
+                <div
+                  v-for="d in doneItems.slice(0, 20)"
+                  :key="d.objectId"
+                  class="flex cursor-pointer items-center justify-between gap-2 rounded-lg border border-slate-200/60 bg-white/60 px-2.5 py-1.5 text-xs opacity-75 hover:opacity-100 dark:border-white/[0.06] dark:bg-white/[0.02]"
+                  @click="handleSelectItem(d.objectId)"
+                >
+                  <div class="min-w-0 flex-1">
+                    <span class="font-mono text-[10px] opacity-60">{{ d.key }} · {{ d.status }}</span>
+                    <p class="truncate">{{ d.name }}</p>
+                  </div>
+                  <div class="flex shrink-0 items-center gap-1" @click.stop>
+                    <Button
+                      v-if="plannedSet.has(d.objectId)"
+                      variant="ghost"
+                      size="sm"
+                      class="!h-5 !px-1.5 !text-[10px]"
+                      @click="emit('unplan', d.objectId)"
+                    >
+                      清排期
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      icon="i-lucide-external-link"
+                      class="!h-5 !w-5 opacity-60"
+                      @click="emit('openExternal', d.key)"
+                    />
+                  </div>
                 </div>
               </div>
             </div>
           </div>
         </div>
 
-        <!-- PANE B: Backlog Triage Inbox (Zero Collapsibles) -->
+        <!-- PANE B: Backlog Triage Inbox -->
         <div
           v-show="railTab === 'backlog' || activeMobilePane === 'backlog'"
           class="flex min-h-0 flex-1 flex-col overflow-hidden"
           :class="railTab === 'backlog' ? 'lg:flex' : 'lg:hidden'"
         >
           <div class="shrink-0 space-y-2 border-b border-slate-200/75 px-3 py-2 dark:border-white/[0.07]">
-            <!-- Row 1: Inline Search + Sort Select (No Overlap) -->
             <div class="grid grid-cols-[minmax(0,1fr)_104px] items-center gap-1.5">
               <Input
                 :model-value="searchQuery ?? ''"
@@ -1072,7 +726,6 @@ function onDropToSelected(e: DragEvent) {
               />
             </div>
 
-            <!-- Row 2: Kind Switcher (Dedicated Row, Full Width) -->
             <SegmentedControl
               :model-value="backlogKind"
               class="w-full"
@@ -1080,7 +733,6 @@ function onDropToSelected(e: DragEvent) {
               @update:model-value="(v) => v && emit('update:backlogKind', v as BacklogKind)"
             />
 
-            <!-- Row 3: State Filter Pills + Remaining Hours -->
             <div class="flex flex-wrap items-center gap-1">
               <button
                 v-for="f in FILTERS"
@@ -1103,8 +755,7 @@ function onDropToSelected(e: DragEvent) {
             </div>
           </div>
 
-          <!-- Scrollable Flat Backlog Groups (All Always Expanded) -->
-          <div class="min-h-0 flex-1 overflow-y-auto p-2">
+          <div class="min-h-0 flex-1 overflow-y-auto p-2 pb-16">
             <div v-if="loading && !backlogAllCount" class="space-y-1.5 p-1">
               <Skeleton v-for="i in 6" :key="i" class="h-11 w-full rounded-lg" />
             </div>
@@ -1113,6 +764,19 @@ function onDropToSelected(e: DragEvent) {
               <div v-for="g in backlogGroups" :key="g.key">
                 <div class="mb-1 flex items-center justify-between gap-2 px-1.5 py-0.5 text-[11px] font-semibold">
                   <span class="flex items-center gap-1.5" :class="GROUP_STYLE[g.tone].text">
+                    <button
+                      type="button"
+                      class="flex h-3.5 w-3.5 items-center justify-center rounded border transition-colors"
+                      :class="
+                        batch.isGroupAllSelected(g.items.slice(0, 60).map((e) => e.item.objectId))
+                          ? 'border-indigo-500 bg-indigo-500 text-white'
+                          : 'border-slate-300 text-transparent hover:border-indigo-400 dark:border-white/25'
+                      "
+                      title="全选/取消全选本组"
+                      @click="batch.toggleGroup(g.items.slice(0, 60).map((e) => e.item.objectId))"
+                    >
+                      <i class="i-lucide-check h-2.5 w-2.5" />
+                    </button>
                     <span class="h-1.5 w-1.5 rounded-full" :class="GROUP_STYLE[g.tone].dot" />
                     <span>{{ g.label }}</span>
                     <span class="font-mono text-[10px] opacity-70">{{ g.items.length }}</span>
@@ -1122,7 +786,7 @@ function onDropToSelected(e: DragEvent) {
                   </span>
                 </div>
 
-                <div class="space-y-0.5">
+                <div class="space-y-1">
                   <TaskRow
                     v-for="e in g.items.slice(0, 60)"
                     :key="e.item.objectId"
@@ -1130,15 +794,18 @@ function onDropToSelected(e: DragEvent) {
                     :item="e.item"
                     :entry="e.entry"
                     :selected="selectedItemId === e.item.objectId"
+                    :checked="batch.isSelected(e.item.objectId)"
+                    :show-cock="!popup"
+                    :snoozed="isSnoozed(e.item.objectId)"
                     :status-blocked="needsTransition(e.item)"
                     :plan-note="backlogNote(e)"
                     :target-date-label="targetDateLabel"
                     @select="handleSelectItem(e.item.objectId)"
+                    @toggle-check="(shiftKey) => batch.toggle(e.item.objectId, { shiftKey, orderedIds: backlogOrderedIds })"
                     @plan="emit('planTo', { objectId: e.item.objectId, date: selectedDate })"
+                    @snooze="emit('toggleSnooze', e.item.objectId)"
                     @transition="emit('transition', e.item)"
                     @open-external="emit('openExternal', e.item.key)"
-                    @drag-start="handleDragStart"
-                    @drag-end="handleDragEnd"
                   />
                   <p v-if="g.items.length > 60" class="py-1 text-center text-[10px] opacity-50">
                     还有 {{ g.items.length - 60 }} 条，按 / 搜索精确定位
@@ -1158,7 +825,7 @@ function onDropToSelected(e: DragEvent) {
         </div>
       </aside>
 
-      <!-- RIGHT MAIN STAGE (70%): Wide Linear-Style Command Canvas -->
+      <!-- RIGHT MAIN STAGE -->
       <main
         class="min-h-0 flex-col overflow-hidden lg:flex"
         :class="activeMobilePane === 'reconcile' ? 'flex' : 'hidden'"
@@ -1168,7 +835,6 @@ function onDropToSelected(e: DragEvent) {
           :workspace-key="workspaceKey"
           :item="selectedEntry?.item ?? null"
           :entry="selectedEntry?.entry"
-          :aging="selectedAging"
           :selected-date="selectedDate"
           :today-str="todayStr"
           :tomorrow-str="tomorrowStr"
@@ -1238,7 +904,6 @@ function onDropToSelected(e: DragEvent) {
             :workspace-key="workspaceKey"
             :item="selectedEntry.item"
             :entry="selectedEntry.entry"
-            :aging="selectedAging"
             :selected-date="selectedDate"
             :today-str="todayStr"
             :tomorrow-str="tomorrowStr"
@@ -1261,6 +926,7 @@ function onDropToSelected(e: DragEvent) {
             :writing-all="writingAll"
             @plan="(date) => selectedEntry && emit('planTo', { objectId: selectedEntry.item.objectId, date })"
             @plan-range="({ startDate, endDate }) => selectedEntry && emit('planRange', { objectId: selectedEntry.item.objectId, startDate, endDate })"
+            @write-schedule="({ startDate, endDate, hours }) => selectedEntry && emit('writeSchedule', { objectId: selectedEntry.item.objectId, startDate, endDate, hours })"
             @unplan="selectedEntry && emit('unplan', selectedEntry.item.objectId)"
             @toggle-snooze="selectedEntry && emit('toggleSnooze', selectedEntry.item.objectId)"
             @appetite="(hours) => selectedEntry && emit('appetite', { objectId: selectedEntry.item.objectId, hours })"
@@ -1284,5 +950,39 @@ function onDropToSelected(e: DragEvent) {
         </div>
       </div>
     </div>
+
+    <!-- Floating Batch Action Bar -->
+    <BatchActionBar
+      :count="batch.count.value"
+      :selected-date="selectedDate"
+      :today-str="todayStr"
+      :tomorrow-str="tomorrowStr"
+      :blocked-count="batchBlockedCount"
+      :writable-count="batchWritableCount"
+      :running="batchRunning"
+      @clear="batch.clear()"
+      @plan-date="
+        (date) => {
+          emit('batchPlanDate', { objectIds: batch.idsList.value, date });
+          batch.clear();
+        }
+      "
+      @unplan="
+        () => {
+          emit('batchUnplan', batch.idsList.value);
+          batch.clear();
+        }
+      "
+      @snooze="
+        (snooze) => {
+          emit('batchSnooze', { objectIds: batch.idsList.value, snooze });
+          batch.clear();
+        }
+      "
+      @transition="emit('batchTransition', batch.idsList.value)"
+      @log="(delta) => emit('batchLog', { objectIds: batch.idsList.value, delta })"
+      @write="emit('batchWrite', batch.idsList.value)"
+      @copy="(mode) => emit('batchCopy', { objectIds: batch.idsList.value, mode })"
+    />
   </div>
 </template>

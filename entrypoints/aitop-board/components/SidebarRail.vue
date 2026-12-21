@@ -66,7 +66,34 @@ const NAVS: Array<{ key: MainTab; label: string; icon: string }> = [
         </button>
       </Tooltip>
 
-      <Tooltip content="晚间 10 秒收工模式 & Git 提交辅助" side="right">
+      <Tooltip :content="gapCount > 0 ? `工时对账（${gapCount} 条待写回）` : '工时对账'" side="right">
+        <button
+          type="button"
+          class="relative flex h-9 w-9 items-center justify-center rounded-xl transition-colors"
+          :class="
+            reconcileActive
+              ? 'bg-indigo-500/15 text-indigo-600 dark:bg-indigo-500/25 dark:text-indigo-300'
+              : gapCount > 0
+                ? 'text-amber-600 hover:bg-amber-500/15 dark:text-amber-400'
+                : 'text-slate-500 hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/[0.08] dark:hover:text-slate-100'
+          "
+          @click="emit('openReconcile')"
+        >
+          <span
+            v-if="reconcileActive"
+            class="absolute bottom-2 left-0 top-2 w-[3px] rounded-r-full bg-indigo-500"
+          />
+          <i class="i-lucide-scale h-[18px] w-[18px]" />
+          <span
+            v-if="gapCount > 0"
+            class="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-500 px-1 font-mono text-[9px] font-bold text-white"
+          >
+            {{ gapCount > 9 ? '9+' : gapCount }}
+          </span>
+        </button>
+      </Tooltip>
+
+      <Tooltip content="每日收工 · 批量写回与日报导出" side="right">
         <button
           type="button"
           class="flex h-9 w-9 items-center justify-center rounded-xl text-slate-500 transition-colors hover:bg-indigo-500/15 hover:text-indigo-600 dark:text-slate-400 dark:hover:bg-indigo-500/20 dark:hover:text-indigo-300"

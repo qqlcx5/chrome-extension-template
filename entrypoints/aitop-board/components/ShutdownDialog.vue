@@ -21,14 +21,6 @@ export interface ShutdownCockedItem {
   objectId: string;
   item?: AitopItem;
   nextAction?: string;
-  ifThen?: string;
-}
-
-export interface ShutdownAgingItem {
-  item: AitopItem;
-  agingDays: number;
-  severityLabel: string;
-  rootCauseLabel: string;
 }
 
 const props = defineProps<{
@@ -41,8 +33,6 @@ const props = defineProps<{
   writingAll: boolean;
   localHoursOf: (objectId: string) => number;
   cockedItems?: ShutdownCockedItem[];
-  agingItems?: ShutdownAgingItem[];
-  sealedToday?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -50,40 +40,35 @@ const emit = defineEmits<{
   (e: 'log', payload: { objectId: string; delta: number }): void;
   (e: 'planToday', objectId: string): void;
   (e: 'planTomorrow', objectId: string): void;
+  (e: 'postponeAllUnlogged', objectIds: string[]): void;
   (e: 'transition', item: AitopItem): void;
   (e: 'writeRow', row: ReconcileItem): void;
   (e: 'dismissRow', row: ReconcileItem): void;
   (e: 'writeAll'): void;
   (e: 'uncock', objectId: string): void;
   (e: 'uncockAll'): void;
-  (e: 'sealDay'): void;
   (e: 'copyKeys'): void;
   (e: 'copyAiPrompt'): void;
   (e: 'copyReport'): void;
 }>();
 
-const tab = ref<'ritual' | 'commits'>('ritual');
+const tab = ref<'summary' | 'commits'>('summary');
 const commitText = ref('');
 const copiedCmd = ref(false);
-const keptForTomorrowIds = ref<Set<string>>(new Set());
 
 watch(
   () => props.open,
   (val) => {
-    if (val) {
-      tab.value = 'ritual';
-    }
+    if (val) tab.value = 'summary';
   },
 );
 
 const TAB_OPTIONS = [
-  { value: 'ritual', label: '10 秒 3 步收口', icon: 'i-lucide-sunset' },
+  { value: 'summary', label: '今日核对与批量写回', icon: 'i-lucide-sunset' },
   { value: 'commits', label: 'Git 提交辅助填报', icon: 'i-lucide-git-commit-horizontal' },
 ];
 
-const cockedList = computed(() => props.cockedItems ?? []);
-const agingList = computed(() => props.agingItems ?? []);
-
+const itemById = computed(() => new Map(props.allItems.map((i) => [i.objectId, i])));
 const gapRows = computed(() => props.reconcileRows.filter((r) => r.gap > 0));
 const writableRows = computed(() => gapRows.value.filter((r) => r.check.ok));
 const totalGap = computed(() => Math.round(gapRows.value.reduce((s, r) => s + r.gap, 0) * 10) / 10);
@@ -94,20 +79,7 @@ const unloggedToday = computed(() =>
   ),
 );
 
-const step1PendingCount = computed(
-  () => cockedList.value.filter((c) => !keptForTomorrowIds.value.has(c.objectId)).length + agingList.value.length,
-);
-
-const step2PendingCount = computed(() => unloggedToday.value.length + gapRows.value.length);
-
 const commitMatches = computed(() => parseCommitMatches(commitText.value, props.allItems));
-
-function keepForTomorrow(objectId: string) {
-  const next = new Set(keptForTomorrowIds.value);
-  next.add(objectId);
-  keptForTomorrowIds.value = next;
-  emit('planTomorrow', objectId);
-}
 
 async function copyGitCmd() {
   await navigator.clipboard.writeText(GIT_TODAY_CMD);
@@ -126,13 +98,10 @@ async function copyGitCmd() {
         <div>
           <DialogTitle class="flex items-center gap-2 text-sm font-semibold">
             <i class="i-lucide-sunset h-4 w-4 text-amber-500" />
-            <span>晚间 10 秒收口（End-Turn）· {{ todayStr }}</span>
-            <Badge v-if="sealedToday" variant="success" class="!px-1.5 !py-0 !text-[10px]">
-              今日已封口
-            </Badge>
+            <span>每日收工与批量写回 · {{ todayStr }}</span>
           </DialogTitle>
           <DialogDescription class="mt-0.5 text-[11px] opacity-60">
-            ① 歪斜锚点归位或留待明早 → ② 一键补记 & 平账写回 → ③ 收工封口，安心下班
+            补记今日未登工时或顺延明天 → 批量写回 AITOP → 一键复制日报
           </DialogDescription>
         </div>
         <DialogClose as-child>
@@ -146,7 +115,7 @@ async function copyGitCmd() {
           :model-value="tab"
           class="!w-auto"
           :options="TAB_OPTIONS"
-          @update:model-value="(v) => v && (tab = v as 'ritual' | 'commits')"
+          @update:model-value="(v) => v && (tab = v as 'summary' | 'commits')"
         />
         <div class="flex items-center gap-2 font-mono text-[11px] opacity-75 tabular-nums">
           <span>已排 {{ todayLoad.planned }}h</span>
@@ -157,77 +126,56 @@ async function copyGitCmd() {
 
       <!-- Body -->
       <div class="flex-1 overflow-y-auto p-4">
-        <!-- TAB 1: 10-Second 3-Step Evening Shutdown Ritual -->
-        <div v-if="tab === 'ritual'" class="space-y-3.5">
-          <!-- STEP 1: Cocked Strips & Aging / Suspended Items -->
-          <section class="rounded-xl border border-slate-200/80 bg-slate-50/60 p-3 dark:border-white/[0.08] dark:bg-white/[0.03]">
+        <div v-if="tab === 'summary'" class="space-y-3.5">
+          <!-- 0. Cocked Strips (only shown when present) -->
+          <section
+            v-if="cockedItems && cockedItems.length > 0"
+            class="rounded-xl border border-amber-300/70 bg-amber-50/50 p-3 dark:border-amber-500/30 dark:bg-amber-500/[0.07]"
+          >
             <div class="mb-2 flex items-center justify-between gap-2">
-              <span class="flex items-center gap-1.5 text-xs font-semibold">
-                <span class="flex h-4 w-4 items-center justify-center rounded-full bg-amber-500/15 font-mono text-[10px] font-bold text-amber-600 dark:text-amber-300">
-                  1
-                </span>
-                <span>扫一眼歪斜锚点与老化项</span>
+              <span class="flex items-center gap-1.5 text-xs font-semibold text-amber-800 dark:text-amber-200">
+                <i class="i-lucide-bookmark-check h-3.5 w-3.5 text-amber-500" />
+                <span>歪斜锚点待归位 ({{ cockedItems.length }})</span>
               </span>
-              <div class="flex items-center gap-1.5">
-                <Button
-                  v-if="cockedList.length > 1"
-                  variant="ghost"
-                  size="sm"
-                  icon="i-lucide-check-check"
-                  class="!h-6 !px-1.5 !text-[10px]"
-                  @click="emit('uncockAll')"
-                >
-                  一键全部归位
-                </Button>
-                <Badge :variant="step1PendingCount ? 'warning' : 'secondary'" class="font-mono !text-[10px] tabular-nums">
-                  {{ step1PendingCount ? `${step1PendingCount} 项待确认` : '桌面整洁' }}
-                </Badge>
-              </div>
+              <Button
+                v-if="cockedItems.length > 1"
+                variant="secondary"
+                size="sm"
+                icon="i-lucide-check-check"
+                class="!h-6 !rounded-md !px-2 !text-[10px]"
+                @click="emit('uncockAll')"
+              >
+                全部归位
+              </Button>
             </div>
-
-            <!-- Cocked Strips -->
-            <div v-if="cockedList.length" class="space-y-1.5">
+            <div class="space-y-1.5">
               <div
-                v-for="c in cockedList"
+                v-for="c in cockedItems"
                 :key="c.objectId"
-                class="flex items-center justify-between gap-2 rounded-lg border-l-2 border-amber-400 bg-white/90 px-2.5 py-1.5 text-xs dark:bg-black/20"
+                class="flex items-center justify-between gap-2 rounded-lg border border-amber-200/70 bg-white px-2.5 py-1.5 dark:border-amber-500/20 dark:bg-[#161333]"
               >
                 <div class="min-w-0 flex-1">
-                  <div class="flex items-center gap-1.5">
-                    <i class="i-lucide-bookmark h-3 w-3 shrink-0 text-amber-500" />
-                    <span class="shrink-0 font-mono text-[10px] opacity-60 tabular-nums">
-                      {{ c.item?.key ?? c.objectId.slice(0, 8) }}
+                  <div class="flex items-center gap-1.5 font-mono text-[10px]">
+                    <span class="opacity-65">{{ c.item?.key ?? c.objectId }}</span>
+                    <span v-if="c.nextAction" class="truncate font-sans text-amber-700 dark:text-amber-300">
+                      ↳ {{ c.nextAction }}
                     </span>
-                    <span class="truncate font-medium">{{ c.item?.name || '歪斜锚点事项' }}</span>
-                    <Badge
-                      v-if="keptForTomorrowIds.has(c.objectId)"
-                      variant="secondary"
-                      class="shrink-0 !px-1.5 !py-0 !text-[9px]"
-                    >
-                      已留待明早
-                    </Badge>
                   </div>
-                  <p v-if="c.nextAction" class="mt-0.5 truncate pl-4 text-[10px] opacity-65">
-                    下一步：{{ c.nextAction }}
-                    <span v-if="c.ifThen" class="opacity-75"> · 若阻断：{{ c.ifThen }}</span>
-                  </p>
+                  <p class="mt-0.5 truncate text-xs font-medium">{{ c.item?.name ?? '未知事项' }}</p>
                 </div>
                 <div class="flex shrink-0 items-center gap-1">
                   <Button
-                    v-if="!keptForTomorrowIds.has(c.objectId)"
-                    variant="secondary"
-                    size="sm"
-                    icon="i-lucide-sunrise"
-                    class="!h-6 !rounded-md !px-1.5 !text-[10px]"
-                    @click="keepForTomorrow(c.objectId)"
-                  >
-                    保留到明早
-                  </Button>
-                  <Button
                     variant="ghost"
                     size="sm"
-                    icon="i-lucide-corner-down-left"
-                    class="!h-6 !rounded-md !px-1.5 !text-[10px]"
+                    class="!h-6 !px-1.5 !text-[10px]"
+                    @click="emit('planTomorrow', c.objectId)"
+                  >
+                    留明天
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    class="!h-6 !px-2 !text-[10px]"
                     @click="emit('uncock', c.objectId)"
                   >
                     归位
@@ -235,300 +183,217 @@ async function copyGitCmd() {
                 </div>
               </div>
             </div>
-
-            <!-- Aging Items Needing Today Close -->
-            <div v-if="agingList.length" class="mt-2 space-y-1.5">
-              <div
-                v-for="a in agingList"
-                :key="a.item.objectId"
-                class="flex items-center justify-between gap-2 rounded-lg bg-white/85 px-2.5 py-1.5 text-xs dark:bg-black/20"
-              >
-                <div class="min-w-0 flex-1">
-                  <div class="flex items-center gap-1.5">
-                    <i class="i-lucide-hourglass h-3 w-3 shrink-0 text-amber-500" />
-                    <span class="shrink-0 font-mono text-[10px] opacity-60 tabular-nums">{{ a.item.key }}</span>
-                    <span class="truncate font-medium">{{ a.item.name }}</span>
-                  </div>
-                  <p class="mt-0.5 truncate pl-4 text-[10px] opacity-60 tabular-nums">
-                    在办 {{ a.agingDays }} 天 · {{ a.rootCauseLabel }}
-                  </p>
-                </div>
-                <div class="flex shrink-0 items-center gap-1">
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    icon="i-lucide-sunrise"
-                    class="!h-6 !rounded-md !px-1.5 !text-[10px]"
-                    @click="emit('planTomorrow', a.item.objectId)"
-                  >
-                    移明早
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    icon="i-lucide-git-branch"
-                    class="!h-6 !rounded-md !px-1.5 !text-[10px]"
-                    @click="emit('transition', a.item)"
-                  >
-                    扭状态
-                  </Button>
-                </div>
-              </div>
-            </div>
-
-            <p v-if="!cockedList.length && !agingList.length" class="text-[11px] opacity-55">
-              当前没有挂起的歪斜锚点或滞留项，上下文已清爽归位。
-            </p>
           </section>
 
-          <!-- STEP 2: One-Click Quick Log & Remote Reconcile (Suspense) -->
+          <!-- 1. Today unlogged items -->
           <section class="rounded-xl border border-slate-200/80 bg-slate-50/60 p-3 dark:border-white/[0.08] dark:bg-white/[0.03]">
             <div class="mb-2 flex items-center justify-between gap-2">
               <span class="flex items-center gap-1.5 text-xs font-semibold">
-                <span class="flex h-4 w-4 items-center justify-center rounded-full bg-indigo-500/15 font-mono text-[10px] font-bold text-indigo-600 dark:text-indigo-300">
-                  2
-                </span>
-                <span>一键补记 & 平账写回 AITOP</span>
+                <i class="i-lucide-clock h-3.5 w-3.5 text-amber-500" />
+                <span>今日已排但未记工时 ({{ unloggedToday.length }})</span>
               </span>
-              <div class="flex items-center gap-1.5">
-                <Button
-                  v-if="writableRows.length > 0"
-                  variant="primary"
-                  size="sm"
-                  icon="i-lucide-cloud-upload"
-                  class="!h-6 !rounded-md !px-2 !text-[10px]"
-                  :disabled="writingAll"
-                  @click="emit('writeAll')"
-                >
-                  {{ writingAll ? '写回中…' : `一键写回全部 (${writableRows.length})` }}
-                </Button>
-                <Badge :variant="step2PendingCount ? 'warning' : 'secondary'" class="font-mono !text-[10px] tabular-nums">
-                  {{
-                    gapRows.length
-                      ? `差 ${totalGap}h (${gapRows.length} 条)`
-                      : unloggedToday.length
-                        ? `${unloggedToday.length} 条待补记`
-                        : '已平账'
-                  }}
-                </Badge>
-              </div>
+              <Button
+                v-if="unloggedToday.length > 0"
+                variant="secondary"
+                size="sm"
+                icon="i-lucide-calendar-arrow-up"
+                class="!h-6 !rounded-md !px-2 !text-[10px]"
+                @click="emit('postponeAllUnlogged', unloggedToday.map((i) => i.objectId))"
+              >
+                全部顺延明天
+              </Button>
             </div>
 
-            <!-- Unlogged Today -->
-            <div v-if="unloggedToday.length" class="mb-2 space-y-1.5">
-              <div class="text-[10px] font-medium opacity-55">今日已排但尚未记工时</div>
+            <div v-if="unloggedToday.length" class="space-y-1.5">
               <div
                 v-for="item in unloggedToday"
                 :key="item.objectId"
-                class="flex items-center justify-between gap-2 rounded-lg bg-white/90 px-2.5 py-1.5 text-xs dark:bg-black/20"
+                class="flex items-center justify-between gap-2 rounded-lg border border-slate-200/70 bg-white px-2.5 py-1.5 dark:border-white/[0.08] dark:bg-[#161333]"
               >
-                <div class="flex min-w-0 items-center gap-1.5">
-                  <span
-                    class="h-2 w-2 shrink-0 rounded-full"
-                    :class="isDefect(item) ? 'bg-rose-500' : 'bg-indigo-500'"
-                  />
-                  <span class="shrink-0 font-mono text-[10px] opacity-60 tabular-nums">{{ item.key }}</span>
-                  <span class="truncate font-medium">{{ item.name || item.key }}</span>
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-1.5 font-mono text-[10px]">
+                    <span class="opacity-65">{{ item.key }}</span>
+                    <Badge :variant="isDefect(item) ? 'destructive' : 'indigo'" class="!px-1 !py-0 !text-[9px]">
+                      {{ item.itemType }}
+                    </Badge>
+                    <span class="opacity-55">{{ item.status }}</span>
+                  </div>
+                  <p class="mt-0.5 truncate text-xs font-medium">{{ item.name }}</p>
                 </div>
                 <div class="flex shrink-0 items-center gap-1">
                   <Button
-                    v-for="h in [0.5, 1, 2]"
-                    :key="h"
                     variant="secondary"
                     size="sm"
-                    class="!h-6 !rounded-md !px-1.5 font-mono !text-[10px] tabular-nums"
-                    @click="emit('log', { objectId: item.objectId, delta: h })"
+                    class="!h-6 !px-1.5 font-mono !text-[10px]"
+                    @click="emit('log', { objectId: item.objectId, delta: 0.5 })"
                   >
-                    +{{ h }}h
+                    +0.5h
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    class="!h-6 !px-1.5 font-mono !text-[10px]"
+                    @click="emit('log', { objectId: item.objectId, delta: 1 })"
+                  >
+                    +1h
                   </Button>
                   <Button
                     variant="ghost"
                     size="sm"
-                    icon="i-lucide-git-branch"
-                    class="!h-6 !rounded-md !px-1.5 !text-[10px]"
-                    @click="emit('transition', item)"
+                    class="!h-6 !px-1.5 !text-[10px]"
+                    @click="emit('planTomorrow', item.objectId)"
                   >
-                    扭状态
+                    明天
                   </Button>
                 </div>
               </div>
             </div>
+            <p v-else class="text-xs text-emerald-600 dark:text-emerald-400">
+              今日已排事项均已记录工时。
+            </p>
+          </section>
 
-            <!-- Suspense Diffs -->
+          <!-- 2. Pending writeback reconciliation -->
+          <section class="rounded-xl border border-slate-200/80 bg-slate-50/60 p-3 dark:border-white/[0.08] dark:bg-white/[0.03]">
+            <div class="mb-2 flex items-center justify-between gap-2">
+              <span class="flex items-center gap-1.5 text-xs font-semibold">
+                <i class="i-lucide-cloud-upload h-3.5 w-3.5 text-indigo-500" />
+                <span>待写回 AITOP ({{ gapRows.length }} 条 · 差 {{ totalGap }}h)</span>
+              </span>
+              <Button
+                v-if="writableRows.length > 0"
+                variant="primary"
+                size="sm"
+                icon="i-lucide-cloud-upload"
+                class="!h-6 !rounded-md !px-2.5 !text-[10px]"
+                :disabled="writingAll"
+                @click="emit('writeAll')"
+              >
+                {{ writingAll ? '写回中…' : `全部写回 (${writableRows.length})` }}
+              </Button>
+            </div>
+
             <div v-if="gapRows.length" class="space-y-1.5">
-              <div class="text-[10px] font-medium opacity-55">本地与 AITOP 工时差异（Suspense）</div>
               <div
-                v-for="p in gapRows"
-                :key="`${p.date}-${p.objectId}`"
-                class="flex items-center justify-between gap-2 rounded-lg bg-white/90 px-2.5 py-1.5 text-xs dark:bg-black/20"
+                v-for="row in gapRows"
+                :key="`${row.date}-${row.objectId}`"
+                class="flex items-center justify-between gap-2 rounded-lg border border-slate-200/70 bg-white px-2.5 py-1.5 dark:border-white/[0.08] dark:bg-[#161333]"
               >
                 <div class="min-w-0 flex-1">
-                  <div class="flex items-center gap-1.5 font-mono text-[10px] opacity-60 tabular-nums">
-                    <span>{{ p.date }}</span>
-                    <span>{{ p.key }}</span>
-                    <span class="text-amber-600 dark:text-amber-400">差 {{ p.gap }}h</span>
+                  <div class="flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+                    <span class="opacity-60">{{ row.date }}</span>
+                    <span class="font-semibold">{{ row.key }}</span>
+                    <span class="text-amber-600 dark:text-amber-400">
+                      本地 {{ row.local }}h / AITOP {{ row.remote }}h (差 +{{ row.gap }}h)
+                    </span>
                   </div>
-                  <p class="truncate text-xs font-medium">{{ p.name }}</p>
-                  <p v-if="!p.check.ok" class="truncate text-[10px] text-amber-600 dark:text-amber-400">
-                    {{ p.check.reason }}
+                  <p class="mt-0.5 truncate text-xs">{{ row.name }}</p>
+                  <p v-if="!row.check.ok" class="mt-0.5 text-[10px] text-rose-500">
+                    {{ row.check.reason }}
                   </p>
                 </div>
                 <div class="flex shrink-0 items-center gap-1">
                   <Button
+                    v-if="!row.check.ok && itemById.get(row.objectId)"
+                    variant="secondary"
+                    size="sm"
+                    class="!h-6 !border-amber-300/80 !bg-amber-50 !px-1.5 !text-[10px] !text-amber-700 dark:!border-amber-500/35 dark:!bg-amber-500/15 dark:!text-amber-300"
+                    @click="emit('transition', itemById.get(row.objectId)!)"
+                  >
+                    扭状态
+                  </Button>
+                  <Button
                     variant="ghost"
                     size="sm"
-                    icon="i-lucide-eraser"
-                    class="!h-6 !rounded-md !px-1.5 !text-[10px]"
-                    @click="emit('dismissRow', p)"
+                    class="!h-6 !px-1.5 !text-[10px] opacity-70"
+                    @click="emit('dismissRow', row)"
                   >
                     忽略
                   </Button>
                   <Button
-                    v-if="p.check.ok"
                     variant="primary"
                     size="sm"
-                    icon="i-lucide-cloud-upload"
-                    class="!h-6 !rounded-md !px-2 font-mono !text-[10px] tabular-nums"
-                    :disabled="p.writing || writingAll"
-                    @click="emit('writeRow', p)"
+                    class="!h-6 !px-2 !text-[10px]"
+                    :disabled="!row.check.ok || row.writing"
+                    @click="emit('writeRow', row)"
                   >
-                    {{ p.writing ? '…' : `写 ${p.local}h` }}
+                    {{ row.writing ? '…' : '写回' }}
                   </Button>
                 </div>
               </div>
             </div>
-
-            <p v-if="!unloggedToday.length && !gapRows.length" class="text-[11px] opacity-55">
-              今日工时均已记录且与 AITOP 完全平账。
+            <p v-else class="text-xs text-emerald-600 dark:text-emerald-400">
+              本地工时与 AITOP 已完全对齐。
             </p>
           </section>
 
-          <!-- STEP 3: Optional Export + Explicit End-Turn Seal -->
-          <section class="rounded-xl border border-slate-200/80 bg-slate-50/60 p-3 dark:border-white/[0.08] dark:bg-white/[0.03]">
-            <div class="mb-2 flex items-center justify-between gap-2">
-              <span class="flex items-center gap-1.5 text-xs font-semibold">
-                <span class="flex h-4 w-4 items-center justify-center rounded-full bg-emerald-500/15 font-mono text-[10px] font-bold text-emerald-600 dark:text-emerald-300">
-                  3
-                </span>
-                <span>收工封口与日报导出</span>
-              </span>
-              <span class="text-[10px] opacity-55">未完成项会平稳延续至明早，无需焦虑</span>
-            </div>
-
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="flex flex-wrap gap-1.5">
-                <Button variant="secondary" size="sm" icon="i-lucide-copy" class="!h-7 !text-[11px]" @click="emit('copyKeys')">
-                  复制 Key 清单
-                </Button>
-                <Button variant="secondary" size="sm" icon="i-lucide-sparkles" class="!h-7 !text-[11px]" @click="emit('copyAiPrompt')">
-                  AI 核查 Prompt
-                </Button>
-                <Button variant="secondary" size="sm" icon="i-lucide-file-text" class="!h-7 !text-[11px]" @click="emit('copyReport')">
-                  复制今日日报
-                </Button>
-              </div>
+          <!-- 3. Export actions -->
+          <section class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/60 p-3 dark:border-white/[0.08] dark:bg-white/[0.03]">
+            <span class="text-xs font-semibold">一键导出今日成果</span>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <Button variant="secondary" size="sm" icon="i-lucide-copy" class="!h-7 !text-[11px]" @click="emit('copyKeys')">
+                复制 Key 清单
+              </Button>
+              <Button variant="secondary" size="sm" icon="i-lucide-file-text" class="!h-7 !text-[11px]" @click="emit('copyReport')">
+                复制今日日报
+              </Button>
+              <Button variant="secondary" size="sm" icon="i-lucide-sparkles" class="!h-7 !text-[11px]" @click="emit('copyAiPrompt')">
+                复制 AI 核查
+              </Button>
             </div>
           </section>
         </div>
 
         <!-- TAB 2: Git Commit Assisted Time Logging -->
         <div v-else class="space-y-3">
-          <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2 text-[11px] dark:border-white/[0.08] dark:bg-white/[0.03]">
-            <span class="font-mono opacity-75">{{ GIT_TODAY_CMD }}</span>
-            <Button variant="secondary" size="sm" icon="i-lucide-copy" class="!h-6 !text-[10px]" @click="copyGitCmd">
+          <div class="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2 text-xs dark:border-white/[0.08] dark:bg-white/[0.03]">
+            <span class="opacity-75">在项目终端运行命令，把今天的提交记录贴到下方自动匹配单号：</span>
+            <Button variant="secondary" size="sm" icon="i-lucide-terminal" class="!h-7 shrink-0 !text-[11px]" @click="copyGitCmd">
               {{ copiedCmd ? '已复制命令' : '复制 git 命令' }}
             </Button>
           </div>
-
           <Textarea
             v-model="commitText"
-            :rows="4"
-            placeholder="把今天的 git log / MR / 群聊记录粘贴到这里，自动识别类似 application-148-1890 的单号并匹配看板事项…"
+            :rows="5"
+            placeholder="粘贴 git log 输出（含如 ANTA-12345 单号），自动识别并快捷记工时…"
           />
-
           <div v-if="commitMatches.length" class="space-y-1.5">
-            <div class="text-[11px] font-semibold opacity-70 tabular-nums">识别到 {{ commitMatches.length }} 个关联单号</div>
             <div
               v-for="m in commitMatches"
               :key="m.key"
-              class="rounded-xl border border-slate-200/80 bg-slate-50/70 p-2.5 text-xs dark:border-white/[0.08] dark:bg-white/[0.03]"
+              class="flex items-center justify-between gap-2 rounded-lg border border-slate-200/75 bg-white px-3 py-2 dark:border-white/[0.08] dark:bg-[#161333]"
             >
-              <div class="flex items-center justify-between gap-2">
-                <div class="flex min-w-0 items-center gap-1.5">
-                  <span class="font-mono text-[11px] font-semibold tabular-nums">{{ m.key }}</span>
-                  <Badge v-if="m.item" :variant="isDefect(m.item) ? 'destructive' : 'indigo'" class="!px-1 !py-0 !text-[9px]">
-                    {{ m.item.status }}
-                  </Badge>
-                  <Badge v-else variant="secondary" class="!px-1 !py-0 !text-[9px]">不在当前看板</Badge>
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-1.5 font-mono text-[11px]">
+                  <span class="font-semibold text-indigo-600 dark:text-indigo-300">{{ m.key }}</span>
+                  <Badge variant="secondary" class="!px-1 !py-0 !text-[9px]">{{ m.commits.length }} 次提交</Badge>
                 </div>
-
-                <div v-if="m.item" class="flex shrink-0 items-center gap-1">
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    class="!h-6 !px-1.5 !text-[10px]"
-                    @click="emit('planToday', m.item.objectId)"
-                  >
-                    排今日
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    class="!h-6 !px-1.5 font-mono !text-[10px] tabular-nums"
-                    @click="emit('log', { objectId: m.item.objectId, delta: 1 })"
-                  >
-                    +1h
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    class="!h-6 !px-1.5 font-mono !text-[10px] tabular-nums"
-                    @click="emit('log', { objectId: m.item.objectId, delta: 2 })"
-                  >
-                    +2h
-                  </Button>
-                </div>
+                <p class="mt-0.5 truncate text-xs">{{ m.item?.name ?? m.commits[0] }}</p>
               </div>
-
-              <p v-if="m.item" class="mt-1 truncate font-medium">{{ m.item.name }}</p>
-              <div class="mt-1 space-y-0.5 font-mono text-[10px] opacity-60">
-                <p v-for="c in m.commits.slice(0, 2)" :key="c" class="truncate">• {{ c }}</p>
+              <div v-if="m.item" class="flex shrink-0 items-center gap-1">
+                <Button variant="secondary" size="sm" class="!h-6 !px-1.5 font-mono !text-[10px]" @click="emit('log', { objectId: m.item.objectId, delta: 0.5 })">
+                  +0.5h
+                </Button>
+                <Button variant="secondary" size="sm" class="!h-6 !px-1.5 font-mono !text-[10px]" @click="emit('log', { objectId: m.item.objectId, delta: 1 })">
+                  +1h
+                </Button>
+                <Button variant="ghost" size="sm" class="!h-6 !px-1.5 !text-[10px]" @click="emit('planToday', m.item.objectId)">
+                  排今天
+                </Button>
               </div>
             </div>
           </div>
-
           <Empty
-            v-else
-            icon="i-lucide-git-commit-horizontal"
-            title="粘贴提交记录即可自动匹配单号"
-            description="支持识别 application-148-1890 等单号，一键排进今日并补登工时"
+            v-else-if="commitText.trim()"
+            icon="i-lucide-search-x"
+            title="未识别到已知单号"
+            description="请确认提交信息中包含完整的 AITOP 单号（如 ANTA-12345）"
           />
         </div>
       </div>
 
-      <!-- Footer: Explicit End-Turn Seal -->
-      <footer class="flex shrink-0 items-center justify-between gap-2 border-t border-slate-200/80 px-4 py-3 dark:border-white/[0.08]">
-        <Button variant="ghost" size="sm" @click="emit('update:open', false)">稍后再说</Button>
-        <div class="flex items-center gap-2">
-          <Button
-            v-if="writableRows.length > 0"
-            variant="secondary"
-            size="sm"
-            icon="i-lucide-cloud-upload"
-            :disabled="writingAll"
-            @click="emit('writeAll')"
-          >
-            {{ writingAll ? '写回中…' : `先平账 (${writableRows.length})` }}
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            icon="i-lucide-shield-check"
-            @click="emit('sealDay')"
-          >
-            收工封口
-          </Button>
-        </div>
+      <footer class="flex shrink-0 items-center justify-end gap-2 border-t border-slate-200/80 px-4 py-2.5 dark:border-white/[0.08]">
+        <Button variant="secondary" size="sm" @click="emit('update:open', false)">完成</Button>
       </footer>
     </DialogContent>
   </DialogRoot>

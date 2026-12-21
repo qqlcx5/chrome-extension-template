@@ -1,5 +1,5 @@
 <script lang="ts" setup>
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import dayjs from 'dayjs';
 import { Badge, Button, Input, Kbd, SegmentedControl, Tooltip } from '@/components/ui';
 
@@ -31,13 +31,21 @@ const emit = defineEmits<{
   (e: 'openReconcile'): void;
 }>();
 
-const NAV_OPTIONS = [
-  { value: 'workspace', label: '工作台', icon: 'i-lucide-columns-3' },
-  { value: 'blueprint', label: '规划蓝图', icon: 'i-lucide-map' },
-  { value: 'priority', label: '排序图', icon: 'i-lucide-arrow-down-wide-narrow' },
-  { value: 'calendar', label: '日历排期', icon: 'i-lucide-calendar-days' },
-  { value: 'insights', label: '洞察复盘', icon: 'i-lucide-bar-chart-3' },
-];
+const NAV_OPTIONS = computed(() =>
+  props.popup
+    ? [
+        { value: 'workspace', label: '工作台', icon: 'i-lucide-columns-3' },
+        { value: 'calendar', label: '日历排期', icon: 'i-lucide-calendar-days' },
+        { value: 'insights', label: '洞察复盘', icon: 'i-lucide-bar-chart-3' },
+      ]
+    : [
+        { value: 'workspace', label: '工作台', icon: 'i-lucide-columns-3' },
+        { value: 'blueprint', label: '规划蓝图', icon: 'i-lucide-map' },
+        { value: 'priority', label: '排序图', icon: 'i-lucide-arrow-down-wide-narrow' },
+        { value: 'calendar', label: '日历排期', icon: 'i-lucide-calendar-days' },
+        { value: 'insights', label: '洞察复盘', icon: 'i-lucide-bar-chart-3' },
+      ],
+);
 
 const searchWrapRef = ref<HTMLElement | null>(null);
 

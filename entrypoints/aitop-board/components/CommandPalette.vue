@@ -31,6 +31,7 @@ interface ParsedMnemonic {
 
 const props = defineProps<{
   open: boolean;
+  popup?: boolean;
   items: AitopItem[];
   selectedItem?: AitopItem | null;
   selectedLocalHours?: number;
@@ -64,34 +65,34 @@ const COMMANDS: CmdAction[] = [
   {
     id: 'tab-workspace',
     label: '切换到「工作台」',
-    hint: '今日执行与详情检视',
+    hint: '今日执行、待排期与详情',
     shortcut: 'Alt+1',
     icon: 'i-lucide-columns-3',
-    keywords: '工作台 workspace gw 1',
+    keywords: '工作台 workspace 1',
   },
   {
     id: 'tab-blueprint',
-    label: '切换到「规划蓝图」',
-    hint: '主题泳道与四阶流水线',
+    label: '切换到「任务规划蓝图」',
+    hint: '主题泳道与四阶流水线（全屏）',
     shortcut: 'Alt+2',
     icon: 'i-lucide-map',
-    keywords: '规划 蓝图 泳道 blueprint gb 2',
+    keywords: '规划 蓝图 泳道 blueprint 2',
   },
   {
     id: 'tab-priority',
-    label: '切换到「排序图」',
-    hint: '四象限紧迫度与人工置顶',
+    label: '切换到「可视化排序图」',
+    hint: '四象限紧迫度与人工置顶（全屏）',
     shortcut: 'Alt+3',
     icon: 'i-lucide-arrow-down-wide-narrow',
-    keywords: '排序 优先级 象限 priority gp 3',
+    keywords: '排序 优先级 象限 priority 3',
   },
   {
     id: 'tab-calendar',
     label: '切换到「日历排期」',
-    hint: '周/月双轨甘特排程',
+    hint: '周/月跨天排期与当日清单',
     shortcut: 'Alt+4',
     icon: 'i-lucide-calendar-range',
-    keywords: '日历 周 月 甘特 calendar gc 4',
+    keywords: '日历 周 月 甘特 calendar 4',
   },
   {
     id: 'tab-insights',
@@ -99,15 +100,23 @@ const COMMANDS: CmdAction[] = [
     hint: '趋势 / 热力 / 缺陷任务对比',
     shortcut: 'Alt+5',
     icon: 'i-lucide-bar-chart-3',
-    keywords: '洞察 复盘 图表 insights gi 5',
+    keywords: '洞察 复盘 图表 insights 5',
+  },
+  {
+    id: 'open-insert-forecast',
+    label: '打开「插单概率试算器」',
+    hint: '蒙特卡洛 1000 次仿真评估交付日期（全屏）',
+    shortcut: 'M C',
+    icon: 'i-lucide-dice-5',
+    keywords: '插单 试算 蒙特卡洛 forecast monte carlo',
   },
   {
     id: 'open-shutdown',
-    label: '晚间 10 秒收口（End-Turn）',
-    hint: '歪斜归位 / 补记平账 / 收工封口',
+    label: '每日收工与批量写回',
+    hint: '歪斜归位 / 补记未登工时 / 一键顺延 / 写回 AITOP',
     shortcut: 'shutdown',
     icon: 'i-lucide-sunset',
-    keywords: '收工 收口 下班 git commit 写回 shutdown end',
+    keywords: '收工 收口 下班 git commit 写回 shutdown',
   },
   {
     id: 'open-reconcile',
@@ -167,7 +176,7 @@ const COMMANDS: CmdAction[] = [
   },
   {
     id: 'toggle-dark',
-    label: '切换深色 / 浅色暗舱模式',
+    label: '切换深色 / 浅色模式',
     hint: '外观主题切换',
     shortcut: 'T D',
     icon: 'i-lucide-moon',
@@ -245,18 +254,14 @@ const parsedMnemonic = computed<ParsedMnemonic | null>(() => {
 
   // 3. cock [optional next action note]
   const cockMatch = raw.match(/^cock(?:\s+(.+))?$/i);
-  if (cockMatch) {
+  if (cockMatch && !props.popup) {
     const note = cockMatch[1]?.trim() || undefined;
     const willCock = note ? true : !props.selectedIsCocked;
     return {
       cmd: { type: 'cock', note },
       badge: 'COCK',
-      title: willCock ? '设为歪斜锚点（Cocked Strip）' : '归位歪斜锚点（取消错位）',
-      preview: target
-        ? note
-          ? `${targetTag} · 断点：${note}`
-          : `${targetTag}（写入 aitop_board_cocked_v1）`
-        : targetTag,
+      title: willCock ? '设为歪斜锚点（保留断点）' : '归位歪斜锚点',
+      preview: target ? (note ? `${targetTag} · 断点：${note}` : targetTag) : targetTag,
       icon: 'i-lucide-bookmark',
       requiresSelection: true,
     };
@@ -267,8 +272,8 @@ const parsedMnemonic = computed<ParsedMnemonic | null>(() => {
     return {
       cmd: { type: 'shutdown' },
       badge: 'END',
-      title: '直达晚间 10 秒 3 步收口（End-Turn）',
-      preview: '归位歪斜锚点 → 一键补记平账 → 收工封口',
+      title: '打开每日收工与批量写回',
+      preview: '补记未登工时 · 一键顺延明天 · 批量写回 AITOP',
       icon: 'i-lucide-sunset',
       requiresSelection: false,
     };
@@ -374,7 +379,7 @@ function onKeydown(e: KeyboardEvent) {
         <Input
           v-model="query"
           icon="i-lucide-terminal"
-          placeholder="搜索单号/命令，或输入助记词：log 1.5 · bump 2h · cock · shutdown"
+          placeholder="搜索单号/命令，或输入快捷指令：log 1.5 · bump 2h · shutdown"
           clearable
           class="!h-9 !border-0 !bg-transparent !text-sm !shadow-none focus:!ring-0"
         />
@@ -400,13 +405,6 @@ function onKeydown(e: KeyboardEvent) {
           @click="query = 'bump 2h'"
         >
           bump 2h
-        </button>
-        <button
-          type="button"
-          class="rounded bg-slate-200/70 px-1.5 py-0.5 font-mono transition-colors hover:bg-indigo-500/15 hover:text-indigo-600 dark:bg-white/[0.07] dark:hover:text-indigo-300"
-          @click="query = 'cock'"
-        >
-          cock
         </button>
         <button
           type="button"

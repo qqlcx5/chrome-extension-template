@@ -1086,24 +1086,37 @@ export function useBoardPlan(
     return startDate;
   }
 
-  function planTo(objectId: string, date: string, endDate?: string) {
+  function planTo(objectId: string, date: string, endDate?: string, opts?: { silent?: boolean }) {
     const item = byId.value.get(objectId);
     const prev = state.plan[objectId];
     const prevSpan = prev ? entrySpanCount(prev) : undefined;
-    const finalEnd = endDate && endDate >= date ? endDate : defaultEndDate(date, item, prevSpan);
+    // 若目标日是周末或休息日，未显式传 endDate 时强制落成单日排期，防止 entryActiveDays 跳过该日导致添加后在当日面板不可见
+    const dow = dayjs(date).day();
+    const isOffDay = dow === 0 || dow === 6 || state.restDays.includes(date);
+    const finalEnd =
+      endDate && endDate >= date
+        ? endDate
+        : isOffDay
+          ? date
+          : defaultEndDate(date, item, prevSpan);
     const rest = item ? remainingHours(item) : null;
     const defaultAppetite = prev?.appetite ?? round1(Math.max(0.5, Math.min(24, rest ?? 2)));
     const curToday = todayStrRef.value;
     const coversToday = date <= curToday && finalEnd >= curToday;
+    // 若事项之前被本地挂起，显式排期时自动恢复活跃，避免出现「排了却看不到」
+    if (state.snoozed?.includes(objectId)) {
+      const idx = state.snoozed.indexOf(objectId);
+      if (idx >= 0) state.snoozed.splice(idx, 1);
+    }
     setPlan(state, objectId, {
       date,
       endDate: finalEnd > date ? finalEnd : undefined,
       appetite: defaultAppetite,
       lane: coversToday ? 'doing' : 'backlog',
     });
-    if (item) {
+    if (item && !opts?.silent) {
       const rangeLabel = finalEnd > date ? `${date.slice(5)} ~ ${finalEnd.slice(5)}` : date === curToday ? '今天' : date;
-      showToast(`已将 ${item.key} 排期至 ${rangeLabel}`);
+      showToast(`已将 ${item.key} 排入 ${rangeLabel}`);
     }
   }
 
@@ -1139,7 +1152,10 @@ export function useBoardPlan(
   }
 
   function unplan(objectId: string) {
+    if (!state.plan[objectId]) return;
+    const item = byId.value.get(objectId);
     delete state.plan[objectId];
+    showToast(`已将 ${item?.key ?? '事项'} 移出排期`, 'info');
   }
 
   function restore(objectId: string) {
@@ -1320,6 +1336,86 @@ export function useBoardPlan(
 
   const isItemSnoozed = (objectId: string) => isSnoozed(state, objectId);
 
+  function batchPlanTo(objectIds: readonly string[], date: string) {
+    if (!objectIds.length) return;
+    let count = 0;
+    for (const id of objectIds) {
+      if (!byId.value.has(id)) continue;
+      planTo(id, date, undefined, { silent: true });
+      count++;
+    }
+    const label = date === todayStrRef.value ? '今天' : date === tomorrowStrRef.value ? '明天' : date;
+    showToast(`已将 ${count} 条事项排入 ${label}`);
+  }
+
+  function batchUnplan(objectIds: readonly string[]) {
+    if (!objectIds.length) return;
+    let count = 0;
+    for (const id of objectIds) {
+      if (!state.plan[id]) continue;
+      delete state.plan[id];
+      count++;
+    }
+    if (count > 0) showToast(`已将 ${count} 条事项移出排期`, 'info');
+    else showToast('选中项里暂无已排期事项', 'info');
+  }
+
+  function batchSnooze(objectIds: readonly string[], snooze: boolean) {
+    if (!objectIds.length) return;
+    let changed = 0;
+    for (const id of objectIds) {
+      const currently = isSnoozed(state, id);
+      if (currently !== snooze) {
+        toggleSnooze(state, id);
+        changed++;
+      }
+    }
+    if (changed > 0) {
+      showToast(snooze ? `已批量挂起 ${changed} 条事项` : `已批量恢复 ${changed} 条事项到活跃列表`, 'info');
+    } else {
+      showToast(snooze ? '选中项均已处于挂起状态' : '选中项均已处于活跃状态', 'info');
+    }
+  }
+
+  function batchLogHours(objectIds: readonly string[], delta: number, date = selected.value) {
+    if (!objectIds.length) return;
+    let count = 0;
+    for (const id of objectIds) {
+      if (!byId.value.has(id)) continue;
+      const cur = state.logs[date]?.[id] ?? 0;
+      const next = Math.max(0, Math.round((cur + delta) * 10) / 10);
+      setLocalLog(state, date, id, next);
+      count++;
+    }
+    showToast(`已为 ${count} 条事项登记 ${delta >= 0 ? `+${delta}` : delta}h（${date}）`);
+  }
+
+  function nextWorkday(fromDate: string): string {
+    let cursor = dayjs(fromDate).add(1, 'day');
+    for (let i = 0; i < 14; i++) {
+      const ds = cursor.format('YYYY-MM-DD');
+      const dow = cursor.day();
+      if (dow !== 0 && dow !== 6 && !isRestDay(state, ds)) return ds;
+      cursor = cursor.add(1, 'day');
+    }
+    return dayjs(fromDate).add(1, 'day').format('YYYY-MM-DD');
+  }
+
+  function postponeUndoneToTomorrow(date = selected.value) {
+    const entries = entriesByDay.value[date] ?? [];
+    const targetDate = nextWorkday(date);
+    const undone = entries.filter((e) => !isClosed(e.item));
+    if (!undone.length) {
+      showToast('当前日期没有未完成的排期事项', 'info');
+      return;
+    }
+    for (const e of undone) {
+      planTo(e.item.objectId, targetDate, undefined, { silent: true });
+    }
+    const label = targetDate === tomorrowStrRef.value ? '明天' : targetDate;
+    showToast(`已将 ${undone.length} 条未完成事项顺延到下一工作日（${label}）`);
+  }
+
   function applyInterrupt(
     incomingId: string,
     payload: {
@@ -1452,6 +1548,12 @@ export function useBoardPlan(
     localHours,
     remoteHours,
     planTo,
+    nextWorkday,
+    batchPlanTo,
+    batchUnplan,
+    batchSnooze,
+    batchLogHours,
+    postponeUndoneToTomorrow,
     setPlanRange,
     adjustSpan,
     shiftInterval,

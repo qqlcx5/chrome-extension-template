@@ -1,8 +1,8 @@
 <script lang="ts" setup>
-import { computed, nextTick, ref, watch } from 'vue';
-import { Badge, Button, Input, Tooltip } from '@/components/ui';
+import { computed } from 'vue';
+import { Badge, Button, Tooltip } from '@/components/ui';
 import type { AitopItem, PlanEntry } from '@/types/aitop';
-import { isDefect } from '@/services/aitop/plan';
+import { isClosed, isDefect, itemAgeDays } from '@/services/aitop/plan';
 import { remainingHours } from '@/services/aitop/goal';
 import type { WriteCheck } from '@/services/aitop/writable';
 import { useCockedStrips } from '../composables/useCockedStrips';
@@ -12,6 +12,10 @@ const props = defineProps<{
   entry?: PlanEntry;
   mode: 'backlog' | 'active';
   selected?: boolean;
+  checked?: boolean;
+  selectable?: boolean;
+  snoozed?: boolean;
+  showCock?: boolean;
   planNote?: { text: string; warn?: boolean };
   statusBlocked?: boolean;
   localHours?: number;
@@ -23,21 +27,26 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'select'): void;
+  (e: 'toggleCheck', shiftKey: boolean): void;
   (e: 'plan'): void;
+  (e: 'postpone'): void;
   (e: 'log', delta: number): void;
   (e: 'write'): void;
   (e: 'transition'): void;
   (e: 'unplan'): void;
+  (e: 'snooze'): void;
   (e: 'openExternal'): void;
   (e: 'dragStart', objectId: string): void;
   (e: 'dragEnd'): void;
-  (e: 'cockWarning', msg: string): void;
 }>();
 
-const { isCocked, getCockedNote, cock, uncock, updateCockedNote } = useCockedStrips();
+const { isCocked, toggleCock, getCockedNote } = useCockedStrips();
+const cocked = computed(() => Boolean(props.showCock && isCocked(props.item.objectId)));
+const cockedNextAction = computed(() => getCockedNote(props.item.objectId)?.nextAction || props.entry?.nextStep || '');
 
 const remaining = computed(() => remainingHours(props.item));
 const defect = computed(() => isDefect(props.item));
+const ageDays = computed(() => (isClosed(props.item) ? null : itemAgeDays(props.item)));
 const hasWriteDiff = computed(
   () => props.mode === 'active' && (props.localHours ?? 0) > 0 && props.localHours !== props.remoteHours,
 );
@@ -46,71 +55,18 @@ const severityTone = computed(() =>
   props.item.severity === '致命' ? 'destructive' : props.item.severity === '严重' ? 'warning' : null,
 );
 
-const cocked = computed(() => isCocked(props.item.objectId));
-const cockedNote = computed(() => getCockedNote(props.item.objectId));
-const displayNextAction = computed(
-  () => cockedNote.value?.nextAction || props.entry?.nextStep || '',
-);
-const displayIfThen = computed(() => cockedNote.value?.ifThen || '');
-
-// 内联微缩 I-PASS 编辑态（零弹窗 <10 秒完成）
-const editingIp = ref(false);
-const draftNextAction = ref('');
-const draftIfThen = ref('');
-const showIfThenInput = ref(false);
-const softLimitTip = ref<string | null>(null);
-
-watch(cocked, (isNow) => {
-  if (!isNow) {
-    editingIp.value = false;
-    softLimitTip.value = null;
-  }
+const remotePlanLabel = computed(() => {
+  const s = props.item.planStart?.slice(5);
+  const e = props.item.planEnd?.slice(5);
+  if (s && e) return s === e ? s : `${s}~${e}`;
+  if (e) return `止${e}`;
+  if (s) return `起${s}`;
+  return '';
 });
 
-function openInlineEdit() {
-  draftNextAction.value = displayNextAction.value;
-  draftIfThen.value = displayIfThen.value;
-  showIfThenInput.value = Boolean(displayIfThen.value);
-  editingIp.value = true;
-}
-
-function saveInlineEdit() {
-  updateCockedNote(props.item.objectId, {
-    nextAction: draftNextAction.value.trim(),
-    ifThen: draftIfThen.value.trim(),
-  });
-  editingIp.value = false;
-}
-
-function cancelInlineEdit() {
-  editingIp.value = false;
-}
-
-async function handleToggleCock() {
-  if (cocked.value) {
-    uncock(props.item.objectId);
-    editingIp.value = false;
-    softLimitTip.value = null;
-    return;
-  }
-  const initialAction = props.entry?.nextStep ?? '';
-  const res = cock(props.item.objectId, { nextAction: initialAction });
-  if (res.warning) {
-    softLimitTip.value = res.warning;
-    emit('cockWarning', res.warning);
-  } else {
-    softLimitTip.value = null;
-  }
-  if (!initialAction) {
-    await nextTick();
-    openInlineEdit();
-  }
-}
-
-function handleUncock() {
-  uncock(props.item.objectId);
-  editingIp.value = false;
-  softLimitTip.value = null;
+function onCheckboxClick(e: MouseEvent) {
+  e.stopPropagation();
+  emit('toggleCheck', e.shiftKey);
 }
 
 function onDragStart(e: DragEvent) {
@@ -130,42 +86,55 @@ function onDragEnd() {
     draggable="true"
     role="button"
     tabindex="0"
-    class="group relative flex cursor-pointer flex-col rounded-xl border px-2.5 py-2 transition-all duration-150 focus:outline-none"
+    class="group relative flex cursor-pointer flex-col rounded-xl border px-2 py-2 transition-all duration-150 focus:outline-none"
     :class="[
-      cocked ? 'translate-x-1.5' : '',
-      selected
-        ? 'border-indigo-500/80 bg-indigo-500/[0.07] shadow-xs dark:border-indigo-400/70 dark:bg-indigo-500/[0.14]'
-        : cocked
-          ? 'border-amber-400/75 bg-amber-50/55 shadow-xs hover:border-amber-500/85 dark:border-amber-400/45 dark:bg-amber-500/[0.08] dark:hover:border-amber-400/70'
-          : 'border-transparent bg-white/80 hover:border-slate-200/90 hover:bg-white dark:bg-[#171433]/75 dark:hover:border-white/[0.12] dark:hover:bg-[#1b173c]',
+      cocked ? 'translate-x-1' : '',
+      checked
+        ? 'border-indigo-400/80 bg-indigo-500/[0.08] dark:border-indigo-400/60 dark:bg-indigo-500/[0.16]'
+        : selected
+          ? 'border-indigo-500/75 bg-indigo-500/[0.06] shadow-xs dark:border-indigo-400/65 dark:bg-indigo-500/[0.12]'
+          : cocked
+            ? 'border-amber-400/70 bg-amber-50/50 dark:border-amber-400/45 dark:bg-amber-500/[0.08]'
+            : 'border-transparent bg-white/85 hover:border-slate-200/90 hover:bg-white dark:bg-[#171433]/75 dark:hover:border-white/[0.12] dark:hover:bg-[#1b173c]',
     ]"
     @click="emit('select')"
     @keydown.enter.self="emit('select')"
     @dragstart="onDragStart"
     @dragend="onDragEnd"
   >
-    <!-- Left Amber Folded-Corner Indicator Bar (Cocked Strip) -->
-    <template v-if="cocked">
-      <span
-        class="pointer-events-none absolute bottom-1.5 left-0 top-1.5 w-[3px] rounded-r-full bg-amber-500 dark:bg-amber-400"
-      />
-      <span
-        class="pointer-events-none absolute left-0 top-0 h-2.5 w-2.5 rounded-tl-xl bg-amber-500/85 dark:bg-amber-400/85"
-        style="clip-path: polygon(0 0, 100% 0, 0 100%)"
-      />
-    </template>
-
-    <!-- Active selection indicator bar -->
+    <span
+      v-if="cocked"
+      class="pointer-events-none absolute bottom-1.5 left-0 top-1.5 w-[3px] rounded-r-full bg-amber-500 dark:bg-amber-400"
+    />
     <span
       v-else-if="selected"
       class="absolute bottom-2 left-0 top-2 w-[3px] rounded-r-full bg-indigo-500 dark:bg-indigo-400"
     />
 
-    <!-- Primary Row -->
-    <div class="flex items-center gap-2.5">
+    <div class="flex items-start gap-2">
+      <!-- Batch Multi-Select Checkbox -->
+      <button
+        v-if="selectable !== false"
+        type="button"
+        draggable="false"
+        role="checkbox"
+        :aria-checked="Boolean(checked)"
+        title="勾选以批量操作（按住 Shift 可连选）"
+        class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors"
+        :class="
+          checked
+            ? 'border-indigo-500 bg-indigo-500 text-white'
+            : 'border-slate-300 bg-white/80 text-transparent opacity-70 group-hover:opacity-100 hover:border-indigo-400 dark:border-white/25 dark:bg-white/[0.05]'
+        "
+        @mousedown.stop
+        @click="onCheckboxClick"
+      >
+        <i class="i-lucide-check h-3 w-3" />
+      </button>
+
       <!-- Status / Type Dot -->
       <Tooltip :content="`${item.itemType} · ${item.status}${statusBlocked ? '（需先扭转状态才能登工时）' : ''}`">
-        <div class="flex h-5 w-5 shrink-0 items-center justify-center">
+        <div class="mt-1 flex h-3.5 w-3.5 shrink-0 items-center justify-center">
           <span
             class="h-2.5 w-2.5 rounded-full transition-transform group-hover:scale-110"
             :class="
@@ -179,28 +148,26 @@ function onDragEnd() {
         </div>
       </Tooltip>
 
-      <!-- Main Content -->
+      <!-- Main Info -->
       <div class="min-w-0 flex-1">
         <div class="flex items-center gap-1.5">
-          <span class="truncate text-[13px] font-medium leading-tight text-slate-900 dark:text-slate-100">
+          <span class="truncate text-[12.5px] font-medium leading-tight text-slate-900 dark:text-slate-100">
             {{ item.name || item.key }}
           </span>
         </div>
 
-        <div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] leading-none">
-          <span class="font-mono opacity-55">{{ item.key }}</span>
-
+        <!-- Line 2: Key, Status, Severity, Plan Note -->
+        <div class="mt-1 flex flex-wrap items-center gap-1 text-[10.5px] leading-none">
+          <span class="font-mono opacity-60">{{ item.key }}</span>
           <span
-            class="opacity-55"
+            class="opacity-60"
             :class="statusBlocked ? 'font-medium text-amber-600 opacity-100 dark:text-amber-400' : ''"
           >
             · {{ item.status }}
           </span>
-
           <Badge v-if="severityTone" :variant="severityTone" class="!px-1 !py-0 !text-[9px]">
             {{ item.severity }}
           </Badge>
-
           <Badge
             v-if="planNote"
             :variant="planNote.warn ? 'warning' : 'secondary'"
@@ -208,21 +175,49 @@ function onDragEnd() {
           >
             {{ planNote.text }}
           </Badge>
+        </div>
 
+        <!-- Line 3: Rich Context Metadata (Version / DefectType / Remote Plan / Age / Hours Progress) -->
+        <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10px] leading-none text-slate-500 tabular-nums dark:text-slate-400">
+          <span v-if="item.version" class="max-w-[96px] truncate" :title="`版本：${item.version}`">
+            {{ item.version }}
+          </span>
+          <span v-if="item.defectType" class="max-w-[80px] truncate opacity-80" :title="`类型：${item.defectType}`">
+            {{ item.defectType }}
+          </span>
+          <span v-if="remotePlanLabel" title="AITOP 原单计划起止日期">
+            原排 {{ remotePlanLabel }}
+          </span>
           <span
-            v-if="!cocked && entry?.nextStep"
-            class="max-w-[140px] truncate text-[10px] text-amber-600 dark:text-amber-400"
-            :title="`回来先做：${entry.nextStep}`"
+            v-if="ageDays !== null && ageDays > 0"
+            :class="ageDays >= 7 ? 'text-amber-600 dark:text-amber-400' : 'opacity-75'"
+            :title="`已创建 ${ageDays} 天`"
           >
-            ↳ {{ entry.nextStep }}
+            {{ ageDays }}d
+          </span>
+          <span
+            v-if="item.planHours != null || (item.doneHours ?? 0) > 0"
+            class="opacity-80"
+            :title="`已登 ${item.doneHours ?? 0}h / 计划 ${item.planHours ?? '-'}h`"
+          >
+            已{{ item.doneHours ?? 0 }}/{{ item.planHours ?? '-' }}h
+          </span>
+          <span
+            v-if="cockedNextAction"
+            class="max-w-[140px] truncate font-sans text-amber-600 dark:text-amber-400"
+            :title="`回来先做：${cockedNextAction}`"
+          >
+            ↳ {{ cockedNextAction }}
           </span>
         </div>
       </div>
 
-      <!-- Right Controls: Mode-specific + Cocked Strip Trigger -->
-      <div class="flex shrink-0 items-center gap-1" @click.stop>
-        <!-- One-click Cock / Uncock button -->
-        <Tooltip :content="cocked ? '已微错位（歪斜锚点）：点击归位' : '微错位（Cock Strip）：保留断点，切回秒续'">
+      <!-- Right Actions (draggable=false & mousedown.stop prevent HTML5 drag from hijacking button clicks) -->
+      <div class="flex shrink-0 items-center gap-1" draggable="false" @mousedown.stop @click.stop>
+        <Tooltip
+          v-if="showCock"
+          :content="cocked ? '已标记歪斜锚点（点击归位）' : '标记为歪斜锚点（保留断点，切回秒续）'"
+        >
           <Button
             variant="ghost"
             size="icon-sm"
@@ -231,14 +226,51 @@ function onDragEnd() {
             :class="
               cocked
                 ? '!text-amber-600 opacity-100 hover:!bg-amber-500/15 dark:!text-amber-400'
-                : 'opacity-0 group-hover:opacity-70 hover:!opacity-100'
+                : 'opacity-0 group-hover:opacity-65 hover:!opacity-100'
             "
-            @click="handleToggleCock"
+            @click="toggleCock(item.objectId, entry?.nextStep)"
           />
         </Tooltip>
-
         <!-- Backlog Mode -->
         <template v-if="mode === 'backlog'">
+          <Tooltip v-if="statusBlocked" content="当前状态不可登工时，点击直接扭转状态">
+            <Button
+              variant="secondary"
+              size="sm"
+              class="!h-6 !rounded-md !border-amber-300/80 !bg-amber-50 !px-1.5 !text-[10px] !text-amber-700 hover:!bg-amber-100 dark:!border-amber-500/35 dark:!bg-amber-500/15 dark:!text-amber-300"
+              @click="emit('transition')"
+            >
+              扭转
+            </Button>
+          </Tooltip>
+
+          <span
+            class="font-mono text-[10.5px] tabular-nums"
+            :class="remaining === null ? 'text-amber-600/85 dark:text-amber-400/85' : 'opacity-65'"
+          >
+            {{ remaining !== null ? `${remaining}h` : '无估' }}
+          </span>
+
+          <Tooltip :content="`排入${targetDateLabel ?? '选中日'}`">
+            <Button
+              variant="secondary"
+              size="icon-sm"
+              icon="i-lucide-plus"
+              class="!h-6 !w-6 !rounded-md"
+              @click="emit('plan')"
+            />
+          </Tooltip>
+
+          <Tooltip :content="snoozed ? '恢复到活跃待排期' : '挂起（移出活跃列表）'">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              :icon="snoozed ? 'i-lucide-sun' : 'i-lucide-moon-star'"
+              class="!h-6 !w-6 opacity-0 transition-opacity group-hover:opacity-65 hover:!opacity-100"
+              @click="emit('snooze')"
+            />
+          </Tooltip>
+
           <Tooltip content="在 AITOP 打开原详情页">
             <Button
               variant="ghost"
@@ -248,193 +280,83 @@ function onDragEnd() {
               @click="emit('openExternal')"
             />
           </Tooltip>
-
-          <span
-            class="font-mono text-[11px] tabular-nums"
-            :class="remaining === null ? 'text-amber-600 dark:text-amber-400' : 'opacity-60'"
-          >
-            {{ remaining !== null ? `${remaining}h` : '无估时' }}
-          </span>
-
-          <Tooltip :content="`排入 ${targetDateLabel ?? '选中日'}`">
-            <Button
-              variant="secondary"
-              size="icon-sm"
-              icon="i-lucide-plus"
-              class="!h-6 !w-6 !rounded-md opacity-75 transition-opacity group-hover:opacity-100"
-              @click="emit('plan')"
-            />
-          </Tooltip>
         </template>
 
-        <!-- Active (Day Execution) Mode -->
+        <!-- Active Mode -->
         <template v-else>
-          <Button
-            v-if="statusBlocked"
-            variant="secondary"
-            size="sm"
-            icon="i-lucide-git-branch"
-            class="!h-6 !rounded-md !border-amber-300/80 !bg-amber-50 !px-1.5 !text-[10px] !text-amber-700 dark:!border-amber-500/35 dark:!bg-amber-500/15 dark:!text-amber-300"
-            @click="emit('transition')"
-          >
-            扭状态
-          </Button>
+          <Tooltip v-if="statusBlocked" content="当前状态不可登工时，点击扭转">
+            <Button
+              variant="secondary"
+              size="sm"
+              class="!h-6 !rounded-md !border-amber-300/80 !bg-amber-50 !px-1.5 !text-[10px] !text-amber-700 dark:!border-amber-500/35 dark:!bg-amber-500/15 dark:!text-amber-300"
+              @click="emit('transition')"
+            >
+              扭状态
+            </Button>
+          </Tooltip>
 
-          <div class="flex items-center rounded-lg border border-slate-200/90 bg-slate-50/80 p-0.5 dark:border-white/[0.08] dark:bg-black/20">
+          <!-- Local Hour Stepper -->
+          <div class="flex items-center rounded-md border border-slate-200/80 bg-slate-50/90 dark:border-white/[0.1] dark:bg-white/[0.04]">
             <button
               type="button"
-              class="flex h-5 w-5 items-center justify-center rounded-md text-slate-600 hover:bg-white hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10"
-              title="减少 0.5h"
+              class="px-1 py-0.5 font-mono text-[10px] opacity-65 hover:text-indigo-600 hover:opacity-100"
+              title="减 0.5h"
               @click="emit('log', -0.5)"
             >
-              <i class="i-lucide-minus h-3 w-3" />
+              -
             </button>
             <span
-              class="w-10 text-center font-mono text-[11px] font-semibold tabular-nums"
-              :class="hasWriteDiff ? 'text-indigo-600 dark:text-indigo-300' : ''"
+              class="min-w-[26px] text-center font-mono text-[10.5px] font-semibold tabular-nums"
+              :class="(localHours ?? 0) > 0 ? 'text-indigo-600 dark:text-indigo-300' : 'opacity-50'"
               :title="`本地 ${localHours ?? 0}h / AITOP ${remoteHours ?? 0}h`"
             >
               {{ localHours ?? 0 }}h
             </span>
             <button
               type="button"
-              class="flex h-5 w-5 items-center justify-center rounded-md text-slate-600 hover:bg-white hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10"
-              title="增加 0.5h"
+              class="px-1 py-0.5 font-mono text-[10px] opacity-65 hover:text-indigo-600 hover:opacity-100"
+              title="加 0.5h"
               @click="emit('log', 0.5)"
             >
-              <i class="i-lucide-plus h-3 w-3" />
+              +
             </button>
           </div>
 
           <Tooltip
             v-if="hasWriteDiff"
-            :content="writeCheck?.ok ? `写回 ${localHours}h 到 AITOP` : writeCheck?.reason ?? '当前不可写回'"
+            :content="writeCheck?.ok ? `写回 ${localHours}h 到 AITOP` : (writeCheck?.reason ?? '当前不可写回')"
           >
             <Button
               variant="primary"
               size="sm"
-              icon="i-lucide-cloud-upload"
               class="!h-6 !rounded-md !px-1.5 !text-[10px]"
-              :disabled="writing || !writeCheck?.ok"
+              :disabled="!writeCheck?.ok || writing"
               @click="emit('write')"
             >
               {{ writing ? '…' : '写回' }}
             </Button>
           </Tooltip>
 
-          <Tooltip v-else-if="entry" content="移出当日排期">
+          <Tooltip content="顺延到下一工作日">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              icon="i-lucide-calendar-arrow-up"
+              class="!h-6 !w-6 opacity-55 transition-opacity group-hover:opacity-90 hover:!opacity-100"
+              @click="emit('postpone')"
+            />
+          </Tooltip>
+
+          <Tooltip content="移出当日排期">
             <Button
               variant="ghost"
               size="icon-sm"
               icon="i-lucide-x"
-              class="!h-6 !w-6 opacity-0 transition-opacity group-hover:opacity-70 hover:!opacity-100"
+              class="!h-6 !w-6 opacity-55 transition-opacity group-hover:opacity-90 hover:!text-rose-500 hover:!opacity-100"
               @click="emit('unplan')"
             />
           </Tooltip>
         </template>
-      </div>
-    </div>
-
-    <!-- Inline Micro I-PASS Breakpoint Card (When Cocked) -->
-    <div
-      v-if="cocked"
-      class="mt-1.5 border-t border-amber-300/50 pt-1.5 pl-6 dark:border-amber-400/20"
-      @click.stop
-    >
-      <!-- Inline Edit Mode (<10s zero-modal) -->
-      <div v-if="editingIp" class="space-y-1">
-        <div class="flex items-center gap-1">
-          <Input
-            v-model="draftNextAction"
-            placeholder="回来第一件事（Next Action，回车保存）"
-            class="!h-6 flex-1 !rounded-md !text-[11px]"
-            @keydown.enter.prevent="saveInlineEdit"
-            @keydown.esc.prevent="cancelInlineEdit"
-          />
-          <Tooltip content="添加 If-Then 应急预案（可选）">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              icon="i-lucide-git-fork"
-              class="!h-6 !w-6 shrink-0"
-              :class="showIfThenInput ? '!text-amber-600 dark:!text-amber-400' : 'opacity-65'"
-              @click="showIfThenInput = !showIfThenInput"
-            />
-          </Tooltip>
-          <Button
-            variant="primary"
-            size="sm"
-            icon="i-lucide-check"
-            class="!h-6 shrink-0 !rounded-md !px-1.5 !text-[10px]"
-            @click="saveInlineEdit"
-          >
-            存
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            icon="i-lucide-x"
-            class="!h-6 !w-6 shrink-0"
-            @click="cancelInlineEdit"
-          />
-        </div>
-        <Input
-          v-if="showIfThenInput"
-          v-model="draftIfThen"
-          placeholder="If-Then（可选）：若遇到阻塞，则先…"
-          class="!h-6 !rounded-md !text-[10px]"
-          @keydown.enter.prevent="saveInlineEdit"
-          @keydown.esc.prevent="cancelInlineEdit"
-        />
-      </div>
-
-      <!-- Inline Read / Highlight Pointer Mode -->
-      <div v-else class="flex items-center justify-between gap-1.5">
-        <button
-          type="button"
-          class="flex min-w-0 flex-1 items-center gap-1 rounded px-1 py-0.5 text-left text-[11px] transition-colors hover:bg-amber-500/10"
-          title="点击原地编辑 Next Action / If-Then"
-          @click="openInlineEdit"
-        >
-          <i class="i-lucide-corner-down-right h-3 w-3 shrink-0 text-amber-600 dark:text-amber-400" />
-          <span
-            v-if="displayNextAction"
-            class="truncate font-medium text-amber-800 dark:text-amber-200"
-          >
-            {{ displayNextAction }}
-          </span>
-          <span v-else class="truncate text-amber-700/70 italic dark:text-amber-300/70">
-            点击写 1 行回来先做什么…
-          </span>
-          <span
-            v-if="displayIfThen"
-            class="hidden shrink-0 rounded bg-amber-500/15 px-1 py-0.5 text-[9px] text-amber-700 sm:inline dark:text-amber-300"
-            :title="`If-Then：${displayIfThen}`"
-          >
-            If-Then
-          </span>
-        </button>
-
-        <Tooltip content="一键归位（取消歪斜锚点）">
-          <Button
-            variant="ghost"
-            size="sm"
-            icon="i-lucide-undo-2"
-            class="!h-5 shrink-0 !rounded !px-1.5 !text-[10px] !text-amber-700 hover:!bg-amber-500/15 dark:!text-amber-300"
-            @click="handleUncock"
-          >
-            归位
-          </Button>
-        </Tooltip>
-      </div>
-
-      <!-- Soft limit (>3) friendly non-blocking hint -->
-      <div
-        v-if="softLimitTip"
-        class="mt-1 flex items-center gap-1 text-[10px] text-amber-700 dark:text-amber-300"
-      >
-        <i class="i-lucide-info h-3 w-3 shrink-0" />
-        <span class="truncate">{{ softLimitTip }}</span>
       </div>
     </div>
   </div>

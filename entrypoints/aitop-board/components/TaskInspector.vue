@@ -4,7 +4,6 @@ import dayjs from 'dayjs';
 import DOMPurify from 'dompurify';
 import { Badge, Button, Empty, Input, Kbd, SegmentedControl, Select, Skeleton, Tooltip } from '@/components/ui';
 import type { AitopItem, PlanEntry } from '@/types/aitop';
-import type { AgingInfo } from '@/services/aitop/flowMetrics';
 import { entryActiveDays, entryEndDate, isClosed, isDefect, itemAgeDays } from '@/services/aitop/plan';
 import { remainingHours } from '@/services/aitop/goal';
 import {
@@ -26,7 +25,6 @@ const props = defineProps<{
   workspaceKey?: string;
   item: AitopItem | null;
   entry?: PlanEntry;
-  aging?: AgingInfo | null;
   selectedDate: string;
   todayStr: string;
   tomorrowStr: string;
@@ -298,7 +296,7 @@ function submitPlanHours() {
 
 // 按需加载并持久化缓存 AITOP 事项详情与评论（LRU 最多 50 条，重开插件 0ms 秒开）
 type DetailCache = { detail: AitopItemDetail | null; comments: AitopComment[]; error?: string; at?: number };
-const DETAIL_CACHE_KEY = 'aitop-board-detail-cache-v2';
+const DETAIL_CACHE_KEY = 'aitop-board-detail-cache-v3';
 const DETAIL_CACHE_MAX = 50;
 
 function readDetailStore(): Map<string, DetailCache> {
@@ -349,6 +347,21 @@ const safeComments = computed(() =>
     safeHtml: DOMPurify.sanitize(c.contentHtml),
   })),
 );
+
+const attachments = computed(() => detailData.value?.attachments ?? []);
+const imageAttachments = computed(() => attachments.value.filter((a) => a.isImage));
+const fileAttachments = computed(() => attachments.value.filter((a) => !a.isImage));
+const lightboxImage = ref<{ url: string; name: string } | null>(null);
+
+function onDescriptionClick(e: MouseEvent) {
+  const target = e.target as HTMLElement | null;
+  if (target?.tagName === 'IMG') {
+    const img = target as HTMLImageElement;
+    if (img.src) {
+      lightboxImage.value = { url: img.src, name: img.alt || '描述图片' };
+    }
+  }
+}
 
 async function loadRemoteDetail(objectId: string, force = false) {
   editingPlanHours.value = false;
@@ -560,26 +573,77 @@ watch(
                 <Badge v-if="age !== null" variant="secondary" class="font-mono !px-1.5 !py-0 !text-[10px]">
                   在办 {{ age }}d
                 </Badge>
-                <Tooltip
-                  v-if="aging?.isAging"
-                  :content="`在制老化雷达：该事项已持续推进 ${aging.agingDays} 天，超过你的历史 P85 完成周期（${aging.p85Threshold} 天），建议拆分或同步阻塞`"
-                >
-                  <Badge variant="warning" class="!px-1.5 !py-0 !text-[10px]">
-                    <i class="i-lucide-hourglass mr-0.5 h-2.5 w-2.5" />
-                    滞留 {{ aging.agingDays }}d (P85 {{ aging.p85Threshold }}d)
-                  </Badge>
-                </Tooltip>
+                <Badge v-if="item.version" variant="secondary" class="!px-1.5 !py-0 !text-[10px]">
+                  {{ item.version }}
+                </Badge>
+                <Badge v-if="item.defectType" variant="secondary" class="!px-1.5 !py-0 !text-[10px]">
+                  {{ item.defectType }}
+                </Badge>
               </div>
               <h2 class="mt-2 text-base font-semibold leading-snug text-slate-900 dark:text-slate-100">
                 {{ item.name || item.key }}
               </h2>
+
+              <!-- At-a-Glance Key Facts Strip (No need to jump back to AITOP for core info) -->
+              <div
+                class="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 rounded-xl border border-slate-200/80 bg-slate-50/75 px-3.5 py-2.5 text-[11px] sm:grid-cols-3 dark:border-white/[0.08] dark:bg-white/[0.03]"
+              >
+                <div class="flex items-center gap-1.5 truncate">
+                  <span class="shrink-0 opacity-55">状态</span>
+                  <span class="truncate font-semibold" :class="statusBlocked ? 'text-amber-600 dark:text-amber-400' : ''">
+                    {{ item.status }}
+                  </span>
+                </div>
+                <div v-if="detailData?.environment" class="flex items-center gap-1.5 truncate">
+                  <span class="shrink-0 opacity-55">环境</span>
+                  <Badge variant="secondary" class="!px-1.5 !py-0 !text-[10px]">{{ detailData.environment }}</Badge>
+                </div>
+                <div v-if="detailData?.belongSystem" class="flex items-center gap-1.5 truncate">
+                  <span class="shrink-0 opacity-55">系统</span>
+                  <span class="truncate font-medium">{{ detailData.belongSystem }}</span>
+                </div>
+                <div v-if="detailData?.createdBy" class="flex items-center gap-1.5 truncate">
+                  <span class="shrink-0 opacity-55">提单</span>
+                  <span class="truncate font-medium">{{ detailData.createdBy }}</span>
+                </div>
+                <div v-if="detailData?.repairUser || detailData?.owner" class="flex items-center gap-1.5 truncate">
+                  <span class="shrink-0 opacity-55">{{ isDefect(item) ? '修复' : '负责' }}</span>
+                  <span class="truncate font-medium">{{ detailData?.repairUser || detailData?.owner }}</span>
+                </div>
+                <div v-if="detailData?.verifier" class="flex items-center gap-1.5 truncate">
+                  <span class="shrink-0 opacity-55">验证</span>
+                  <span class="truncate font-medium">{{ detailData.verifier }}</span>
+                </div>
+                <div v-if="detailData?.testPhase" class="flex items-center gap-1.5 truncate">
+                  <span class="shrink-0 opacity-55">阶段</span>
+                  <span class="truncate font-medium">{{ detailData.testPhase }}</span>
+                </div>
+                <div v-if="detailData?.reopenNumber" class="flex items-center gap-1.5 truncate">
+                  <span class="shrink-0 opacity-55">Reopen</span>
+                  <Badge variant="warning" class="!px-1.5 !py-0 font-mono !text-[10px]">{{ detailData.reopenNumber }} 次</Badge>
+                </div>
+                <div v-if="attachments.length > 0" class="flex items-center gap-1.5 truncate">
+                  <span class="shrink-0 opacity-55">附件</span>
+                  <Badge variant="indigo" class="!px-1.5 !py-0 font-mono !text-[10px]">
+                    <i class="i-lucide-paperclip mr-0.5 h-2.5 w-2.5" />{{ attachments.length }} 个
+                  </Badge>
+                </div>
+              </div>
+              <div v-if="detailData?.tags?.length" class="mt-2 flex flex-wrap gap-1">
+                <Badge v-for="t in detailData.tags" :key="t" variant="secondary" class="!px-1.5 !py-0 !text-[10px]">
+                  # {{ t }}
+                </Badge>
+              </div>
             </div>
 
-            <!-- Description Block (Always Visible, Spacious) -->
+            <!-- Description Block (Always Visible, Spacious, Click Image to Zoom) -->
             <div>
-              <div class="mb-2 flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200">
-                <i class="i-lucide-file-text h-3.5 w-3.5 text-indigo-500" />
-                <span>{{ isDefect(item) ? '缺陷描述' : '任务描述' }}</span>
+              <div class="mb-2 flex items-center justify-between gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                <span class="flex items-center gap-1.5">
+                  <i class="i-lucide-file-text h-3.5 w-3.5 text-indigo-500" />
+                  <span>{{ isDefect(item) ? '缺陷描述' : '任务描述' }}</span>
+                </span>
+                <span class="text-[10px] font-normal opacity-50">点击图片可放大查看</span>
               </div>
               <div v-if="detailLoading" class="space-y-2 rounded-xl border border-slate-200/70 p-3.5 dark:border-white/[0.07]">
                 <Skeleton class="h-4 w-2/3" />
@@ -590,7 +654,8 @@ watch(
               </p>
               <div
                 v-else-if="safeDescriptionHtml"
-                class="rounded-xl border border-slate-200/80 bg-slate-50/50 px-4 py-3 text-xs leading-relaxed text-slate-700 dark:border-white/[0.08] dark:bg-white/[0.02] dark:text-slate-200 [&_img]:my-2 [&_img]:max-w-full [&_img]:rounded-lg [&_p]:my-1"
+                class="rounded-xl border border-slate-200/80 bg-slate-50/50 px-4 py-3 text-xs leading-relaxed text-slate-700 dark:border-white/[0.08] dark:bg-white/[0.02] dark:text-slate-200 [&_img]:my-2 [&_img]:max-w-full [&_img]:cursor-zoom-in [&_img]:rounded-lg [&_img]:border [&_img]:border-slate-200/80 [&_p]:my-1"
+                @click="onDescriptionClick"
                 v-html="safeDescriptionHtml"
               />
               <p
@@ -599,6 +664,75 @@ watch(
               >
                 暂无详细描述
               </p>
+            </div>
+
+            <!-- Uploaded Attachments Block (Upload_attachment) -->
+            <div v-if="attachments.length > 0" class="border-t border-slate-200/70 pt-4 dark:border-white/[0.07]">
+              <div class="mb-2.5 flex items-center justify-between gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                <span class="flex items-center gap-1.5">
+                  <i class="i-lucide-paperclip h-3.5 w-3.5 text-indigo-500" />
+                  <span>上传附件 ({{ attachments.length }})</span>
+                </span>
+              </div>
+
+              <!-- Image Thumbnails Grid -->
+              <div v-if="imageAttachments.length" class="mb-2.5 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                <div
+                  v-for="att in imageAttachments"
+                  :key="att.uid"
+                  class="group relative overflow-hidden rounded-xl border border-slate-200/80 bg-slate-100/70 transition-all hover:border-indigo-400/70 dark:border-white/[0.1] dark:bg-white/[0.03]"
+                >
+                  <button
+                    type="button"
+                    class="block w-full cursor-zoom-in text-left focus:outline-none"
+                    @click="lightboxImage = { url: att.url, name: att.name }"
+                  >
+                    <img
+                      :src="att.url"
+                      :alt="att.name"
+                      loading="lazy"
+                      class="h-28 w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
+                    />
+                  </button>
+                  <div class="flex items-center justify-between gap-1.5 border-t border-slate-200/70 bg-white/90 px-2 py-1 text-[10.5px] dark:border-white/[0.08] dark:bg-[#171433]/90">
+                    <span class="truncate font-medium" :title="att.name">{{ att.name }}</span>
+                    <a
+                      :href="att.url"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="shrink-0 text-indigo-600 opacity-75 hover:opacity-100 dark:text-indigo-300"
+                      title="在新标签打开原图"
+                      @click.stop
+                    >
+                      <i class="i-lucide-external-link h-3 w-3" />
+                    </a>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Non-Image File Cards -->
+              <div v-if="fileAttachments.length" class="space-y-1.5">
+                <a
+                  v-for="att in fileAttachments"
+                  :key="att.uid"
+                  :href="att.url"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/60 px-3 py-2 text-xs transition-colors hover:border-indigo-400/60 hover:bg-indigo-50/40 dark:border-white/[0.08] dark:bg-white/[0.03] dark:hover:bg-indigo-500/10"
+                >
+                  <div class="flex min-w-0 items-center gap-2">
+                    <i class="i-lucide-file-down h-4 w-4 shrink-0 text-indigo-500" />
+                    <span class="truncate font-medium" :title="att.name">{{ att.name }}</span>
+                    <Badge v-if="att.ext" variant="secondary" class="!px-1.5 !py-0 font-mono !text-[9px] uppercase">
+                      {{ att.ext }}
+                    </Badge>
+                  </div>
+                  <span class="flex shrink-0 items-center gap-1 text-[11px] text-indigo-600 dark:text-indigo-300">
+                    <span>打开/下载</span>
+                    <i class="i-lucide-external-link h-3 w-3" />
+                  </span>
+                </a>
+              </div>
             </div>
 
             <!-- SBAR Handoff & Estimate Reason (Always Visible when planned) -->
@@ -774,9 +908,61 @@ watch(
                 <dt class="shrink-0 opacity-60">测试阶段</dt>
                 <dd class="truncate text-[11px] font-medium">{{ detailData.testPhase }}</dd>
               </div>
+              <div v-if="detailData?.belongSystem" class="flex items-center justify-between gap-2 py-2">
+                <dt class="shrink-0 opacity-60">所属系统</dt>
+                <dd class="truncate text-[11px] font-medium">{{ detailData.belongSystem }}</dd>
+              </div>
+              <div v-if="detailData?.defectSource" class="flex items-center justify-between gap-2 py-2">
+                <dt class="shrink-0 opacity-60">缺陷来源</dt>
+                <dd class="truncate text-[11px] font-medium">{{ detailData.defectSource }}</dd>
+              </div>
+              <div v-if="detailData?.discoveryMode" class="flex items-center justify-between gap-2 py-2">
+                <dt class="shrink-0 opacity-60">发现方式</dt>
+                <dd class="truncate text-[11px] font-medium">{{ detailData.discoveryMode }}</dd>
+              </div>
+              <div v-if="detailData?.probability" class="flex items-center justify-between gap-2 py-2">
+                <dt class="shrink-0 opacity-60">出现概率</dt>
+                <dd class="truncate text-[11px] font-medium">{{ detailData.probability }}</dd>
+              </div>
+              <div v-if="detailData?.fixVersion" class="flex items-center justify-between gap-2 py-2">
+                <dt class="shrink-0 opacity-60">修复版本</dt>
+                <dd class="truncate text-[11px] font-medium">{{ detailData.fixVersion }}</dd>
+              </div>
+              <div v-if="detailData?.createdBy" class="flex items-center justify-between gap-2 py-2">
+                <dt class="shrink-0 opacity-60">提单人</dt>
+                <dd class="truncate text-[11px] font-medium">{{ detailData.createdBy }}</dd>
+              </div>
+              <div v-if="detailData?.assignee" class="flex items-center justify-between gap-2 py-2">
+                <dt class="shrink-0 opacity-60">经办人</dt>
+                <dd class="truncate text-[11px] font-medium">{{ detailData.assignee }}</dd>
+              </div>
+              <div v-if="detailData?.repairUser" class="flex items-center justify-between gap-2 py-2">
+                <dt class="shrink-0 opacity-60">修复人</dt>
+                <dd class="truncate text-[11px] font-medium">{{ detailData.repairUser }}</dd>
+              </div>
               <div v-if="detailData?.verifier" class="flex items-center justify-between gap-2 py-2">
                 <dt class="shrink-0 opacity-60">验证人</dt>
                 <dd class="truncate text-[11px] font-medium">{{ detailData.verifier }}</dd>
+              </div>
+              <div v-if="item.defectType" class="flex items-center justify-between gap-2 py-2">
+                <dt class="shrink-0 opacity-60">缺陷类型</dt>
+                <dd class="truncate text-[11px] font-medium">{{ item.defectType }}</dd>
+              </div>
+              <div v-if="item.createdAt" class="flex items-center justify-between gap-2 py-2">
+                <dt class="shrink-0 opacity-60">创建 / 更新</dt>
+                <dd class="font-mono text-[10.5px] opacity-80 tabular-nums">
+                  {{ item.createdAt.slice(5, 10) }} / {{ (item.updatedAt ?? item.createdAt).slice(5, 10) }}
+                </dd>
+              </div>
+              <div v-if="writeCheck" class="flex items-center justify-between gap-2 py-2">
+                <dt class="shrink-0 opacity-60">工时写回</dt>
+                <dd
+                  class="truncate text-[11px] font-medium"
+                  :class="writeCheck.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'"
+                  :title="writeCheck.reason ?? '允许写回'"
+                >
+                  {{ writeCheck.ok ? '允许写回' : writeCheck.reason }}
+                </dd>
               </div>
               <div v-if="detailData?.reopenNumber" class="flex items-center justify-between gap-2 py-2">
                 <dt class="shrink-0 opacity-60">Reopen</dt>
@@ -1073,6 +1259,39 @@ watch(
         <Button variant="secondary" size="sm" icon="i-lucide-copy" class="!h-8 !rounded-lg" @click="emit('copyPending')">
           {{ copied ? '已复制' : '复制' }}
         </Button>
+      </div>
+      <!-- Built-in Image Lightbox Preview -->
+      <div
+        v-if="lightboxImage"
+        class="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/80 p-6 backdrop-blur-xs"
+        @click.self="lightboxImage = null"
+      >
+        <div class="mb-3 flex w-full max-w-5xl items-center justify-between gap-3 text-white">
+          <span class="truncate text-sm font-medium">{{ lightboxImage.name }}</span>
+          <div class="flex shrink-0 items-center gap-2">
+            <a
+              :href="lightboxImage.url"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="inline-flex h-7 items-center gap-1 rounded-lg bg-white/15 px-2.5 text-xs text-white transition-colors hover:bg-white/25"
+            >
+              <i class="i-lucide-external-link h-3.5 w-3.5" />
+              新标签打开原图
+            </a>
+            <button
+              type="button"
+              class="flex h-7 w-7 items-center justify-center rounded-lg bg-white/15 text-white hover:bg-white/25"
+              @click="lightboxImage = null"
+            >
+              <i class="i-lucide-x h-4 w-4" />
+            </button>
+          </div>
+        </div>
+        <img
+          :src="lightboxImage.url"
+          :alt="lightboxImage.name"
+          class="max-h-[82vh] max-w-[92vw] rounded-xl object-contain shadow-2xl"
+        />
       </div>
     </div>
   </section>

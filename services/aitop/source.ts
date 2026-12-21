@@ -430,16 +430,31 @@ export async function fetchItemValue(
   return { ok: true, value: body.item?.values?.[key] };
 }
 
+export interface AitopAttachment {
+  uid: string;
+  name: string;
+  url: string;
+  ext: string;
+  isImage: boolean;
+}
+
 export interface AitopItemDetail {
   descriptionHtml: string;
+  attachments: AitopAttachment[];
+  createdBy?: string;
+  assignee?: string;
   taskType?: string;
   owner?: string;
   sprint?: string;
   version?: string;
+  fixVersion?: string;
   environment?: string;
   testPhase?: string;
   belongSystem?: string;
   defectSource?: string;
+  discoveryMode?: string;
+  probability?: string;
+  tags?: string[];
   solution?: string;
   reopenNumber?: number;
   verifier?: string;
@@ -453,8 +468,20 @@ export interface AitopComment {
   contentHtml: string;
 }
 
+function normalizeUrl(raw: string): string {
+  const s = raw.trim();
+  if (!s) return '';
+  if (/^https?:\/\//i.test(s)) return s;
+  if (s.startsWith('/')) return `https://aitop.anta.com${s}`;
+  return s;
+}
+
 function firstStr(val: unknown): string | undefined {
   if (typeof val === 'string' && val.trim()) return val.trim();
+  if (val && typeof val === 'object' && !Array.isArray(val)) {
+    const obj = val as { label?: string; nickname?: string; username?: string; name?: string };
+    return obj.nickname || obj.label || obj.name || obj.username;
+  }
   if (Array.isArray(val) && val.length) {
     const first = val[0];
     if (typeof first === 'string' && first.trim()) return first.trim();
@@ -464,6 +491,89 @@ function firstStr(val: unknown): string | undefined {
     }
   }
   return undefined;
+}
+
+function strList(val: unknown): string[] {
+  if (!Array.isArray(val)) return [];
+  return val
+    .map((v) => {
+      if (typeof v === 'string') return v.trim();
+      if (v && typeof v === 'object') {
+        const obj = v as { label?: string; name?: string; value?: string };
+        return (obj.label || obj.name || obj.value || '').trim();
+      }
+      return '';
+    })
+    .filter(Boolean);
+}
+
+const IMAGE_EXT_RE = /^(png|jpe?g|gif|webp|bmp|svg|avif)$/i;
+
+function extractAttachments(values: Record<string, unknown>): AitopAttachment[] {
+  const seen = new Set<string>();
+  const out: AitopAttachment[] = [];
+  const candidateKeys = ['Upload_attachment', 'Annex', 'attachment', 'attachments', 'files'];
+
+  const pushEntry = (entry: unknown, idx: number) => {
+    if (!entry || typeof entry !== 'object') return;
+    const obj = entry as {
+      uid?: string;
+      url?: string;
+      href?: string;
+      name?: string;
+      linkProps?: { download?: string };
+    };
+    const rawUrl = obj.url || obj.href || '';
+    const url = normalizeUrl(rawUrl);
+    if (!url || seen.has(url)) return;
+    seen.add(url);
+    const name = (obj.name || obj.linkProps?.download || url.split('/').pop() || `附件-${idx + 1}`).trim();
+    const extMatch = name.match(/\.([a-zA-Z0-9]{1,8})$/) ?? url.match(/\.([a-zA-Z0-9]{1,8})(?:\?|$)/);
+    const ext = extMatch?.[1]?.toLowerCase() ?? '';
+    out.push({
+      uid: String(obj.uid || `${idx}-${url}`),
+      name,
+      url,
+      ext,
+      isImage: IMAGE_EXT_RE.test(ext),
+    });
+  };
+
+  for (const key of candidateKeys) {
+    const arr = values[key];
+    if (Array.isArray(arr)) {
+      arr.forEach((item, idx) => pushEntry(item, idx));
+    }
+  }
+  return out;
+}
+
+function escapeHtml(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function slateToHtml(nodes: unknown): string {
+  if (!Array.isArray(nodes)) return '';
+  return nodes
+    .map((n) => {
+      if (!n || typeof n !== 'object') return '';
+      const obj = n as { type?: string; text?: string; url?: string; src?: string; children?: unknown[] };
+      if (obj.type === 'img' || obj.type === 'image') {
+        const imgUrl = normalizeUrl(String(obj.url || obj.src || ''));
+        return imgUrl ? `<p><img src="${escapeHtml(imgUrl)}" alt="描述图片" /></p>` : '';
+      }
+      if (typeof obj.text === 'string') return escapeHtml(obj.text);
+      if (Array.isArray(obj.children)) {
+        const inner = slateToHtml(obj.children);
+        if (!inner) return '';
+        if (obj.type === 'p') return `<p>${inner}</p>`;
+        if (obj.type === 'li' || obj.type === 'lic') return `<p>• ${inner}</p>`;
+        return inner;
+      }
+      return '';
+    })
+    .filter(Boolean)
+    .join('');
 }
 
 function slateToText(nodes: unknown): string {
@@ -480,13 +590,13 @@ function slateToText(nodes: unknown): string {
     .join('\n');
 }
 
-/** 拉取事项完整详情（富文本描述 + 环境/测试阶段/解决方案/验证人等扩展字段） */
+/** 拉取事项完整详情（富文本描述 + 附件 + 环境/系统/测试阶段/解决方案/人员等扩展字段） */
 export async function fetchItemDetail(
   objectId: string,
 ): Promise<{ ok: boolean; detail?: AitopItemDetail; error?: string }> {
   const res = await send(itemDetailUrl(objectId), 'GET');
   if (!res.ok || !res.json || typeof res.json !== 'object') return { ok: false, error: errorOf(res) };
-  const body = res.json as { item?: { values?: Record<string, any> } };
+  const body = res.json as { item?: { createdBy?: unknown; values?: Record<string, any> } };
   const values = body.item?.values;
   if (!values) return { ok: false, error: '未取到事项详情字段' };
 
@@ -499,38 +609,45 @@ export async function fetchItemDetail(
     (typeof htmlMap.description === 'string' && htmlMap.description) ||
     '';
 
-  const extractText = (v: unknown): string => {
-    if (typeof v === 'string' && v.trim()) return v.trim();
-    if (Array.isArray(v)) return slateToText(v).trim();
+  const extractRichHtml = (v: unknown): string => {
+    if (typeof v === 'string' && v.trim()) {
+      return `<p>${escapeHtml(v.trim()).replace(/\n/g, '<br/>')}</p>`;
+    }
+    if (Array.isArray(v)) return slateToHtml(v).trim();
     return '';
   };
 
-  const fallbackText = !rawHtml
-    ? extractText(values.Defect_description) ||
-      extractText(values.Task_description) ||
-      extractText(values.Transaction_description) ||
-      extractText(values.desc) ||
-      extractText(values.description)
-    : '';
-
   const descriptionHtml =
     rawHtml ||
-    (fallbackText
-      ? `<p>${fallbackText.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br/>')}</p>`
-      : '');
+    extractRichHtml(values.Defect_description) ||
+    extractRichHtml(values.Task_description) ||
+    extractRichHtml(values.Transaction_description) ||
+    extractRichHtml(values.desc) ||
+    extractRichHtml(values.description) ||
+    '';
+
+  const attachments = extractAttachments(values);
+  const tags = strList(values.Tag);
 
   return {
     ok: true,
     detail: {
       descriptionHtml,
+      attachments,
+      createdBy: firstStr(body.item?.createdBy),
+      assignee: firstStr(values.assignee),
       taskType: firstStr(values.Task_type) || firstStr(values.Transaction_type),
       owner: firstStr(values.Head_of_development) || firstStr(values.headOfAffairs) || firstStr(values.assignee),
       sprint: firstStr(values.sprint),
       version: firstStr(values.CustomVersion) || firstStr(values.version),
+      fixVersion: firstStr(values.xiufubanben),
       environment: firstStr(values.environment),
       testPhase: firstStr(values.Test_phase),
       belongSystem: firstStr(values.belongSystem),
       defectSource: firstStr(values.Defect_source),
+      discoveryMode: firstStr(values.Discovery_mode),
+      probability: firstStr(values.Probability_of_occurrence),
+      tags: tags.length ? tags : undefined,
       solution: firstStr(values.solution),
       reopenNumber: typeof values.ReopenNumber === 'number' ? values.ReopenNumber : undefined,
       verifier: firstStr(values.verifierUser),

@@ -2,7 +2,9 @@ import { computed, ref, type ComputedRef, type Ref } from 'vue';
 import dayjs from 'dayjs';
 import type { AitopItem } from '@/types/aitop';
 import {
+  checkTransitions,
   fetchItemValue,
+  fetchItemWorkflow,
   fetchManHours,
   runItemTransition,
   saveManHours,
@@ -12,11 +14,13 @@ import {
 import {
   checkDailyTotal,
   checkWritable,
+  isStatusBlocked,
+  requiredStatus,
   type ReconcileItem,
   type WriteCheck,
 } from '@/services/aitop/writable';
-import type { ReconcileRow } from '@/services/aitop/plan';
-import type { TransitionOption } from '@/services/aitop/transition';
+import { itemLoggedOn, type ReconcileRow } from '@/services/aitop/plan';
+import { toTransitionOptions, transitionsFrom, type TransitionOption } from '@/services/aitop/transition';
 
 export function useBoardActions(deps: {
   items: Ref<AitopItem[]>;
@@ -29,6 +33,7 @@ export function useBoardActions(deps: {
 }) {
   const writingKey = ref('');
   const writingAll = ref(false);
+  const batchRunning = ref(false);
   const transitioning = ref(false);
   const savingPlanHours = ref(false);
   const savingSolution = ref(false);
@@ -66,12 +71,17 @@ export function useBoardActions(deps: {
       .join('\n'),
   );
 
-  async function writeHours(objectId: string, date: string, hours: number): Promise<boolean> {
+  async function writeHours(
+    objectId: string,
+    date: string,
+    hours: number,
+    opts?: { silent?: boolean },
+  ): Promise<boolean> {
     const item = deps.byId.value.get(objectId);
     if (!item) return false;
     const check = writeCheck(item, date, hours);
     if (!check.ok) {
-      deps.showToast(check.reason ?? '不能写回', 'warning');
+      if (!opts?.silent) deps.showToast(check.reason ?? '不能写回', 'warning');
       return false;
     }
 
@@ -90,12 +100,12 @@ export function useBoardActions(deps: {
         deps.patchItem(objectId, { manHours: records });
         await deps.persist();
       }
-      deps.showToast(`已写回 ${item.key} · ${date} · ${hours}h`);
+      if (!opts?.silent) deps.showToast(`已写回 ${item.key} · ${date} · ${hours}h`);
     } else {
       const next = new Set(failedWriteKeys.value);
       next.add(key);
       failedWriteKeys.value = next;
-      deps.showToast(`写回失败：${res.error}`, 'error');
+      if (!opts?.silent) deps.showToast(`写回失败：${res.error}`, 'error');
     }
     writingKey.value = '';
     return res.ok;
@@ -107,7 +117,7 @@ export function useBoardActions(deps: {
     writingAll.value = true;
     let done = 0;
     for (const row of rows) {
-      if (await writeHours(row.objectId, row.date, row.local)) done++;
+      if (await writeHours(row.objectId, row.date, row.local, { silent: true })) done++;
     }
     writingAll.value = false;
     deps.showToast(`写回 ${done}/${rows.length} 条`, done === rows.length ? 'success' : 'warning');
@@ -199,6 +209,7 @@ export function useBoardActions(deps: {
       option: TransitionOption;
       extraFields?: Record<string, number | string | string[]>;
     },
+    opts?: { silent?: boolean },
   ): Promise<boolean> {
     if (!item?.statusId) return false;
     transitioning.value = true;
@@ -215,14 +226,14 @@ export function useBoardActions(deps: {
       });
       if (!patch.ok) {
         transitioning.value = false;
-        deps.showToast(`补齐前置字段失败：${patch.error}`, 'error');
+        if (!opts?.silent) deps.showToast(`补齐前置字段失败：${patch.error}`, 'error');
         return false;
       }
       if (fieldsToPatch.Actual_start_time != null) {
         const landed = await fetchItemValue(item.objectId, 'Actual_start_time');
         if (!landed.ok || landed.value == null) {
           transitioning.value = false;
-          deps.showToast(`实际开始时间没写进去：${landed.error ?? '接口返回成功但字段仍为空'}`, 'error');
+          if (!opts?.silent) deps.showToast(`实际开始时间没写进去：${landed.error ?? '接口返回成功但字段仍为空'}`, 'error');
           return false;
         }
         deps.patchItem(item.objectId, { actualStart: dayjs(Number(fieldsToPatch.Actual_start_time)).format('YYYY-MM-DD') });
@@ -244,7 +255,7 @@ export function useBoardActions(deps: {
     });
     transitioning.value = false;
     if (!res.ok) {
-      deps.showToast(`扭转失败：${res.error}`, 'error');
+      if (!opts?.silent) deps.showToast(`扭转失败：${res.error}`, 'error');
       return false;
     }
     const next = res.status;
@@ -254,7 +265,7 @@ export function useBoardActions(deps: {
       statusType: next?.type ?? payload.option.targetType ?? item.statusType,
     });
     await deps.persist();
-    deps.showToast(`${item.key} 已扭到「${next?.name ?? payload.option.targetName}」`);
+    if (!opts?.silent) deps.showToast(`${item.key} 已扭到「${next?.name ?? payload.option.targetName}」`);
     return true;
   }
 
@@ -326,6 +337,87 @@ export function useBoardActions(deps: {
     return { ok: true };
   }
 
+  async function batchTransitionToActive(objectIds: readonly string[]): Promise<{ done: number; skipped: number; failed: number }> {
+    const targets = objectIds
+      .map((id) => deps.byId.value.get(id))
+      .filter((i): i is AitopItem => Boolean(i && isStatusBlocked(i) && i.statusId));
+
+    if (!targets.length) {
+      deps.showToast('选中项里没有需要扭转到处理中/进行中的事项', 'info');
+      return { done: 0, skipped: objectIds.length, failed: 0 };
+    }
+
+    batchRunning.value = true;
+    let done = 0;
+    let skipped = objectIds.length - targets.length;
+    let failed = 0;
+
+    for (const item of targets) {
+      const targetName = requiredStatus(item);
+      const wfRes = await fetchItemWorkflow(item.objectId);
+      if (!wfRes.ok || !wfRes.workflow) {
+        failed++;
+        continue;
+      }
+      const workflow = wfRes.workflow;
+      const fromList = transitionsFrom(workflow, item.statusId);
+      const checkRes = await checkTransitions(
+        fromList.map((t) => ({ itemId: item.objectId, workflowId: workflow.objectId, transitionId: t.id })),
+      );
+      const options = toTransitionOptions(workflow, item.statusId, checkRes.results ?? {}, item.objectId);
+      const match =
+        options.find((o) => o.runnable && targetName && o.targetName === targetName) ??
+        options.find((o) => o.runnable && !o.isClosing && /处理中|进行中/.test(o.targetName));
+
+      if (!match) {
+        skipped++;
+        continue;
+      }
+      const ok = await confirmTransition(item, { workflowId: workflow.objectId, option: match }, { silent: true });
+      if (ok) done++;
+      else failed++;
+    }
+
+    batchRunning.value = false;
+    const summary = `批量扭状态完成：成功 ${done} 条${skipped ? `，跳过 ${skipped} 条` : ''}${failed ? `，失败 ${failed} 条` : ''}`;
+    deps.showToast(summary, failed > 0 ? 'warning' : done > 0 ? 'success' : 'info');
+    return { done, skipped, failed };
+  }
+
+  async function batchWriteHours(
+    objectIds: readonly string[],
+    date: string,
+    localHoursOf: (objectId: string) => number,
+  ): Promise<{ done: number; total: number }> {
+    const targets: Array<{ item: AitopItem; hours: number }> = [];
+    for (const id of objectIds) {
+      const item = deps.byId.value.get(id);
+      if (!item) continue;
+      const local = localHoursOf(id);
+      const remote = itemLoggedOn(item, date);
+      if (local <= 0 || local === remote) continue;
+      if (!writeCheck(item, date, local).ok) continue;
+      targets.push({ item, hours: local });
+    }
+
+    if (!targets.length) {
+      deps.showToast(`选中项在 ${date} 没有可写回的本地工时差额`, 'info');
+      return { done: 0, total: 0 };
+    }
+
+    batchRunning.value = true;
+    let done = 0;
+    for (const t of targets) {
+      if (await writeHours(t.item.objectId, date, t.hours, { silent: true })) done++;
+    }
+    batchRunning.value = false;
+    deps.showToast(
+      `批量写回完成：成功 ${done}/${targets.length} 条`,
+      done === targets.length ? 'success' : 'warning',
+    );
+    return { done, total: targets.length };
+  }
+
   async function copyPending() {
     await navigator.clipboard.writeText(pendingText.value);
     copied.value = true;
@@ -337,6 +429,7 @@ export function useBoardActions(deps: {
   return {
     writingKey,
     writingAll,
+    batchRunning,
     transitioning,
     savingPlanHours,
     savingSolution,
@@ -353,6 +446,8 @@ export function useBoardActions(deps: {
     updateSolution,
     writeItemSchedule,
     writeAllPending,
+    batchTransitionToActive,
+    batchWriteHours,
     confirmTransition,
     copyPending,
   };

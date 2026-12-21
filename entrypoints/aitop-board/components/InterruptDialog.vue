@@ -52,8 +52,7 @@ const emit = defineEmits<{
   ): void;
 }>();
 
-const { cock, isOverSoftLimit, cockedCount } = useCockedStrips();
-
+const { cock } = useCockedStrips();
 const answers = reactive<TriageAnswers>({ ...EMPTY_TRIAGE });
 const priority = ref<string>('P1');
 const priorityTouched = ref(false);
@@ -132,13 +131,8 @@ const canConfirm = computed(() => !!bumped.value && nextStep.value.trim().length
 function submit() {
   if (!canConfirm.value) return;
   const trimmedNext = nextStep.value.trim();
-  const trimmedIfThen = ifThen.value.trim();
 
-  // 自动将被顶任务设为 ATC 歪斜锚点（Cocked Strip），保存微缩 I-PASS 断点
-  cock(bumped.value, {
-    nextAction: trimmedNext,
-    ifThen: trimmedIfThen || undefined,
-  });
+  cock(bumped.value, { nextAction: trimmedNext });
 
   emit('confirm', {
     priority: priority.value as Priority,
@@ -161,10 +155,10 @@ function submit() {
         <div class="min-w-0">
           <DialogTitle class="flex items-center gap-1.5 text-sm font-semibold">
             <i class="i-lucide-zap h-4 w-4 text-amber-500" />
-            <span>极速插单 · 留断点秒切</span>
+            <span>快速插单</span>
           </DialogTitle>
           <DialogDescription class="mt-0.5 text-[11px] opacity-60">
-            选被顶任务并写 1 行回来先做什么（&lt;10 秒），系统自动将该任务设为歪斜锚点。
+            选择一条被顶掉的今日事项并写一句「回来先做什么」，方便之后续做。
           </DialogDescription>
         </div>
         <DialogClose as-child>
@@ -231,40 +225,20 @@ function submit() {
           </div>
         </div>
 
-        <!-- 微缩 I-PASS：1 行 Next Action + 可选 1 行 If-Then -->
+        <!-- 回来先做什么 -->
         <div class="space-y-2 rounded-xl border border-amber-300/70 bg-amber-50/45 p-3 dark:border-amber-400/30 dark:bg-amber-500/[0.06]">
-          <div class="flex items-center justify-between gap-2">
-            <span class="flex items-center gap-1.5 text-xs font-semibold text-amber-800 dark:text-amber-200">
-              <i class="i-lucide-corner-up-right h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
-              <span>微缩断点卡（确认后自动设为歪斜锚点）</span>
-            </span>
-            <span
-              v-if="isOverSoftLimit"
-              class="font-mono text-[10px] text-amber-700 tabular-nums dark:text-amber-300"
-            >
-              已有 {{ cockedCount }} 条错位
-            </span>
+          <div class="flex items-center gap-1.5 text-xs font-semibold text-amber-800 dark:text-amber-200">
+            <i class="i-lucide-corner-up-right h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+            <span>被顶事项断点备注</span>
           </div>
 
           <div>
             <div class="mb-1 text-[11px] opacity-70">
-              Next Action · 回来第一件事做什么 <span class="text-rose-500">*</span>
+              回来第一件事做什么 <span class="text-rose-500">*</span>
             </div>
             <Input
               v-model="nextStep"
               placeholder="例如：先跑通登录超时复现脚本，看第 42 行 token 过期逻辑"
-              clearable
-              @keydown.enter.prevent="submit"
-            />
-          </div>
-
-          <div>
-            <div class="mb-1 text-[11px] opacity-60">
-              If-Then 应急预案（可选）
-            </div>
-            <Input
-              v-model="ifThen"
-              placeholder="例如：若测试环境仍不通，则先切 mock 补齐单测"
               clearable
               @keydown.enter.prevent="submit"
             />
@@ -390,7 +364,7 @@ function submit() {
           :disabled="!canConfirm"
           @click="submit"
         >
-          确认插单并设错位锚点
+          确认插单
         </Button>
       </footer>
     </DialogContent>

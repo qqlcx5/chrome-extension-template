@@ -1,6 +1,7 @@
 <script lang="ts" setup>
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import dayjs from 'dayjs';
+import { useEventListener } from '@vueuse/core';
 import { Badge, Button, Empty, Input, Progress, SegmentedControl, Tooltip } from '@/components/ui';
 import { lunarLabel } from '@/utils/lunar';
 import type { AitopItem, DayItem, PlanEntry } from '@/types/aitop';
@@ -9,14 +10,19 @@ import { GOAL } from '@/services/aitop/goal';
 import { fetchCollaboratorLoads, type CollaboratorLoadRow } from '@/services/aitop/collaborators';
 import WeekView from '../components/WeekView.vue';
 import MonthView from '../components/MonthView.vue';
+import BatchActionBar from '../components/BatchActionBar.vue';
+import { useBatchSelection } from '../composables/useBatchSelection';
+import type { WriteCheck } from '@/services/aitop/writable';
 
 const COLLAB_STORAGE_KEY = 'aitop_calendar_overlay_collabs';
 const HEALTHY_DAILY_BUDGET = 6.5; // 60/40 buffer rule: 6.5h deep execution budget inside an 8h workday
 
 const props = defineProps<{
+  popup?: boolean;
   anchor: string;
   selected: string;
   todayStr: string;
+  tomorrowStr: string;
   days: string[];
   weekLoads: Record<string, DayLoad>;
   entriesByDay: Record<string, Array<{ item: AitopItem; entry: PlanEntry }>>;
@@ -33,6 +39,12 @@ const props = defineProps<{
   selectedRest: boolean;
   openItems?: AitopItem[];
   plannedIds?: string[];
+  byId: Map<string, AitopItem>;
+  needsTransition: (item: AitopItem) => boolean;
+  localHours: (objectId: string) => number;
+  remoteHours: (item: AitopItem) => number;
+  writeCheck: (item: AitopItem, date: string, hours: number) => WriteCheck;
+  batchRunning?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -41,14 +53,40 @@ const emit = defineEmits<{
   (e: 'goToday'): void;
   (e: 'toggleRest'): void;
   (e: 'planBySchedule'): void;
+  (e: 'postponeUndone'): void;
   (e: 'clearPlans'): void;
   (e: 'dropItem', payload: { objectId: string; date: string }): void;
+  (e: 'unplan', objectId: string): void;
+  (e: 'log', payload: { objectId: string; delta: number }): void;
+  (e: 'transition', item: AitopItem): void;
   (e: 'shiftInterval', payload: { objectId: string; startDelta: number; endDelta: number }): void;
   (e: 'adjustSpan', payload: { objectId: string; delta: number }): void;
   (e: 'openInWorkspace', date: string, itemId?: string): void;
   (e: 'openExternal', key: string): void;
   (e: 'openInsertForecast'): void;
+  (e: 'batchPlanDate', payload: { objectIds: string[]; date: string }): void;
+  (e: 'batchUnplan', objectIds: string[]): void;
+  (e: 'batchSnooze', payload: { objectIds: string[]; snooze: boolean }): void;
+  (e: 'batchTransition', objectIds: string[]): void;
+  (e: 'batchLog', payload: { objectIds: string[]; delta: number }): void;
+  (e: 'batchWrite', objectIds: string[]): void;
+  (e: 'batchCopy', payload: { objectIds: string[]; mode: 'keys' | 'report' }): void;
 }>();
+
+const batch = useBatchSelection();
+
+watch(
+  () => props.byId,
+  (map) => {
+    batch.prune(new Set(map.keys()));
+  },
+);
+
+useEventListener(window, 'keydown', (e: KeyboardEvent) => {
+  if (e.key === 'Escape' && batch.count.value > 0) {
+    batch.clear();
+  }
+});
 
 const view = ref<'week' | 'month'>('week');
 const kindFilter = ref<'all' | 'defect' | 'task'>('all');
@@ -112,6 +150,42 @@ const selectedAgendaTotal = computed(() => (props.dayItems[props.selected] ?? []
 const agendaDefects = computed(() => selectedAgenda.value.filter((i) => i.planned && i.defect));
 const agendaTasks = computed(() => selectedAgenda.value.filter((i) => i.planned && !i.defect));
 const agendaUnplanned = computed(() => selectedAgenda.value.filter((i) => !i.planned));
+
+const agendaOrderedIds = computed(() => [
+  ...agendaDefects.value.map((i) => i.objectId),
+  ...agendaTasks.value.map((i) => i.objectId),
+]);
+
+const batchBlockedCount = computed(() => {
+  let n = 0;
+  for (const id of batch.idsList.value) {
+    const item = props.byId.get(id);
+    if (item && props.needsTransition(item)) n++;
+  }
+  return n;
+});
+
+const batchWritableCount = computed(() => {
+  let n = 0;
+  for (const id of batch.idsList.value) {
+    const item = props.byId.get(id);
+    if (!item) continue;
+    const local = props.localHours(id);
+    const remote = props.remoteHours(item);
+    if (local > 0 && local !== remote && props.writeCheck(item, props.selected, local).ok) n++;
+  }
+  return n;
+});
+
+function itemNeedsTransition(objectId: string): boolean {
+  const item = props.byId.get(objectId);
+  return Boolean(item && props.needsTransition(item));
+}
+
+function triggerItemTransition(objectId: string) {
+  const item = props.byId.get(objectId);
+  if (item) emit('transition', item);
+}
 
 const selectedPct = computed(() =>
   props.selectedRest ? 0 : Math.min(100, (selectedLoad.value.planned / GOAL.dailyMax) * 100),
@@ -359,7 +433,7 @@ function onSelect(date: string, openDrawer = false) {
               清空
             </Button>
           </Tooltip>
-          <Tooltip content="蒙特卡洛 1000 次概率试算：评估再接一个新插单大概哪天能交，并生成答复产品的文案">
+          <Tooltip v-if="!popup" content="蒙特卡洛 1000 次概率试算：评估再接一个新插单大概哪天能交，并生成答复文案">
             <Button
               variant="secondary"
               size="sm"
@@ -662,21 +736,33 @@ function onSelect(date: string, openDrawer = false) {
             </div>
           </div>
 
-          <Button
-            variant="primary"
-            size="sm"
-            icon="i-lucide-arrow-right"
-            class="mt-2.5 w-full !h-8 !rounded-lg !text-xs"
-            @click="emit('openInWorkspace', selected)"
-          >
-            在工作台处理这一天
-          </Button>
+          <div class="mt-2.5 grid grid-cols-2 gap-1.5">
+            <Button
+              variant="primary"
+              size="sm"
+              icon="i-lucide-arrow-right"
+              class="!h-8 !rounded-lg !text-xs"
+              @click="emit('openInWorkspace', selected)"
+            >
+              去工作台处理
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              icon="i-lucide-calendar-arrow-up"
+              class="!h-8 !rounded-lg !text-xs"
+              :disabled="agendaOrderedIds.length === 0"
+              @click="emit('postponeUndone')"
+            >
+              未完顺延明天
+            </Button>
+          </div>
         </template>
 
         <template v-else>
           <div class="flex items-center justify-between gap-2">
             <div>
-              <h3 class="text-sm font-semibold">待排期 / 隐形炸弹池</h3>
+              <h3 class="text-sm font-semibold">未排期事项</h3>
               <p class="mt-0.5 text-[11px] opacity-55">
                 名下未完成且未排入日历 · 点右侧一键排入 {{ dayjs(selected).format('M/D') }}
               </p>
@@ -707,22 +793,57 @@ function onSelect(date: string, openDrawer = false) {
       </div>
 
       <!-- 右侧内容：待排期池模式 -->
-      <div v-if="rightRailTab === 'inbox'" class="flex-1 space-y-2 overflow-y-auto p-3.5">
+      <div v-if="rightRailTab === 'inbox'" class="flex-1 space-y-2 overflow-y-auto p-3.5 pb-20">
+        <div v-if="filteredInbox.length > 0" class="flex items-center justify-between px-0.5 text-[11px]">
+          <button
+            type="button"
+            class="inline-flex items-center gap-1.5 text-slate-500 hover:text-indigo-600 dark:text-slate-400 dark:hover:text-indigo-300"
+            @click="batch.toggleGroup(filteredInbox.map((r) => r.item.objectId))"
+          >
+            <span
+              class="flex h-3.5 w-3.5 items-center justify-center rounded border"
+              :class="
+                batch.isGroupAllSelected(filteredInbox.map((r) => r.item.objectId))
+                  ? 'border-indigo-500 bg-indigo-500 text-white'
+                  : 'border-slate-300 text-transparent dark:border-white/25'
+              "
+            >
+              <i class="i-lucide-check h-2.5 w-2.5" />
+            </span>
+            <span>全选当前 {{ filteredInbox.length }} 条</span>
+          </button>
+        </div>
         <div
           v-for="row in filteredInbox"
           :key="row.item.objectId"
           class="rounded-xl border px-2.5 py-2 transition-colors"
           :class="
-            row.recentOverdue
-              ? 'border-rose-300/80 bg-rose-50/70 dark:border-rose-500/30 dark:bg-rose-500/10'
-              : row.dueSoon
-                ? 'border-amber-300/80 bg-amber-50/70 dark:border-amber-500/30 dark:bg-amber-500/10'
-                : row.stale
-                  ? 'border-slate-200/70 bg-slate-50/60 opacity-80 dark:border-white/[0.06] dark:bg-white/[0.02]'
-                  : 'border-slate-200/80 bg-white dark:border-white/[0.08] dark:bg-white/[0.03]'
+            batch.isSelected(row.item.objectId)
+              ? 'border-indigo-400/80 bg-indigo-500/[0.08] dark:border-indigo-400/60 dark:bg-indigo-500/[0.16]'
+              : row.recentOverdue
+                ? 'border-rose-300/80 bg-rose-50/70 dark:border-rose-500/30 dark:bg-rose-500/10'
+                : row.dueSoon
+                  ? 'border-amber-300/80 bg-amber-50/70 dark:border-amber-500/30 dark:bg-amber-500/10'
+                  : row.stale
+                    ? 'border-slate-200/70 bg-slate-50/60 opacity-80 dark:border-white/[0.06] dark:bg-white/[0.02]'
+                    : 'border-slate-200/80 bg-white dark:border-white/[0.08] dark:bg-white/[0.03]'
           "
         >
           <div class="flex items-start justify-between gap-2">
+            <button
+              type="button"
+              role="checkbox"
+              :aria-checked="batch.isSelected(row.item.objectId)"
+              class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors"
+              :class="
+                batch.isSelected(row.item.objectId)
+                  ? 'border-indigo-500 bg-indigo-500 text-white'
+                  : 'border-slate-300 bg-white/80 text-transparent hover:border-indigo-400 dark:border-white/25 dark:bg-white/[0.05]'
+              "
+              @click.stop="(e) => batch.toggle(row.item.objectId, { shiftKey: e.shiftKey, orderedIds: filteredInbox.map((r) => r.item.objectId) })"
+            >
+              <i class="i-lucide-check h-3 w-3" />
+            </button>
             <div class="min-w-0 flex-1">
               <div class="flex flex-wrap items-center gap-1 font-mono text-[10px]">
                 <span class="opacity-65">{{ row.item.key }}</span>
@@ -764,70 +885,208 @@ function onSelect(date: string, openDrawer = false) {
         />
       </div>
 
-      <!-- Agenda Items (Defects vs Tasks Separated) -->
-      <div v-else class="flex-1 space-y-3.5 overflow-y-auto p-3.5">
+      <!-- Agenda Items (Defects vs Tasks Separated, with Inline Actions & Multi-Select) -->
+      <div v-else class="flex-1 space-y-3.5 overflow-y-auto p-3.5 pb-20">
         <div v-if="agendaDefects.length">
           <div class="mb-1.5 flex items-center justify-between text-[11px] font-semibold text-rose-600 dark:text-rose-400">
-            <span class="flex items-center gap-1"><i class="i-lucide-bug h-3.5 w-3.5" />缺陷修复</span>
+            <span class="flex items-center gap-1.5">
+              <button
+                type="button"
+                class="flex h-3.5 w-3.5 items-center justify-center rounded border"
+                :class="
+                  batch.isGroupAllSelected(agendaDefects.map((d) => d.objectId))
+                    ? 'border-rose-500 bg-rose-500 text-white'
+                    : 'border-rose-300 text-transparent dark:border-rose-400/40'
+                "
+                title="全选当日缺陷"
+                @click="batch.toggleGroup(agendaDefects.map((d) => d.objectId))"
+              >
+                <i class="i-lucide-check h-2.5 w-2.5" />
+              </button>
+              <i class="i-lucide-bug h-3.5 w-3.5" />
+              缺陷修复
+            </span>
             <span class="font-mono opacity-75">{{ agendaDefects.length }} 条</span>
           </div>
           <div class="space-y-1.5">
             <div
               v-for="d in agendaDefects"
               :key="d.objectId"
-              class="group flex cursor-pointer items-center gap-2 rounded-xl border border-rose-200/70 bg-rose-50/60 px-2.5 py-2 transition-colors hover:bg-rose-50 dark:border-rose-500/25 dark:bg-rose-500/10"
+              class="group flex cursor-pointer items-center gap-2 rounded-xl border px-2.5 py-2 transition-colors"
+              :class="
+                batch.isSelected(d.objectId)
+                  ? 'border-indigo-400/80 bg-indigo-500/[0.08] dark:border-indigo-400/60 dark:bg-indigo-500/[0.16]'
+                  : 'border-rose-200/70 bg-rose-50/60 hover:bg-rose-50 dark:border-rose-500/25 dark:bg-rose-500/10'
+              "
               @click="emit('openInWorkspace', selected, d.objectId)"
             >
+              <button
+                type="button"
+                role="checkbox"
+                :aria-checked="batch.isSelected(d.objectId)"
+                class="flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors"
+                :class="
+                  batch.isSelected(d.objectId)
+                    ? 'border-indigo-500 bg-indigo-500 text-white'
+                    : 'border-slate-300 bg-white/80 text-transparent hover:border-indigo-400 dark:border-white/25 dark:bg-white/[0.05]'
+                "
+                @click.stop="(e) => batch.toggle(d.objectId, { shiftKey: e.shiftKey, orderedIds: agendaOrderedIds })"
+              >
+                <i class="i-lucide-check h-3 w-3" />
+              </button>
               <div class="min-w-0 flex-1">
-                <div class="flex items-center gap-1.5 font-mono text-[10px] opacity-60">
+                <div class="flex items-center gap-1.5 font-mono text-[10px] opacity-65">
                   <span>{{ d.key }}</span>
                   <span>· {{ d.status }}</span>
+                  <span v-if="localHours(d.objectId) > 0" class="text-indigo-600 dark:text-indigo-300">
+                    · 记 {{ localHours(d.objectId) }}h
+                  </span>
                 </div>
                 <p class="mt-0.5 truncate text-xs font-medium">{{ d.name }}</p>
               </div>
-              <span class="shrink-0 font-mono text-[11px] font-semibold opacity-75">{{ d.appetite }}h</span>
-              <Tooltip content="在 AITOP 打开原详情页">
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  icon="i-lucide-external-link"
-                  class="!h-6 !w-6 opacity-50 hover:!opacity-100"
-                  @click.stop="emit('openExternal', d.key)"
-                />
-              </Tooltip>
+              <div class="flex shrink-0 items-center gap-0.5" @click.stop>
+                <span class="mr-1 font-mono text-[11px] font-semibold opacity-75">{{ d.appetite }}h</span>
+                <Tooltip v-if="itemNeedsTransition(d.objectId)" content="扭转状态">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    class="!h-6 !px-1.5 !text-[10px] !text-amber-700 dark:!text-amber-300"
+                    @click="triggerItemTransition(d.objectId)"
+                  >
+                    扭转
+                  </Button>
+                </Tooltip>
+                <Tooltip content="记 +0.5h">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    class="!h-6 !px-1 font-mono !text-[10px] opacity-70 hover:opacity-100"
+                    @click="emit('log', { objectId: d.objectId, delta: 0.5 })"
+                  >
+                    +0.5
+                  </Button>
+                </Tooltip>
+                <Tooltip content="顺延明天">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    icon="i-lucide-calendar-arrow-up"
+                    class="!h-6 !w-6 opacity-0 group-hover:opacity-75 hover:!opacity-100"
+                    @click="emit('dropItem', { objectId: d.objectId, date: tomorrowStr })"
+                  />
+                </Tooltip>
+                <Tooltip content="移出排期">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    icon="i-lucide-x"
+                    class="!h-6 !w-6 opacity-0 group-hover:opacity-75 hover:!text-rose-500 hover:!opacity-100"
+                    @click="emit('unplan', d.objectId)"
+                  />
+                </Tooltip>
+              </div>
             </div>
           </div>
         </div>
 
         <div v-if="agendaTasks.length">
           <div class="mb-1.5 flex items-center justify-between text-[11px] font-semibold text-indigo-600 dark:text-indigo-300">
-            <span class="flex items-center gap-1"><i class="i-lucide-check-square h-3.5 w-3.5" />研发任务</span>
+            <span class="flex items-center gap-1.5">
+              <button
+                type="button"
+                class="flex h-3.5 w-3.5 items-center justify-center rounded border"
+                :class="
+                  batch.isGroupAllSelected(agendaTasks.map((t) => t.objectId))
+                    ? 'border-indigo-500 bg-indigo-500 text-white'
+                    : 'border-indigo-300 text-transparent dark:border-indigo-400/40'
+                "
+                title="全选当日任务"
+                @click="batch.toggleGroup(agendaTasks.map((t) => t.objectId))"
+              >
+                <i class="i-lucide-check h-2.5 w-2.5" />
+              </button>
+              <i class="i-lucide-check-square h-3.5 w-3.5" />
+              研发任务
+            </span>
             <span class="font-mono opacity-75">{{ agendaTasks.length }} 条</span>
           </div>
           <div class="space-y-1.5">
             <div
               v-for="t in agendaTasks"
               :key="t.objectId"
-              class="group flex cursor-pointer items-center gap-2 rounded-xl border border-indigo-200/70 bg-indigo-50/60 px-2.5 py-2 transition-colors hover:bg-indigo-50 dark:border-indigo-500/25 dark:bg-indigo-500/10"
+              class="group flex cursor-pointer items-center gap-2 rounded-xl border px-2.5 py-2 transition-colors"
+              :class="
+                batch.isSelected(t.objectId)
+                  ? 'border-indigo-400/80 bg-indigo-500/[0.08] dark:border-indigo-400/60 dark:bg-indigo-500/[0.16]'
+                  : 'border-indigo-200/70 bg-indigo-50/60 hover:bg-indigo-50 dark:border-indigo-500/25 dark:bg-indigo-500/10'
+              "
               @click="emit('openInWorkspace', selected, t.objectId)"
             >
+              <button
+                type="button"
+                role="checkbox"
+                :aria-checked="batch.isSelected(t.objectId)"
+                class="flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors"
+                :class="
+                  batch.isSelected(t.objectId)
+                    ? 'border-indigo-500 bg-indigo-500 text-white'
+                    : 'border-slate-300 bg-white/80 text-transparent hover:border-indigo-400 dark:border-white/25 dark:bg-white/[0.05]'
+                "
+                @click.stop="(e) => batch.toggle(t.objectId, { shiftKey: e.shiftKey, orderedIds: agendaOrderedIds })"
+              >
+                <i class="i-lucide-check h-3 w-3" />
+              </button>
               <div class="min-w-0 flex-1">
-                <div class="flex items-center gap-1.5 font-mono text-[10px] opacity-60">
+                <div class="flex items-center gap-1.5 font-mono text-[10px] opacity-65">
                   <span>{{ t.key }}</span>
                   <span>· {{ t.status }}</span>
+                  <span v-if="localHours(t.objectId) > 0" class="text-indigo-600 dark:text-indigo-300">
+                    · 记 {{ localHours(t.objectId) }}h
+                  </span>
                 </div>
                 <p class="mt-0.5 truncate text-xs font-medium">{{ t.name }}</p>
               </div>
-              <span class="shrink-0 font-mono text-[11px] font-semibold opacity-75">{{ t.appetite }}h</span>
-              <Tooltip content="在 AITOP 打开原详情页">
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  icon="i-lucide-external-link"
-                  class="!h-6 !w-6 opacity-50 hover:!opacity-100"
-                  @click.stop="emit('openExternal', t.key)"
-                />
-              </Tooltip>
+              <div class="flex shrink-0 items-center gap-0.5" @click.stop>
+                <span class="mr-1 font-mono text-[11px] font-semibold opacity-75">{{ t.appetite }}h</span>
+                <Tooltip v-if="itemNeedsTransition(t.objectId)" content="扭转状态">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    class="!h-6 !px-1.5 !text-[10px] !text-amber-700 dark:!text-amber-300"
+                    @click="triggerItemTransition(t.objectId)"
+                  >
+                    扭转
+                  </Button>
+                </Tooltip>
+                <Tooltip content="记 +0.5h">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    class="!h-6 !px-1 font-mono !text-[10px] opacity-70 hover:opacity-100"
+                    @click="emit('log', { objectId: t.objectId, delta: 0.5 })"
+                  >
+                    +0.5
+                  </Button>
+                </Tooltip>
+                <Tooltip content="顺延明天">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    icon="i-lucide-calendar-arrow-up"
+                    class="!h-6 !w-6 opacity-0 group-hover:opacity-75 hover:!opacity-100"
+                    @click="emit('dropItem', { objectId: t.objectId, date: tomorrowStr })"
+                  />
+                </Tooltip>
+                <Tooltip content="移出排期">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    icon="i-lucide-x"
+                    class="!h-6 !w-6 opacity-0 group-hover:opacity-75 hover:!text-rose-500 hover:!opacity-100"
+                    @click="emit('unplan', t.objectId)"
+                  />
+                </Tooltip>
+              </div>
             </div>
           </div>
         </div>
@@ -870,5 +1129,39 @@ function onSelect(date: string, openDrawer = false) {
         />
       </div>
     </aside>
+
+    <!-- Floating Batch Action Bar -->
+    <BatchActionBar
+      :count="batch.count.value"
+      :selected-date="selected"
+      :today-str="todayStr"
+      :tomorrow-str="tomorrowStr"
+      :blocked-count="batchBlockedCount"
+      :writable-count="batchWritableCount"
+      :running="batchRunning"
+      @clear="batch.clear()"
+      @plan-date="
+        (date) => {
+          emit('batchPlanDate', { objectIds: batch.idsList.value, date });
+          batch.clear();
+        }
+      "
+      @unplan="
+        () => {
+          emit('batchUnplan', batch.idsList.value);
+          batch.clear();
+        }
+      "
+      @snooze="
+        (snooze) => {
+          emit('batchSnooze', { objectIds: batch.idsList.value, snooze });
+          batch.clear();
+        }
+      "
+      @transition="emit('batchTransition', batch.idsList.value)"
+      @log="(delta) => emit('batchLog', { objectIds: batch.idsList.value, delta })"
+      @write="emit('batchWrite', batch.idsList.value)"
+      @copy="(mode) => emit('batchCopy', { objectIds: batch.idsList.value, mode })"
+    />
   </div>
 </template>
