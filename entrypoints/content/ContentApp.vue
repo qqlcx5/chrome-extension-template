@@ -7,6 +7,8 @@ import type { QoderDashboardData } from '@/types/qoder';
 const isQoderSite = window.location.hostname === 'qoder.com' || window.location.hostname.endsWith('.qoder.com');
 const enabled = ref(false);
 const dashboard = ref<QoderDashboardData | null>(null);
+const budgetPaceMode = ref<'eco' | 'balanced' | 'sprint'>('balanced');
+const customDailyBudget = ref(0);
 const loading = ref(false);
 const justRefreshed = ref(false);
 const showMiniCard = ref(false);
@@ -41,6 +43,28 @@ const orgPoolRemainingPct = computed(() => {
   const pool = dashboard.value?.kpi.orgPool;
   if (!pool) return personalRemainingPct.value;
   return Math.max(0, Math.min(100, 100 - pool.usage_percentage));
+});
+
+const dailyBudgetTarget = computed(() => {
+  if (customDailyBudget.value > 0) return customDailyBudget.value;
+  const base = dashboard.value?.kpi.remainingDailyAvg ?? 0;
+  const factor = budgetPaceMode.value === 'eco' ? 0.7 : budgetPaceMode.value === 'sprint' ? 1.3 : 1;
+  return base * factor;
+});
+
+const todaySafeRemaining = computed(() => {
+  const target = dailyBudgetTarget.value;
+  if (target <= 0) return null;
+  return target - (dashboard.value?.kpi.todayCredits ?? 0);
+});
+
+const safeRemainingTone = computed(() => {
+  const rem = todaySafeRemaining.value;
+  const target = dailyBudgetTarget.value;
+  if (rem === null || target <= 0) return 'text-indigo-300';
+  if (rem < 0) return 'text-rose-400';
+  if (rem / target < 0.2) return 'text-amber-400';
+  return 'text-emerald-400';
 });
 
 function showToast(msg: string) {
@@ -169,7 +193,7 @@ async function refreshUsage() {
   loading.value = true;
   cancelCollapse();
   try {
-    const res = await sendToBackground('qoder-fetch-dashboard', { range: 'week', includeHeatmap: true });
+    const res = await sendToBackground('qoder-fetch-dashboard', { range: '7d', includeHeatmap: true });
     if (res?.success && res.data) {
       dashboard.value = res.data;
       if (refreshDoneTimer) clearTimeout(refreshDoneTimer);
@@ -224,11 +248,22 @@ function handleResize() {
   }, 120);
 }
 
+function handleStorageChanged(changes: Record<string, { oldValue?: any; newValue?: any }>, areaName: string) {
+  if (areaName !== 'local') return;
+  if (changes.qoder_settings?.newValue) {
+    const s = changes.qoder_settings.newValue;
+    if (s.budgetPaceMode) budgetPaceMode.value = s.budgetPaceMode;
+    if (s.customDailyBudget !== undefined) customDailyBudget.value = Number(s.customDailyBudget) || 0;
+  }
+}
+
 onMounted(async () => {
   if (!isQoderSite) return;
   const cached = await sendToBackground('qoder-get-cached');
   if (!cached?.settings?.showFloatingOnQoder) return;
   enabled.value = true;
+  if (cached.settings.budgetPaceMode) budgetPaceMode.value = cached.settings.budgetPaceMode;
+  if (cached.settings.customDailyBudget) customDailyBudget.value = Number(cached.settings.customDailyBudget) || 0;
   if (cached.data) dashboard.value = cached.data;
 
   const saved = await browser.storage.local.get(STORAGE_KEY);
@@ -236,10 +271,12 @@ onMounted(async () => {
     pos.value = { ...pos.value, ...saved[STORAGE_KEY] };
   }
   window.addEventListener('resize', handleResize);
+  browser.storage.onChanged.addListener(handleStorageChanged);
 });
 
 onUnmounted(() => {
   window.removeEventListener('resize', handleResize);
+  browser.storage.onChanged.removeListener(handleStorageChanged);
   if (collapseTimer) clearTimeout(collapseTimer);
   if (toastTimer) clearTimeout(toastTimer);
   if (refreshDoneTimer) clearTimeout(refreshDoneTimer);
@@ -301,9 +338,15 @@ onUnmounted(() => {
     <span class="font-mono whitespace-nowrap">
       今日 <strong class="text-amber-400">{{ Math.round(dashboard?.kpi.todayCredits ?? 0) }}</strong>
       <span class="opacity-45 mx-1">|</span>
-      余 <strong class="text-indigo-300">{{ Math.round(dashboard?.kpi.effectiveRemainingCredits ?? dashboard?.kpi.remainingCredits ?? 0) }}</strong>
-      <span v-if="dashboard?.kpi.burnRate" class="opacity-70 ml-1 text-[10px]">
-        ({{ dashboard.kpi.burnRate.toFixed(1) }}x)
+      <template v-if="todaySafeRemaining !== null">
+        {{ todaySafeRemaining < 0 ? '超支' : '可烧' }}
+        <strong :class="safeRemainingTone">{{ Math.round(Math.abs(todaySafeRemaining)) }}</strong>
+      </template>
+      <template v-else>
+        余 <strong class="text-indigo-300">{{ Math.round(dashboard?.kpi.effectiveRemainingCredits ?? dashboard?.kpi.remainingCredits ?? 0) }}</strong>
+      </template>
+      <span v-if="budgetPaceMode !== 'balanced'" class="ml-1 text-[9px] px-1 py-0.2 rounded bg-white/10 opacity-85">
+        {{ budgetPaceMode === 'eco' ? '省流' : '冲刺' }}
       </span>
     </span>
 

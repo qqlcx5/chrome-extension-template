@@ -31,6 +31,7 @@ import {
   Toast,
   Tooltip,
   TooltipProvider,
+  UnderlineTabs,
 } from '@/components/ui';
 import type {
   ChartTabKey,
@@ -105,7 +106,7 @@ function handleThemeToggle(e: MouseEvent) {
     .catch(() => {});
 }
 
-const activeRange = ref<TimeRangeKey>('week');
+const activeRange = ref<TimeRangeKey>('7d');
 const activeTab = ref<ChartTabKey>('daily');
 const selectedDay = ref<DayOffsetKey>('today');
 const displayCurrency = ref<DisplayCurrency>('credits');
@@ -412,6 +413,104 @@ async function toggleTabVisibility(key: ChartTabKey) {
 
 const safeSpendBasis = ref<'workday' | 'calendar'>('workday');
 const rateBaselineBasis = ref<RateBaselineBasis>('hour');
+const budgetPaceMode = ref<'eco' | 'balanced' | 'sprint'>('balanced');
+const customDailyBudget = ref(0);
+
+// 4 大 Endsley 心智场景分组（替代 11 个平级 Tab 的导航税）
+type SceneGroupKey = 'overview' | 'control' | 'trace' | 'review';
+const sceneGroups: Array<{ key: SceneGroupKey; label: string; icon: string; tabs: ChartTabKey[] }> = [
+  { key: 'overview', label: '态势趋势', icon: 'i-lucide-trending-up', tabs: ['daily', 'today-trend', 'burndown'] },
+  { key: 'control', label: '速率治理', icon: 'i-lucide-gauge', tabs: ['rate', 'finops'] },
+  { key: 'trace', label: '明细归因', icon: 'i-lucide-list-tree', tabs: ['today-detail', 'today-model', 'attribution'] },
+  { key: 'review', label: '效能复盘', icon: 'i-lucide-sparkles', tabs: ['roi', 'heatmap', 'insights'] },
+];
+
+const visibleSceneOptions = computed(() =>
+  sceneGroups
+    .filter((g) => g.tabs.some((t) => isTabVisible(t)))
+    .map((g) => ({ value: g.key, label: g.label, icon: g.icon })),
+);
+
+const activeSceneGroup = computed<SceneGroupKey>({
+  get: () => {
+    const found = sceneGroups.find((g) => g.tabs.includes(activeTab.value));
+    return found?.key ?? 'overview';
+  },
+  set: (groupKey) => {
+    const group = sceneGroups.find((g) => g.key === groupKey);
+    if (!group) return;
+    if (group.tabs.includes(activeTab.value)) return;
+    const firstVisible = group.tabs.find((t) => isTabVisible(t)) ?? group.tabs[0];
+    if (firstVisible) activeTab.value = firstVisible;
+  },
+});
+
+const activeSceneSubTabOptions = computed(() => {
+  const group = sceneGroups.find((g) => g.key === activeSceneGroup.value);
+  if (!group) return visibleChartTabOptions.value;
+  return chartTabOptions.filter((o) => group.tabs.includes(o.value) && isTabVisible(o.value));
+});
+
+// Copilot Money 式个人日预算包络
+const dailyBudgetTarget = computed(() => {
+  if (customDailyBudget.value > 0) return customDailyBudget.value;
+  const base = dashboard.value?.kpi.remainingDailyAvg ?? 0;
+  const factor = budgetPaceMode.value === 'eco' ? 0.7 : budgetPaceMode.value === 'sprint' ? 1.3 : 1;
+  return base * factor;
+});
+
+const todayBudgetPct = computed(() => {
+  const target = dailyBudgetTarget.value;
+  if (target <= 0) return 0;
+  return Math.round(((dashboard.value?.kpi.todayCredits ?? 0) / target) * 100);
+});
+
+const todaySafeRemaining = computed(() => {
+  const target = dailyBudgetTarget.value;
+  if (target <= 0) return null;
+  return target - (dashboard.value?.kpi.todayCredits ?? 0);
+});
+
+async function cycleBudgetPace() {
+  const order: Array<'balanced' | 'sprint' | 'eco'> = ['balanced', 'sprint', 'eco'];
+  const prev = budgetPaceMode.value;
+  const next = order[(order.indexOf(prev) + 1) % order.length] ?? 'balanced';
+  budgetPaceMode.value = next;
+  const label = next === 'eco' ? '省流 0.7x' : next === 'sprint' ? '冲刺 1.3x' : '均衡 1.0x';
+  try {
+    await sendToBackground('qoder-update-settings', { budgetPaceMode: next });
+    triggerToast(`已切换日预算配速：${label}`, 'info');
+  } catch {
+    budgetPaceMode.value = prev;
+    triggerToast('保存配速模式失败，已恢复原设置', 'error');
+  }
+}
+
+// 暗座舱情境焦点：推荐切换的充裕账号 & 最重膨胀会话
+const recommendedSwitchAccount = computed(() => {
+  const currentId = dashboard.value?.user?.id;
+  let best: QoderAccountSnapshot | null = null;
+  for (const a of savedAccounts.value) {
+    if (a.hasSavedSession && a.userId !== currentId) {
+      if (!best || a.effectiveRemainingCredits > best.effectiveRemainingCredits) {
+        best = a;
+      }
+    }
+  }
+  return best;
+});
+
+const topBloatedSession = computed(() => dashboard.value?.finops?.bloatedSessions?.[0] ?? null);
+
+const needsSwitchNudge = computed(() => {
+  const k = dashboard.value?.kpi;
+  if (!k || !recommendedSwitchAccount.value) return false;
+  return Boolean(k.isPoolConstrained || k.usagePercentage >= 85 || k.burnRate > 1.3);
+});
+
+const isTodayElevated = computed(
+  () => todayBudgetPct.value >= 100 || (sameTimeVsYesterdayPct.value ?? 0) > 25,
+);
 
 async function setRateBaselineBasis(basis: RateBaselineBasis) {
   if (rateBaselineBasis.value === basis) return;
@@ -1019,6 +1118,15 @@ const commandItems = computed<CommandItem[]>(() => {
       onSelect: cycleCurrency,
     },
     {
+      id: 'act-pace',
+      group: '快捷操作',
+      label: '切换日预算配速（省流 / 均衡 / 冲刺）',
+      hint: budgetPaceMode.value === 'eco' ? '当前 省流 0.7x' : budgetPaceMode.value === 'sprint' ? '当前 冲刺 1.3x' : '当前 均衡 1.0x',
+      icon: 'i-lucide-target',
+      keywords: 'budget pace eco sprint 预算 配速 省流 冲刺',
+      onSelect: cycleBudgetPace,
+    },
+    {
       id: 'act-privacy',
       group: '快捷操作',
       label: privacyMode.value ? '关闭隐私脱敏模式' : '开启隐私脱敏模式',
@@ -1206,6 +1314,8 @@ function handleStorageChanged(changes: Record<string, { oldValue?: any; newValue
   if (next.burnRateAlertMultiplier !== undefined) alertMultiplier.value = Number(next.burnRateAlertMultiplier) || 3;
   if (next.safeSpendBasis) safeSpendBasis.value = next.safeSpendBasis;
   if (next.rateBaselineBasis) rateBaselineBasis.value = next.rateBaselineBasis;
+  if (next.budgetPaceMode) budgetPaceMode.value = next.budgetPaceMode;
+  if (next.customDailyBudget !== undefined) customDailyBudget.value = Number(next.customDailyBudget) || 0;
   if (Array.isArray(next.visibleTabs)) visibleTabs.value = next.visibleTabs as ChartTabKey[];
   if (next.autoRefreshMinutes !== undefined) {
     autoRefreshStr.value = String(next.autoRefreshMinutes);
@@ -1321,6 +1431,8 @@ onMounted(async () => {
   }
   if (savedSettings?.safeSpendBasis) safeSpendBasis.value = savedSettings.safeSpendBasis;
   if (savedSettings?.rateBaselineBasis) rateBaselineBasis.value = savedSettings.rateBaselineBasis;
+  if (savedSettings?.budgetPaceMode) budgetPaceMode.value = savedSettings.budgetPaceMode;
+  if (savedSettings?.customDailyBudget !== undefined) customDailyBudget.value = Number(savedSettings.customDailyBudget) || 0;
   if (Array.isArray(savedSettings?.visibleTabs)) visibleTabs.value = savedSettings.visibleTabs;
 });
 
@@ -1564,7 +1676,9 @@ onUnmounted(() => {
 
       <!-- 时间范围 SegmentedControl + 操作按钮 -->
       <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-        <SegmentedControl v-model="activeRange" :options="timeRangeOptions" class="!w-auto" />
+        <div class="overflow-x-auto max-w-full apple-scroll-fade-x px-0.5 -mx-0.5">
+          <SegmentedControl v-model="activeRange" :options="timeRangeOptions" class="!w-auto" />
+        </div>
 
         <div class="flex items-center gap-2">
           <Button
@@ -1638,27 +1752,36 @@ onUnmounted(() => {
           class="grid gap-2 mb-2"
           :class="mode === 'sidepanel' ? 'grid-cols-2' : 'grid-cols-3 sm:grid-cols-6'"
         >
-        <!-- 1. 当日消耗 -->
+        <!-- 1. 当日消耗（暗座舱降噪：正常态静默，超预算/突增时点亮 + 日预算包络） -->
         <div
-          class="relative rounded-xl px-2 py-2 text-center border flex flex-col justify-between cursor-pointer transition-[border-color,background-color] duration-[220ms] hover:border-amber-400"
+          class="relative rounded-xl px-2 py-2 text-center border flex flex-col justify-between cursor-pointer transition-[border-color,background-color] duration-[220ms] hover:border-amber-400/70"
           :class="[
-            isDark ? 'bg-gradient-to-b from-[#2b2019] to-[#171433] border-amber-500/60' : 'bg-amber-50/70 border-amber-300',
+            isTodayElevated
+              ? isDark
+                ? 'bg-gradient-to-b from-[#2b2019] to-[#171433] border-amber-500/60'
+                : 'bg-amber-50/75 border-amber-300'
+              : isDark
+                ? 'bg-[#171433] border-[#292556]'
+                : 'bg-white border-slate-200',
             todayFlash ? 'motion-metric-flash-amber' : '',
           ]"
           @click="activeTab = 'today-trend'"
         >
-          <Tooltip content="今日明细 Credits 累加；百分比为今天截至此刻 vs 昨天同一时刻的公平环比">
+          <Tooltip content="今日明细 Credits 累加；下方细条为日预算包络进度（点击配速胶囊可切省流/均衡/冲刺）">
             <span class="i-lucide-help-circle w-3 h-3 absolute top-1.5 right-1.5 opacity-45 hover:opacity-100 cursor-help" />
           </Tooltip>
           <div class="flex items-center justify-center gap-1 leading-tight pr-2">
-            <span class="text-lg font-bold font-mono text-amber-500">
+            <span
+              class="text-lg font-bold font-mono transition-colors duration-[180ms]"
+              :class="todayBudgetPct >= 100 ? 'text-rose-500' : isTodayElevated ? 'text-amber-500' : isDark ? 'text-slate-100' : 'text-slate-900'"
+            >
               <RollingNumber :value="formatNum(dashboard?.kpi.todayCredits)" />
             </span>
             <span
               v-if="sameTimeVsYesterdayPct !== null"
               class="text-[10px] font-mono px-1 rounded font-semibold"
               :class="
-                sameTimeVsYesterdayPct > 10
+                sameTimeVsYesterdayPct > 20
                   ? 'bg-amber-500/20 text-amber-600 dark:text-amber-300'
                   : sameTimeVsYesterdayPct < -10
                     ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400'
@@ -1668,10 +1791,33 @@ onUnmounted(() => {
               {{ sameTimeVsYesterdayPct >= 0 ? '+' : '' }}{{ Math.round(sameTimeVsYesterdayPct) }}%
             </span>
           </div>
-          <div class="text-[10px] mt-0.5 leading-snug" :class="isDark ? 'text-amber-300/90' : 'text-amber-700 font-medium'">
-            今日 {{ dashboard?.kpi.todayCalls ?? 0 }} 次调用
+          <div class="text-[10px] mt-0.5 leading-snug opacity-80 flex items-center justify-center gap-1">
+            <span>今日 {{ dashboard?.kpi.todayCalls ?? 0 }} 次</span>
+            <button
+              v-if="todaySafeRemaining !== null"
+              type="button"
+              class="apple-pressable px-1 rounded font-mono text-[9px] border-0 cursor-pointer"
+              :class="
+                todaySafeRemaining < 0
+                  ? 'bg-rose-500/18 text-rose-400'
+                  : isDark
+                    ? 'bg-white/[0.08] text-slate-300 hover:bg-white/[0.14]'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              "
+              :title="`当前日预算配速：${budgetPaceMode === 'eco' ? '省流 0.7x' : budgetPaceMode === 'sprint' ? '冲刺 1.3x' : '均衡 1.0x'}（点击切换）`"
+              @click.stop="cycleBudgetPace"
+            >
+              {{ todaySafeRemaining < 0 ? `超${formatNum(Math.abs(todaySafeRemaining))}` : `可烧${formatNum(todaySafeRemaining)}` }}
+            </button>
           </div>
-          <div v-if="dashboard?.daySnapshots" class="text-[10px] opacity-75 font-mono leading-snug">
+          <div v-if="dailyBudgetTarget > 0" class="w-full h-1 rounded-full overflow-hidden my-0.5" :class="isDark ? 'bg-white/[0.08]' : 'bg-slate-200'">
+            <div
+              class="h-full w-full rounded-full origin-left transition-[transform,background-color] duration-[320ms] ease-[var(--motion-ease-out)]"
+              :class="todayBudgetPct >= 100 ? 'bg-rose-500' : todayBudgetPct >= 80 ? 'bg-amber-400' : 'bg-indigo-400'"
+              :style="{ transform: `scaleX(${Math.min(100, Math.max(0, todayBudgetPct)) / 100})` }"
+            />
+          </div>
+          <div v-if="dashboard?.daySnapshots" class="text-[10px] opacity-70 font-mono leading-snug">
             <button class="apple-pressable inline-block hover:text-amber-500 underline decoration-dotted cursor-pointer bg-transparent border-0 p-0 text-inherit font-inherit" @click.stop="jumpToDay('yesterday')">
               昨{{ formatNum(dashboard.daySnapshots.yesterday.credits) }}
             </button>
@@ -1680,9 +1826,6 @@ onUnmounted(() => {
               前{{ formatNum(dashboard.daySnapshots['day-before'].credits) }}
             </button>
           </div>
-          <svg v-if="todaySparklinePath" viewBox="0 0 100 20" class="w-full h-2.5 mt-0.5 overflow-visible opacity-85">
-            <path :d="todaySparklinePath" fill="none" stroke="#f59e0b" stroke-width="1.8" stroke-linecap="round" />
-          </svg>
         </div>
 
         <!-- 2. 有效剩余量（同心双环 + 燃尽 Sparkline） -->
@@ -1753,10 +1896,22 @@ onUnmounted(() => {
           </svg>
         </div>
 
-        <!-- 3. 余下日均 + Burn Rate -->
+        <!-- 3. 余下日均 + Burn Rate（暗座舱：超速 >1.15x 才点亮边框） -->
         <div
           class="relative rounded-xl px-2 py-2 text-center border flex flex-col justify-center cursor-pointer transition-colors duration-[180ms] hover:border-indigo-400/70"
-          :class="isDark ? 'bg-[#171433] border-[#292556]' : 'bg-white border-slate-200'"
+          :class="
+            (dashboard?.kpi.burnRate ?? 0) > 1.3
+              ? isDark
+                ? 'bg-[#261626]/80 border-rose-500/45'
+                : 'bg-rose-50/70 border-rose-300'
+              : (dashboard?.kpi.burnRate ?? 0) > 1.15
+                ? isDark
+                  ? 'bg-[#231c18]/80 border-amber-500/45'
+                  : 'bg-amber-50/70 border-amber-300'
+                : isDark
+                  ? 'bg-[#171433] border-[#292556]'
+                  : 'bg-white border-slate-200'
+          "
           @click="activeTab = 'rate'"
         >
           <Tooltip content="有效剩余 ÷ 剩余工作日；Nx 为近7天活跃工作日日均 ÷ 安全日均，>1.0x 表示将提前耗尽">
@@ -1861,73 +2016,99 @@ onUnmounted(() => {
       </div>
       </Transition>
 
-      <!-- 一句话人话诊断条 -->
+      <!-- 暗座舱情境焦点条（正常态极简静默；异常/膨胀/池受限时主动浮出根因与一键动作） -->
       <Transition name="motion-banner">
       <div v-if="plainSummary" class="mb-2">
       <div class="overflow-hidden">
       <div
-        class="px-3 py-1.5 rounded-xl border flex items-start gap-2 text-xs leading-snug transition-colors duration-[220ms]"
+        class="px-3 py-1.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-xs leading-snug transition-colors duration-[220ms]"
         :class="
-          plainSummary.tone === 'danger'
+          plainSummary.tone === 'danger' || needsSwitchNudge
             ? isDark
-              ? 'bg-rose-500/12 border-rose-500/40 text-rose-200'
+              ? 'bg-rose-500/12 border-rose-500/45 text-rose-200'
               : 'bg-rose-50 border-rose-300 text-rose-800'
-            : plainSummary.tone === 'warn'
+            : plainSummary.tone === 'warn' || topBloatedSession
               ? isDark
                 ? 'bg-amber-500/12 border-amber-500/40 text-amber-200'
                 : 'bg-amber-50 border-amber-300 text-amber-800'
               : isDark
-                ? 'bg-indigo-500/12 border-indigo-500/35 text-indigo-200'
-                : 'bg-indigo-50 border-indigo-200 text-indigo-900'
+                ? 'bg-[#151230]/80 border-white/[0.08] text-slate-300'
+                : 'bg-white/90 border-slate-200 text-slate-700'
         "
       >
-        <span
-          :class="
-            plainSummary.tone === 'danger'
-              ? 'i-lucide-alert-octagon text-rose-400'
-              : plainSummary.tone === 'warn'
-                ? 'i-lucide-alert-triangle text-amber-400'
-                : 'i-lucide-sparkles text-indigo-400'
-          "
-          class="w-4 h-4 shrink-0 mt-0.5"
-        />
-        <div class="flex-1 min-w-0">
-          <span>{{ plainSummary.headline }}</span>
-          <span class="opacity-85">{{ plainSummary.advice }}</span>
+        <div class="flex items-start gap-2 flex-1 min-w-0">
+          <span
+            :class="
+              plainSummary.tone === 'danger' || needsSwitchNudge
+                ? 'i-lucide-alert-octagon text-rose-400'
+                : plainSummary.tone === 'warn' || topBloatedSession
+                  ? 'i-lucide-alert-triangle text-amber-400'
+                  : 'i-lucide-check-circle-2 text-emerald-400/80'
+            "
+            class="w-4 h-4 shrink-0 mt-0.5"
+          />
+          <div class="flex-1 min-w-0">
+            <span>{{ plainSummary.headline }}</span>
+            <span class="opacity-80">{{ plainSummary.advice }}</span>
+          </div>
         </div>
-        <div v-if="dashboard?.finops" class="flex items-center gap-1.5 shrink-0">
-          <Tooltip
-            :content="`ACWR 急慢性负荷比 = 近7日均值 ÷ 区间基线均值（0.75~1.35 为高效甜区，>1.35 为高负荷透支）`"
+
+        <div class="flex items-center gap-1.5 shrink-0 flex-wrap">
+          <Button
+            v-if="topBloatedSession"
+            variant="secondary"
+            size="sm"
+            icon="i-lucide-layers"
+            class="!h-6 !px-2 !text-[10px]"
+            @click="drillToSession(topBloatedSession.sessionId)"
           >
-            <span
-              class="text-[10px] font-mono px-1.5 py-0.5 rounded border cursor-help"
-              :class="
-                dashboard.finops.acwrZone === 'overload'
-                  ? 'border-rose-500/35 text-rose-400 bg-rose-500/10'
-                  : dashboard.finops.acwrZone === 'sweet-spot'
-                    ? 'border-emerald-500/35 text-emerald-400 bg-emerald-500/10'
-                    : 'border-slate-500/30 opacity-75'
-              "
+            膨胀会话 #{{ topBloatedSession.shortId }}
+          </Button>
+          <Button
+            v-if="needsSwitchNudge && recommendedSwitchAccount"
+            variant="primary"
+            size="sm"
+            icon="i-lucide-arrow-left-right"
+            :loading="switchingAccount"
+            class="!h-6 !px-2 !text-[10px]"
+            @click="switchAccountById(recommendedSwitchAccount.userId)"
+          >
+            切至 {{ recommendedSwitchAccount.name }} (余 {{ formatNum(recommendedSwitchAccount.effectiveRemainingCredits) }})
+          </Button>
+          <template v-if="dashboard?.finops">
+            <Tooltip
+              :content="`ACWR 急慢性负荷比 = 近7日均值 ÷ 区间基线均值（0.75~1.35 为高效甜区，>1.35 为高负荷透支）`"
             >
-              ACWR {{ dashboard.finops.acwr.toFixed(1) }}x
-            </span>
-          </Tooltip>
-          <Tooltip :content="healthTooltip">
-            <span
-              class="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded border cursor-help"
-              :class="
-                dashboard.finops.healthScore >= 75
-                  ? isDark
-                    ? 'border-white/15 bg-white/5 text-slate-200'
-                    : 'border-slate-300 bg-white text-slate-700'
-                  : dashboard.finops.healthScore >= 55
-                    ? 'border-amber-500/40 bg-amber-500/10 text-amber-400'
-                    : 'border-rose-500/40 bg-rose-500/10 text-rose-400'
-              "
-            >
-              健康 {{ dashboard.finops.healthScore }}
-            </span>
-          </Tooltip>
+              <span
+                class="text-[10px] font-mono px-1.5 py-0.5 rounded border cursor-help"
+                :class="
+                  dashboard.finops.acwrZone === 'overload'
+                    ? 'border-rose-500/35 text-rose-400 bg-rose-500/10'
+                    : dashboard.finops.acwrZone === 'sweet-spot'
+                      ? 'border-emerald-500/35 text-emerald-400 bg-emerald-500/10'
+                      : 'border-slate-500/30 opacity-75'
+                "
+              >
+                ACWR {{ dashboard.finops.acwr.toFixed(1) }}x
+              </span>
+            </Tooltip>
+            <Tooltip :content="healthTooltip">
+              <span
+                class="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded border cursor-help"
+                :class="
+                  dashboard.finops.healthScore >= 75
+                    ? isDark
+                      ? 'border-white/15 bg-white/5 text-slate-200'
+                      : 'border-slate-300 bg-white text-slate-700'
+                    : dashboard.finops.healthScore >= 55
+                      ? 'border-amber-500/40 bg-amber-500/10 text-amber-400'
+                      : 'border-rose-500/40 bg-rose-500/10 text-rose-400'
+                "
+              >
+                健康 {{ dashboard.finops.healthScore }}
+              </span>
+            </Tooltip>
+          </template>
         </div>
       </div>
       </div>
@@ -1936,7 +2117,7 @@ onUnmounted(() => {
 
       <!-- 主图表与明细卡片 -->
       <div
-        class="relative rounded-2xl border p-2.5 overflow-hidden transition-colors duration-[220ms]"
+        class="relative rounded-2xl border overflow-hidden transition-colors duration-[220ms]"
         :class="isDark ? 'bg-[#151230] border-[#292556]' : 'bg-white border-slate-200/90 shadow-sm'"
       >
         <!-- GPU 合成 2px 顶边加载进度细条（替代重绘整张卡片的 conic-gradient 光束） -->
@@ -1944,67 +2125,105 @@ onUnmounted(() => {
           <div v-if="loading" class="apple-progress-strip absolute top-0 left-0 right-0 z-20" />
         </Transition>
 
-        <!-- 主视图切换 + 上下文控件 -->
-        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-          <div class="flex items-center gap-1.5 min-w-0 max-w-full">
-            <div class="overflow-x-auto max-w-full apple-scroll-fade-x px-1 -mx-1">
-              <SegmentedControl v-model="activeTab" :options="visibleChartTabOptions" class="!w-auto" />
-            </div>
-            <DropdownMenu align="end">
-              <template #trigger>
+        <!-- 一级导航：极简底线滑动 Tab（4 大心智场景）+ 右侧面板自选 -->
+        <div
+          class="flex items-center justify-between gap-2 px-3 pt-1 border-b"
+          :class="isDark ? 'border-white/[0.07]' : 'border-slate-200/80'"
+        >
+          <UnderlineTabs v-model="activeSceneGroup" :options="visibleSceneOptions" />
+          <DropdownMenu align="end">
+            <template #trigger>
+              <Tooltip content="自定义显示面板">
                 <Button
-                  variant="secondary"
-                  size="icon"
-                  icon="i-lucide-layout-grid"
-                  class="!h-7 !w-7 !rounded-lg shrink-0"
+                  variant="ghost"
+                  size="icon-sm"
+                  icon="i-lucide-sliders-horizontal"
+                  class="!rounded-lg shrink-0 mb-1 opacity-70 hover:opacity-100"
                 />
-              </template>
-              <div class="px-2.5 py-1 text-[11px] font-semibold opacity-70">想看哪些面板</div>
-              <div
-                v-for="opt in chartTabOptions"
-                :key="opt.value"
-                class="flex items-center gap-2 px-2.5 py-1.5 text-xs cursor-pointer rounded-[6px] hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
-                @click="toggleTabVisibility(opt.value)"
-              >
-                <Checkbox
-                  :model-value="isTabVisible(opt.value)"
-                  @click.stop
-                  @update:model-value="toggleTabVisibility(opt.value)"
-                />
-                <span>{{ opt.label }}</span>
-              </div>
-            </DropdownMenu>
-          </div>
+              </Tooltip>
+            </template>
+            <div class="px-2.5 py-1 text-[11px] font-semibold opacity-70">想看哪些面板</div>
+            <div
+              v-for="opt in chartTabOptions"
+              :key="opt.value"
+              class="flex items-center gap-2 px-2.5 py-1.5 text-xs cursor-pointer rounded-[6px] hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+              @click="toggleTabVisibility(opt.value)"
+            >
+              <Checkbox
+                :model-value="isTabVisible(opt.value)"
+                @click.stop
+                @update:model-value="toggleTabVisibility(opt.value)"
+              />
+              <span>{{ opt.label }}</span>
+            </div>
+          </DropdownMenu>
+        </div>
 
-          <div class="flex items-center gap-2.5">
+        <!-- 卡片主体：二级无框软胶囊子视图 + 右侧当前图表上下文控件 -->
+        <div class="p-3 pt-2.5">
+        <div
+          v-if="
+            activeSceneSubTabOptions.length > 1 ||
+            activeTab === 'today-detail' ||
+            activeTab === 'today-model' ||
+            activeTab === 'today-trend' ||
+            activeTab === 'daily'
+          "
+          class="flex flex-wrap items-center justify-between gap-2 mb-2.5"
+        >
+          <!-- 二级子视图：极轻软胶囊，彻底告别双层灰底盒子套娃 -->
+          <div v-if="activeSceneSubTabOptions.length > 1" class="inline-flex items-center gap-1 flex-wrap">
+            <button
+              v-for="sub in activeSceneSubTabOptions"
+              :key="sub.value"
+              type="button"
+              class="apple-pressable px-2.5 py-1 rounded-full text-[11px] font-medium border cursor-pointer transition-[background-color,color,border-color] duration-[140ms]"
+              :class="
+                activeTab === sub.value
+                  ? isDark
+                    ? 'bg-indigo-500/20 text-indigo-200 border-indigo-400/40 font-semibold'
+                    : 'bg-indigo-50 text-indigo-700 border-indigo-200 font-semibold'
+                  : isDark
+                    ? 'bg-transparent border-transparent text-slate-400 hover:text-slate-200 hover:bg-white/[0.05]'
+                    : 'bg-transparent border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-100'
+              "
+              @click="activeTab = sub.value"
+            >
+              {{ sub.label }}
+            </button>
+          </div>
+          <div v-else />
+
+          <!-- 右侧上下文控件 -->
+          <div class="flex items-center gap-2 flex-wrap">
             <SegmentedControl
               v-if="activeTab === 'today-detail' || activeTab === 'today-model'"
               v-model="selectedDay"
               :options="dayOptions"
-              class="!w-auto"
+              class="!w-auto !h-[28px]"
             />
 
             <SegmentedControl
               v-if="activeTab === 'today-trend'"
               v-model="hourlyViewMode"
               :options="hourlyViewOptions"
-              class="!w-auto"
+              class="!w-auto !h-[28px]"
             />
 
             <div
               v-if="activeTab === 'daily' || (activeTab === 'today-trend' && hourlyViewMode === 'total')"
-              class="flex items-center gap-2.5 text-xs"
+              class="flex items-center gap-2 text-[11px]"
             >
-              <SegmentedControl v-model="chartStyle" :options="chartStyleOptions" class="!w-auto" />
-              <label class="flex items-center gap-1.5 cursor-pointer select-none">
+              <SegmentedControl v-model="chartStyle" :options="chartStyleOptions" class="!w-auto !h-[28px]" />
+              <label class="flex items-center gap-1 cursor-pointer select-none opacity-85 hover:opacity-100">
                 <Checkbox v-model="showPoints" />
                 <span>点</span>
               </label>
-              <label class="flex items-center gap-1.5 cursor-pointer select-none">
+              <label class="flex items-center gap-1 cursor-pointer select-none opacity-85 hover:opacity-100">
                 <Checkbox v-model="showLabels" />
                 <span>数值</span>
               </label>
-              <label class="flex items-center gap-1.5 cursor-pointer select-none">
+              <label class="flex items-center gap-1 cursor-pointer select-none opacity-85 hover:opacity-100">
                 <Checkbox v-model="showRate" />
                 <span>倍率</span>
               </label>
@@ -2402,6 +2621,7 @@ onUnmounted(() => {
           />
         </div>
         </Transition>
+        </div>
         </div>
       </div>
 

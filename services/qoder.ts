@@ -441,7 +441,7 @@ function buildDaySnapshot(
 }
 
 export async function fetchQoderDashboard(
-  range: TimeRangeKey = 'week',
+  range: TimeRangeKey = '7d',
   options: { includeHeatmap?: boolean; dayStartHour?: number } = {},
 ): Promise<QoderDashboardData> {
   // 1. 先获取当前登录用户信息

@@ -39,6 +39,8 @@ const settings = ref<QoderSettings>({
   numberUnit: 'en',
   enableSmartAlerts: true,
   burnRateAlertMultiplier: 3,
+  budgetPaceMode: 'balanced',
+  customDailyBudget: 0,
 });
 const toastVisible = ref(false);
 const toastMessage = ref('');
@@ -80,6 +82,20 @@ const alertMultiplierOptions = [
   { value: '3', label: '3σ（推荐）' },
   { value: '5', label: '5σ（仅极端峰值）' },
 ];
+
+const budgetPaceOptions = [
+  { value: 'eco', label: '省流 0.7x', icon: 'i-lucide-leaf' },
+  { value: 'balanced', label: '均衡 1.0x', icon: 'i-lucide-scale' },
+  { value: 'sprint', label: '冲刺 1.3x', icon: 'i-lucide-flame' },
+];
+
+const budgetPaceStr = computed({
+  get: () => settings.value.budgetPaceMode ?? 'balanced',
+  set: (v: string) => {
+    settings.value.budgetPaceMode = v as 'eco' | 'balanced' | 'sprint';
+    saveSettings();
+  },
+});
 
 const alertMultiplierStr = computed({
   get: () => String(settings.value.burnRateAlertMultiplier ?? 3),
@@ -196,7 +212,7 @@ async function handlePrepareAddAccount() {
 async function handleSwitchAccount(userId: string) {
   switchingId.value = userId;
   try {
-    const res = await sendToBackground('qoder-switch-account', { userId, range: 'week', reloadTabs: true });
+    const res = await sendToBackground('qoder-switch-account', { userId, range: '7d', reloadTabs: true });
     if (res?.success) {
       if (res.accounts) accounts.value = res.accounts;
       if (res.data?.user?.id) activeUserId.value = res.data.user.id;
@@ -451,6 +467,33 @@ onUnmounted(() => {
               <div class="text-[11px] opacity-60 mt-0.5">Tokens 与大额数值的缩写格式</div>
             </div>
             <SegmentedControl v-model="numberUnitStr" :options="numberUnitOptions" class="!w-auto" />
+          </div>
+
+          <div class="my-1 border-b border-black/[0.05] dark:border-white/[0.06]" />
+
+          <div class="flex flex-wrap items-center justify-between gap-3 py-2">
+            <div>
+              <div class="font-medium">个人日预算配速（今日可烧包络）</div>
+              <div class="text-[11px] opacity-60 mt-0.5">按剩余安全日均自动乘以系数，悬浮胶囊与首屏实时同步</div>
+            </div>
+            <SegmentedControl v-model="budgetPaceStr" :options="budgetPaceOptions" class="!w-auto" />
+          </div>
+
+          <div class="my-1 border-b border-black/[0.05] dark:border-white/[0.06]" />
+
+          <div class="flex flex-wrap items-center justify-between gap-3 py-2">
+            <div>
+              <div class="font-medium">自定义每日预算上限 (Credits)</div>
+              <div class="text-[11px] opacity-60 mt-0.5">填 0 表示跟随自动安全线；填写大于 0 的数字则按固定目标计算今日可烧</div>
+            </div>
+            <Input
+              v-model="settings.customDailyBudget"
+              type="number"
+              icon="i-lucide-target"
+              placeholder="0 = 自动安全线"
+              class="!w-44"
+              @change="saveSettings"
+            />
           </div>
         </div>
       </Card>

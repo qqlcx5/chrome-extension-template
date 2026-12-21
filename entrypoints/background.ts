@@ -21,6 +21,8 @@ const DEFAULT_QODER_SETTINGS: QoderSettings = {
   numberUnit: 'en',
   enableSmartAlerts: true,
   burnRateAlertMultiplier: 3,
+  budgetPaceMode: 'balanced',
+  customDailyBudget: 0,
 };
 
 function formatBadgeText(val: number): string {
@@ -126,7 +128,7 @@ async function restoreQoderCookies(savedCookies: QoderSavedCookie[]): Promise<vo
   }
 }
 
-async function syncQoderDashboard(range: TimeRangeKey = 'week', includeHeatmap = true) {
+async function syncQoderDashboard(range: TimeRangeKey = '7d', includeHeatmap = true) {
   const settings = await getQoderSettings();
   const data = await fetchQoderDashboard(range, {
     includeHeatmap,
@@ -324,7 +326,7 @@ export default defineBackground(() => {
         periodInMinutes: Math.max(1, settings.autoRefreshMinutes),
       });
     }
-    syncQoderDashboard('week', true).catch(() => {});
+    syncQoderDashboard('7d', true).catch(() => {});
   });
 
   // 2. 右键菜单交互调度
@@ -389,7 +391,7 @@ export default defineBackground(() => {
     if (alarm.name === 'maintenance-alarm') {
       console.log('[Background] Periodic alarm triggered:', new Date().toISOString());
     } else if (alarm.name === 'qoder-sync-alarm') {
-      syncQoderDashboard('week', true).catch((err) => {
+      syncQoderDashboard('7d', true).catch((err) => {
         console.warn('[Background] Scheduled Qoder sync skipped:', err?.message);
       });
     }
@@ -398,7 +400,7 @@ export default defineBackground(() => {
   // 5. 强类型消息中心调度 (Messaging API)
   onExtensionMessage('qoder-fetch-dashboard', async (req) => {
     try {
-      const range = req?.range || 'week';
+      const range = req?.range || '7d';
       const data = await syncQoderDashboard(range, req?.includeHeatmap !== false);
       return { success: true, data };
     } catch (err: any) {
@@ -411,7 +413,7 @@ export default defineBackground(() => {
   });
 
   onExtensionMessage('qoder-get-cached', async (req) => {
-    const range = req?.range || 'week';
+    const range = req?.range || '7d';
     const [cacheRes, settings, accRes] = await Promise.all([
       browser.storage.local.get(QODER_CACHE_KEY),
       getQoderSettings(),
@@ -457,7 +459,7 @@ export default defineBackground(() => {
 
   onExtensionMessage('qoder-save-account-session', async () => {
     try {
-      const data = await syncQoderDashboard('week', false);
+      const data = await syncQoderDashboard('7d', false);
       const cookieRes = await browser.storage.local.get(QODER_COOKIES_KEY);
       const cookieMap = (cookieRes[QODER_COOKIES_KEY] || {}) as Record<string, QoderSavedCookie[]>;
       const count = cookieMap[data.user.id]?.length ?? 0;
@@ -485,7 +487,7 @@ export default defineBackground(() => {
 
       await restoreQoderCookies(targetCookies);
       try {
-        const data = await syncQoderDashboard(req.range || 'week', true);
+        const data = await syncQoderDashboard(req.range || '7d', true);
         if (req.reloadTabs) {
           const tabs = await browser.tabs.query({ url: 'https://qoder.com/*' });
           await Promise.all(tabs.map((t) => (t.id ? browser.tabs.reload(t.id).catch(() => {}) : Promise.resolve())));
@@ -550,7 +552,7 @@ export default defineBackground(() => {
         if (!saved?.length) continue;
         try {
           await restoreQoderCookies(saved);
-          await syncQoderDashboard('week', false);
+          await syncQoderDashboard('7d', false);
           refreshedCount += 1;
         } catch {
           failedNames.push(acc.name);
@@ -559,7 +561,7 @@ export default defineBackground(() => {
     } finally {
       if (originalUserId && cookieMap[originalUserId]?.length) {
         await restoreQoderCookies(cookieMap[originalUserId]);
-        await syncQoderDashboard('week', true).catch(() => {});
+        await syncQoderDashboard('7d', true).catch(() => {});
       } else if (originalCookies.length > 0) {
         await restoreQoderCookies(originalCookies);
       }
@@ -574,7 +576,7 @@ export default defineBackground(() => {
   onExtensionMessage('qoder-prepare-add-account', async () => {
     let savedPrevious = false;
     try {
-      await syncQoderDashboard('week', false);
+      await syncQoderDashboard('7d', false);
       savedPrevious = true;
     } catch {
       // 当前可能本就未登录，直接清理本地 Cookie 打开登录页即可

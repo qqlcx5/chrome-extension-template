@@ -9,6 +9,7 @@ export { default as DialogContent } from './DialogContent.vue';
 export { default as Slider } from './Slider.vue';
 export { default as Progress } from './Progress.vue';
 export { default as Tooltip } from './Tooltip.vue';
+export { default as UnderlineTabs, type UnderlineTabOption } from './UnderlineTabs.vue';
 export { default as Popover } from './Popover.vue';
 export { default as AccordionItem } from './AccordionItem.vue';
 export { default as SegmentedControl } from './SegmentedControl.vue';

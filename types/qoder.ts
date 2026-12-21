@@ -500,6 +500,10 @@ export interface QoderSettings {
   rateBaselineBasis?: 'task' | 'hour' | 'day';
   /** 用户勾选要显示的面板，缺省表示全部显示 */
   visibleTabs?: ChartTabKey[];
+  /** 个人日预算配速模式：省流 (0.7x) / 均衡 (1.0x) / 冲刺 (1.3x) */
+  budgetPaceMode?: 'eco' | 'balanced' | 'sprint';
+  /** 自定义每日目标预算（Credits，0 表示按剩余安全线 × 配速系数自动计算） */
+  customDailyBudget?: number;
 }
 
 export interface QoderSavedCookie {
