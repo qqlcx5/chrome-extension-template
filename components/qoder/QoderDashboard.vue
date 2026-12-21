@@ -6,7 +6,7 @@ import { sendToBackground } from '@/utils/messaging';
 import { browser } from 'wxt/browser';
 import { buildHourlyRateSeries, computeTaskBaseline, extrapolatePartial, type RateBaselineBasis } from '@/services/qoderRate';
 import { formatCredits, unitName, unitSymbol } from '@/services/qoderCurrency';
-import { useAnimatedNumber } from '@/utils/motion';
+import { prefersReducedMotion } from '@/utils/motion';
 import {
   AccordionItem,
   AccordionRoot,
@@ -23,6 +23,8 @@ import {
   type DropdownGroup,
   Empty,
   Input,
+  Kbd,
+  RollingNumber,
   SegmentedControl,
   Select,
   Skeleton,
@@ -51,6 +53,8 @@ import QoderHourlyModelChart from './QoderHourlyModelChart.vue';
 import QoderInsightsPanel from './QoderInsightsPanel.vue';
 import QoderModelRings from './QoderModelRings.vue';
 import QoderRoiPanel from './QoderRoiPanel.vue';
+import QoderCommandPalette, { type CommandItem } from './QoderCommandPalette.vue';
+import QoderShareCardDialog from './QoderShareCardDialog.vue';
 
 const props = withDefaults(
   defineProps<{
@@ -63,6 +67,43 @@ const props = withDefaults(
 
 const isDark = useDark({ initialValue: 'dark' });
 const toggleDark = useToggle(isDark);
+
+/**
+ * View Transitions API: origin-aware circular clip-path theme reveal.
+ * Gracefully degrades to instant toggle when unsupported or prefers-reduced-motion.
+ */
+function handleThemeToggle(e: MouseEvent) {
+  const doc = document as Document & {
+    startViewTransition?: (cb: () => void) => { ready: Promise<void> };
+  };
+  if (prefersReducedMotion() || !doc.startViewTransition) {
+    toggleDark();
+    return;
+  }
+  const x = e.clientX;
+  const y = e.clientY;
+  const endRadius = Math.hypot(
+    Math.max(x, window.innerWidth - x),
+    Math.max(y, window.innerHeight - y),
+  );
+  const transition = doc.startViewTransition(() => {
+    toggleDark();
+  });
+  transition.ready
+    .then(() => {
+      document.documentElement.animate(
+        {
+          clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${endRadius}px at ${x}px ${y}px)`],
+        },
+        {
+          duration: 420,
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+          pseudoElement: '::view-transition-new(root)',
+        },
+      );
+    })
+    .catch(() => {});
+}
 
 const activeRange = ref<TimeRangeKey>('week');
 const activeTab = ref<ChartTabKey>('daily');
@@ -214,18 +255,36 @@ const loading = ref(false);
 const justFetched = ref(false);
 const copiedDigest = ref(false);
 const searchPulse = ref(false);
+const todayFlash = ref(false);
+const remainingFlash = ref(false);
+const isScrolled = ref(false);
+const commandOpen = ref(false);
+const shareCardOpen = ref(false);
+const nowTick = ref(Date.now());
+const historySortKey = ref<'time' | 'duration' | 'tokens' | 'credits'>('time');
+const historySortDir = ref<'desc' | 'asc'>('desc');
+const expandedHistoryId = ref<string | null>(null);
+const tabTransitionName = ref<'motion-tab' | 'motion-tab-forward' | 'motion-tab-backward'>('motion-tab');
 const errorMsg = ref('');
 const isAuthError = ref(false);
 const dashboard = ref<QoderDashboardData | null>(null);
 
-// Hero KPI 平滑数值插值（切货币/刷数时平滑过渡，prefers-reduced-motion 下直出）
-const animTodayCredits = useAnimatedNumber(() => dashboard.value?.kpi.todayCredits ?? 0);
-const animRemainingCredits = useAnimatedNumber(
-  () => dashboard.value?.kpi.effectiveRemainingCredits ?? dashboard.value?.kpi.remainingCredits ?? 0,
-);
-const animRemainingDailyAvg = useAnimatedNumber(() => dashboard.value?.kpi.remainingDailyAvg ?? 0);
-const animDailyMedian = useAnimatedNumber(() => dashboard.value?.kpi.dailyMedian ?? 0);
-const animDailyAvg = useAnimatedNumber(() => dashboard.value?.kpi.dailyAvg ?? 0);
+const freshnessLabel = computed(() => {
+  const ts = dashboard.value?.fetchedAt;
+  if (!ts) return '';
+  const diffSec = Math.max(0, Math.floor((nowTick.value - ts) / 1000));
+  if (diffSec < 45) return '刚刚更新';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin} 分钟前`;
+  const diffHour = Math.floor(diffMin / 60);
+  return `${diffHour} 小时前`;
+});
+
+const isDataStale = computed(() => {
+  const ts = dashboard.value?.fetchedAt;
+  if (!ts) return false;
+  return nowTick.value - ts > 30 * 60 * 1000;
+});
 
 // Toast 提示（可打断定时器管理）
 const toastVisible = ref(false);
@@ -235,6 +294,38 @@ let toastTimer: ReturnType<typeof setTimeout> | null = null;
 let fetchDoneTimer: ReturnType<typeof setTimeout> | null = null;
 let copyDoneTimer: ReturnType<typeof setTimeout> | null = null;
 let searchPulseTimer: ReturnType<typeof setTimeout> | null = null;
+let todayFlashTimer: ReturnType<typeof setTimeout> | null = null;
+let remainingFlashTimer: ReturnType<typeof setTimeout> | null = null;
+let freshnessInterval: ReturnType<typeof setInterval> | null = null;
+
+// Live KPI delta flash pulse (TradingView / telemetry pattern)
+watch(
+  () => dashboard.value?.kpi.todayCredits,
+  (next, prev) => {
+    if (prev !== undefined && next !== undefined && Math.abs(next - prev) > 0.01) {
+      if (todayFlashTimer) clearTimeout(todayFlashTimer);
+      todayFlash.value = true;
+      todayFlashTimer = setTimeout(() => {
+        todayFlash.value = false;
+        todayFlashTimer = null;
+      }, 540);
+    }
+  },
+);
+
+watch(
+  () => dashboard.value?.kpi.effectiveRemainingCredits ?? dashboard.value?.kpi.remainingCredits,
+  (next, prev) => {
+    if (prev !== undefined && next !== undefined && Math.abs(next - prev) > 0.01) {
+      if (remainingFlashTimer) clearTimeout(remainingFlashTimer);
+      remainingFlash.value = true;
+      remainingFlashTimer = setTimeout(() => {
+        remainingFlash.value = false;
+        remainingFlashTimer = null;
+      }, 540);
+    }
+  },
+);
 
 function triggerToast(msg: string, type: 'success' | 'info' | 'warning' | 'error' = 'success') {
   if (toastTimer) clearTimeout(toastTimer);
@@ -340,9 +431,20 @@ watch(visibleTabs, () => {
   }
 });
 
-// 再次点击已选中的 Tab 会被 ToggleGroup 取消选中，这里兜底回首个面板，避免出现空白卡片
-watch(activeTab, (next) => {
-  if (!next) activeTab.value = visibleChartTabOptions.value[0]?.value ?? 'daily';
+// 再次点击已选中的 Tab 会被 ToggleGroup 取消选中，这里兜底回首个面板；同时根据左右顺序确定方向过渡
+watch(activeTab, (next, prev) => {
+  if (!next) {
+    activeTab.value = visibleChartTabOptions.value[0]?.value ?? 'daily';
+    return;
+  }
+  const order = visibleChartTabOptions.value.map((o) => o.value);
+  const nextIdx = order.indexOf(next);
+  const prevIdx = prev ? order.indexOf(prev) : -1;
+  if (nextIdx >= 0 && prevIdx >= 0 && nextIdx !== prevIdx) {
+    tabTransitionName.value = nextIdx > prevIdx ? 'motion-tab-forward' : 'motion-tab-backward';
+  } else {
+    tabTransitionName.value = 'motion-tab';
+  }
 });
 
 async function setSafeSpendBasis(basis: 'workday' | 'calendar') {
@@ -805,23 +907,68 @@ const modelSelectOptions = computed(() => [
   ...availableModels.value.map((m) => ({ value: m, label: m, icon: 'i-lucide-sparkles' })),
 ]);
 
+function toggleHistorySort(key: 'time' | 'duration' | 'tokens' | 'credits') {
+  if (historySortKey.value === key) {
+    historySortDir.value = historySortDir.value === 'desc' ? 'asc' : 'desc';
+  } else {
+    historySortKey.value = key;
+    historySortDir.value = 'desc';
+  }
+}
+
+function toggleHistoryRow(businessId: string) {
+  expandedHistoryId.value = expandedHistoryId.value === businessId ? null : businessId;
+}
+
+async function copyHistoryDetail(item: QoderDashboardData['todayHistories'][number]) {
+  const text = [
+    `时间: ${dayjs(item.begin_at || item.time).format('YYYY-MM-DD HH:mm:ss')}`,
+    `模型: ${item.model_category} (${item.source})`,
+    `操作: ${item.operation || item.kind || '—'}`,
+    `消耗: ${fmt(item.credits, 2)} · Tokens: ${formatTokens(item.total_tokens || 0)}`,
+    `会话: ${item.session_id || '—'}`,
+    item.anomalyReason ? `异常: ${item.anomalyReason}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+  try {
+    await navigator.clipboard.writeText(text);
+    triggerToast('已复制该条调用明细', 'success');
+  } catch {
+    triggerToast('复制失败，请检查剪贴板权限', 'error');
+  }
+}
+
 const filteredHistories = computed(() => {
   if (!activeDaySnapshot.value) return [];
   const q = searchQuery.value.trim().toLowerCase();
-  return activeDaySnapshot.value.histories.filter((h) => {
+  const list = activeDaySnapshot.value.histories.filter((h) => {
     if (onlyAnomaly.value && !h.isAnomaly) return false;
     if (sourceFilter.value !== 'ALL' && (h.source || 'Other') !== sourceFilter.value) return false;
     if (modelFilter.value !== 'ALL' && (h.model_category || 'Unknown') !== modelFilter.value) return false;
     if (q) {
-      const hay = `${h.session_id} ${h.model_category} ${h.source} ${h.anomalyReason || ''}`.toLowerCase();
+      const hay = `${h.session_id} ${h.model_category} ${h.source} ${h.operation || ''} ${h.anomalyReason || ''}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
+  });
+
+  const dir = historySortDir.value === 'desc' ? -1 : 1;
+  return [...list].sort((a, b) => {
+    if (historySortKey.value === 'credits') return ((a.credits || 0) - (b.credits || 0)) * dir;
+    if (historySortKey.value === 'tokens') return ((a.total_tokens || 0) - (b.total_tokens || 0)) * dir;
+    if (historySortKey.value === 'duration') {
+      const da = Math.max(0, (a.finish_at || 0) - (a.begin_at || 0));
+      const db = Math.max(0, (b.finish_at || 0) - (b.begin_at || 0));
+      return (da - db) * dir;
+    }
+    return ((a.begin_at || a.time || 0) - (b.begin_at || b.time || 0)) * dir;
   });
 });
 
 function drillToSession(sessionId: string) {
   searchQuery.value = sessionId.slice(0, 8);
+  activeTab.value = 'today-detail';
   detailViewMode.value = 'list';
   if (searchPulseTimer) clearTimeout(searchPulseTimer);
   searchPulse.value = true;
@@ -830,6 +977,156 @@ function drillToSession(sessionId: string) {
     searchPulseTimer = null;
   }, 700);
 }
+
+const commandItems = computed<CommandItem[]>(() => {
+  const items: CommandItem[] = [
+    {
+      id: 'act-refresh',
+      group: '快捷操作',
+      label: '立即刷新数据',
+      hint: freshnessLabel.value || '抓取最新 Qoder 用量',
+      icon: 'i-lucide-refresh-cw',
+      kbd: 'R',
+      keywords: 'refresh reload sync 抓取 同步',
+      onSelect: () => loadData(activeRange.value, true),
+    },
+    {
+      id: 'act-share-card',
+      group: '快捷操作',
+      label: '导出高清可视化战报图片 (PNG / Markdown)',
+      icon: 'i-lucide-image',
+      keywords: 'share png image report 战报 截图 周报',
+      onSelect: () => {
+        shareCardOpen.value = true;
+      },
+    },
+    {
+      id: 'act-copy-md',
+      group: '快捷操作',
+      label: '复制 Markdown 效能战报',
+      icon: 'i-lucide-file-text',
+      keywords: 'markdown copy digest 战报 周报',
+      onSelect: copyWeeklyDigest,
+    },
+    {
+      id: 'act-currency',
+      group: '快捷操作',
+      label: '切换显示货币单位',
+      hint: displayCurrency.value === 'credits' ? '当前 Credits' : displayCurrency.value === 'usd' ? '当前 $ USD' : '当前 ¥ CNY',
+      icon: 'i-lucide-coins',
+      kbd: 'C',
+      keywords: 'currency usd cny credits 货币 单位',
+      onSelect: cycleCurrency,
+    },
+    {
+      id: 'act-privacy',
+      group: '快捷操作',
+      label: privacyMode.value ? '关闭隐私脱敏模式' : '开启隐私脱敏模式',
+      icon: privacyMode.value ? 'i-lucide-eye' : 'i-lucide-eye-off',
+      kbd: 'P',
+      keywords: 'privacy blur hide 隐私 脱敏',
+      onSelect: () => {
+        privacyMode.value = !privacyMode.value;
+      },
+    },
+    {
+      id: 'act-theme',
+      group: '快捷操作',
+      label: isDark.value ? '切换至浅色主题' : '切换至深色主题',
+      icon: isDark.value ? 'i-lucide-sun' : 'i-lucide-moon',
+      keywords: 'theme dark light 主题 深色 浅色',
+      onSelect: () => toggleDark(),
+    },
+    {
+      id: 'act-export-csv',
+      group: '快捷操作',
+      label: '导出当前日期 CSV 明细',
+      icon: 'i-lucide-download',
+      keywords: 'csv export excel 导出',
+      onSelect: exportTodayCsv,
+    },
+    {
+      id: 'act-export-json',
+      group: '快捷操作',
+      label: '导出完整 JSON 快照',
+      icon: 'i-lucide-file-json',
+      keywords: 'json export snapshot 快照',
+      onSelect: exportSnapshotJson,
+    },
+    ...(props.mode !== 'full'
+      ? [
+          {
+            id: 'act-full',
+            group: '快捷操作',
+            label: '打开全屏看板与多账号设置',
+            icon: 'i-lucide-maximize-2',
+            keywords: 'full options settings 全屏 设置',
+            onSelect: handleOpenFullDashboard,
+          },
+        ]
+      : []),
+  ];
+
+  // 11 个分析面板
+  for (const tab of chartTabOptions) {
+    items.push({
+      id: `tab-${tab.value}`,
+      group: '跳转视图面板',
+      label: tab.label,
+      hint: activeTab.value === tab.value ? '当前所在' : '切换面板',
+      icon: 'i-lucide-layout-dashboard',
+      keywords: `tab panel ${tab.value} ${tab.label}`,
+      onSelect: () => {
+        if (!isTabVisible(tab.value)) toggleTabVisibility(tab.value);
+        activeTab.value = tab.value;
+      },
+    });
+  }
+
+  // 时间范围
+  for (const r of timeRangeOptions) {
+    items.push({
+      id: `range-${r.value}`,
+      group: '切换时间范围',
+      label: r.label,
+      hint: activeRange.value === r.value ? '当前区间' : undefined,
+      icon: 'i-lucide-calendar-range',
+      keywords: `range time ${r.value} ${r.label}`,
+      onSelect: () => {
+        activeRange.value = r.value;
+      },
+    });
+  }
+
+  // 多账号切换
+  const currentId = dashboard.value?.user?.id;
+  for (const acc of savedAccounts.value.filter((a) => a.hasSavedSession && a.userId !== currentId)) {
+    items.push({
+      id: `acc-${acc.userId}`,
+      group: '切换托管账号',
+      label: acc.name,
+      hint: `余 ${fmt(acc.effectiveRemainingCredits)}`,
+      icon: 'i-lucide-arrow-left-right',
+      keywords: `account switch ${acc.name} ${acc.email}`,
+      onSelect: () => switchAccountById(acc.userId),
+    });
+  }
+
+  // 今日高耗能会话直达
+  for (const ses of (activeDaySnapshot.value?.topSessions ?? []).slice(0, 5)) {
+    items.push({
+      id: `ses-${ses.sessionId}`,
+      group: '穿透高耗会话',
+      label: `会话 #${ses.shortId}`,
+      hint: `${fmt(ses.credits)} · ${ses.calls} 次`,
+      icon: 'i-lucide-flame',
+      keywords: `session ${ses.sessionId} ${ses.models.join(' ')}`,
+      onSelect: () => drillToSession(ses.sessionId),
+    });
+  }
+
+  return items;
+});
 
 function jumpToDay(day: DayOffsetKey) {
   selectedDay.value = day;
@@ -963,9 +1260,55 @@ async function copyWeeklyDigest() {
   }
 }
 
+function handleScrollCheck() {
+  const top = Math.max(window.scrollY || 0, document.body.scrollTop || 0, document.documentElement.scrollTop || 0);
+  isScrolled.value = top > 6;
+}
+
+function handleKeyboardShortcuts(e: KeyboardEvent) {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    commandOpen.value = !commandOpen.value;
+    return;
+  }
+  if (commandOpen.value) return;
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const target = e.target as HTMLElement | null;
+  if (
+    target &&
+    (target.tagName === 'INPUT' ||
+      target.tagName === 'TEXTAREA' ||
+      target.tagName === 'SELECT' ||
+      target.isContentEditable)
+  ) {
+    return;
+  }
+  if (e.key === '[' || e.key === ']') {
+    const list = visibleChartTabOptions.value.map((o) => o.value);
+    if (list.length <= 1) return;
+    const idx = list.indexOf(activeTab.value);
+    const delta = e.key === ']' ? 1 : -1;
+    const nextIdx = (idx + delta + list.length) % list.length;
+    activeTab.value = list[nextIdx]!;
+    e.preventDefault();
+  } else if (e.key === 'r' || e.key === 'R') {
+    if (!loading.value) loadData(activeRange.value, true);
+  } else if (e.key === 'c' || e.key === 'C') {
+    cycleCurrency();
+  } else if (e.key === 'p' || e.key === 'P') {
+    privacyMode.value = !privacyMode.value;
+  }
+}
+
 onMounted(async () => {
   loadData(activeRange.value, true);
   browser.storage.onChanged.addListener(handleStorageChanged);
+  window.addEventListener('scroll', handleScrollCheck, { passive: true });
+  document.body.addEventListener('scroll', handleScrollCheck, { passive: true });
+  window.addEventListener('keydown', handleKeyboardShortcuts);
+  freshnessInterval = setInterval(() => {
+    nowTick.value = Date.now();
+  }, 30_000);
   const res = await browser.storage.local.get(['qoder_active_alert', 'qoder_settings', 'qoder_account_snapshots']);
   if (res.qoder_active_alert) activeAlert.value = res.qoder_active_alert as QoderAlertState;
   if (res.qoder_account_snapshots) {
@@ -983,15 +1326,21 @@ onMounted(async () => {
 
 onUnmounted(() => {
   browser.storage.onChanged.removeListener(handleStorageChanged);
+  window.removeEventListener('scroll', handleScrollCheck);
+  document.body.removeEventListener('scroll', handleScrollCheck);
+  window.removeEventListener('keydown', handleKeyboardShortcuts);
   if (toastTimer) clearTimeout(toastTimer);
   if (fetchDoneTimer) clearTimeout(fetchDoneTimer);
   if (copyDoneTimer) clearTimeout(copyDoneTimer);
   if (searchPulseTimer) clearTimeout(searchPulseTimer);
+  if (todayFlashTimer) clearTimeout(todayFlashTimer);
+  if (remainingFlashTimer) clearTimeout(remainingFlashTimer);
+  if (freshnessInterval) clearInterval(freshnessInterval);
 });
 </script>
 
 <template>
-  <TooltipProvider>
+  <TooltipProvider :delay-duration="280" :skip-delay-duration="450">
     <Toast :show="toastVisible" :message="toastMessage" :type="toastType" />
     <div
       class="qoder-shell transition-colors duration-200"
@@ -1004,8 +1353,17 @@ onUnmounted(() => {
             : 'w-full max-w-6xl mx-auto p-6',
       ]"
     >
-      <!-- 顶部标题栏 -->
-      <header class="flex items-center justify-between gap-2 mb-2">
+      <!-- 顶部标题栏（滚动感知吸顶毛玻璃） -->
+      <header
+        class="sticky top-0 z-30 flex items-center justify-between gap-2 mb-2 py-1 -mx-3 px-3 transition-[background-color,border-color,box-shadow] duration-[180ms] ease-[var(--motion-ease-out)] border-b"
+        :class="
+          isScrolled
+            ? isDark
+              ? 'bg-[#100e24]/85 backdrop-blur-xl border-white/[0.08] shadow-[0_4px_16px_rgba(0,0,0,0.28)]'
+              : 'bg-[#f4f5f9]/85 backdrop-blur-xl border-black/[0.06] shadow-[0_4px_14px_rgba(0,0,0,0.06)]'
+            : 'bg-transparent border-transparent'
+        "
+      >
         <div class="flex items-center gap-2 min-w-0">
           <img
             src="/icon/48.png"
@@ -1052,9 +1410,37 @@ onUnmounted(() => {
         </div>
 
         <div class="flex items-center gap-1.5 shrink-0">
-          <span v-if="dashboard?.fetchedAt" class="text-[10px] opacity-55 mr-1 hidden sm:inline">
-            更新于 {{ dayjs(dashboard.fetchedAt).format('HH:mm:ss') }}
-          </span>
+          <Tooltip v-if="dashboard?.fetchedAt" :content="`上次同步：${dayjs(dashboard.fetchedAt).format('HH:mm:ss')}（点击立即刷新）`">
+            <button
+              type="button"
+              class="text-[10px] mr-0.5 hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md cursor-pointer border-0 bg-transparent apple-pressable"
+              :class="isDataStale ? 'text-amber-500 font-medium' : 'opacity-55 hover:opacity-90'"
+              @click="loadData(activeRange, true)"
+            >
+              <span class="w-1.5 h-1.5 rounded-full" :class="isDataStale ? 'bg-amber-400' : 'bg-emerald-400'" />
+              {{ freshnessLabel }}
+            </button>
+          </Tooltip>
+          <Tooltip content="全局命令面板（⌘K / Ctrl+K）">
+            <Button
+              variant="secondary"
+              size="sm"
+              icon="i-lucide-search"
+              class="!h-7 !px-2 !rounded-lg !text-[11px] gap-1"
+              @click="commandOpen = true"
+            >
+              <span class="hidden md:inline opacity-70 font-mono text-[10px]">⌘K</span>
+            </Button>
+          </Tooltip>
+          <Tooltip v-if="dashboard" content="导出高清可视化战报图片 (PNG / Markdown)">
+            <Button
+              variant="secondary"
+              size="icon"
+              icon="i-lucide-image"
+              class="!h-7 !w-7 !rounded-lg"
+              @click="shareCardOpen = true"
+            />
+          </Tooltip>
           <Tooltip :content="copiedDigest ? '已复制 Markdown 效能战报' : '一键复制 Markdown 效能战报（适合周报/复盘）'">
             <Button
               v-if="dashboard"
@@ -1136,6 +1522,16 @@ onUnmounted(() => {
                     <p><strong>异常标红</strong>：单次消耗 ≥ 25 Credits，或相邻两次间隔 ≤ 15 秒且均 ≥ 5 Credits（疑似空转连发）时自动标红提醒。</p>
                   </div>
                 </AccordionItem>
+
+                <AccordionItem value="shortcuts" title="4. 效率快捷键速查" icon="i-lucide-keyboard">
+                  <div class="grid grid-cols-2 gap-2 text-[11px] opacity-85">
+                    <div class="flex items-center justify-between gap-2"><span>命令面板</span><Kbd>⌘K / Ctrl+K</Kbd></div>
+                    <div class="flex items-center justify-between gap-2"><span>切换上下视图</span><span><Kbd>[</Kbd> <Kbd>]</Kbd></span></div>
+                    <div class="flex items-center justify-between gap-2"><span>立即刷新数据</span><Kbd>R</Kbd></div>
+                    <div class="flex items-center justify-between gap-2"><span>切换货币单位</span><Kbd>C</Kbd></div>
+                    <div class="flex items-center justify-between gap-2"><span>隐私脱敏模式</span><Kbd>P</Kbd></div>
+                  </div>
+                </AccordionItem>
               </AccordionRoot>
 
               <div class="flex justify-end mt-4">
@@ -1160,7 +1556,7 @@ onUnmounted(() => {
               size="icon"
               :icon="isDark ? 'i-lucide-sun' : 'i-lucide-moon'"
               class="!h-7 !w-7 !rounded-lg"
-              @click="toggleDark()"
+              @click="handleThemeToggle"
             />
           </Tooltip>
         </div>
@@ -1244,15 +1640,19 @@ onUnmounted(() => {
         >
         <!-- 1. 当日消耗 -->
         <div
-          class="relative rounded-xl px-2 py-2 text-center border flex flex-col justify-between"
-          :class="isDark ? 'bg-gradient-to-b from-[#2b2019] to-[#171433] border-amber-500/60' : 'bg-amber-50/70 border-amber-300'"
+          class="relative rounded-xl px-2 py-2 text-center border flex flex-col justify-between cursor-pointer transition-[border-color,background-color] duration-[220ms] hover:border-amber-400"
+          :class="[
+            isDark ? 'bg-gradient-to-b from-[#2b2019] to-[#171433] border-amber-500/60' : 'bg-amber-50/70 border-amber-300',
+            todayFlash ? 'motion-metric-flash-amber' : '',
+          ]"
+          @click="activeTab = 'today-trend'"
         >
           <Tooltip content="今日明细 Credits 累加；百分比为今天截至此刻 vs 昨天同一时刻的公平环比">
             <span class="i-lucide-help-circle w-3 h-3 absolute top-1.5 right-1.5 opacity-45 hover:opacity-100 cursor-help" />
           </Tooltip>
           <div class="flex items-center justify-center gap-1 leading-tight pr-2">
             <span class="text-lg font-bold font-mono text-amber-500">
-              {{ formatNum(animTodayCredits) }}
+              <RollingNumber :value="formatNum(dashboard?.kpi.todayCredits)" />
             </span>
             <span
               v-if="sameTimeVsYesterdayPct !== null"
@@ -1272,11 +1672,11 @@ onUnmounted(() => {
             今日 {{ dashboard?.kpi.todayCalls ?? 0 }} 次调用
           </div>
           <div v-if="dashboard?.daySnapshots" class="text-[10px] opacity-75 font-mono leading-snug">
-            <button class="apple-pressable inline-block hover:text-amber-500 underline decoration-dotted cursor-pointer bg-transparent border-0 p-0 text-inherit font-inherit" @click="jumpToDay('yesterday')">
+            <button class="apple-pressable inline-block hover:text-amber-500 underline decoration-dotted cursor-pointer bg-transparent border-0 p-0 text-inherit font-inherit" @click.stop="jumpToDay('yesterday')">
               昨{{ formatNum(dashboard.daySnapshots.yesterday.credits) }}
             </button>
             ·
-            <button class="apple-pressable inline-block hover:text-amber-500 underline decoration-dotted cursor-pointer bg-transparent border-0 p-0 text-inherit font-inherit" @click="jumpToDay('day-before')">
+            <button class="apple-pressable inline-block hover:text-amber-500 underline decoration-dotted cursor-pointer bg-transparent border-0 p-0 text-inherit font-inherit" @click.stop="jumpToDay('day-before')">
               前{{ formatNum(dashboard.daySnapshots['day-before'].credits) }}
             </button>
           </div>
@@ -1287,16 +1687,18 @@ onUnmounted(() => {
 
         <!-- 2. 有效剩余量（同心双环 + 燃尽 Sparkline） -->
         <div
-          class="relative rounded-xl px-2 py-2 text-center border flex flex-col justify-between"
-          :class="
+          class="relative rounded-xl px-2 py-2 text-center border flex flex-col justify-between cursor-pointer transition-[border-color,background-color] duration-[220ms] hover:border-sky-400/70"
+          :class="[
             dashboard?.kpi.isPoolConstrained || (dashboard?.kpi.orgPool?.usage_percentage ?? 0) >= 90
               ? isDark
                 ? 'bg-[#261626] border-rose-500/50'
                 : 'bg-rose-50/70 border-rose-300'
               : isDark
                 ? 'bg-[#171433] border-[#292556]'
-                : 'bg-white border-slate-200'
-          "
+                : 'bg-white border-slate-200',
+            remainingFlash ? 'motion-metric-flash-sky' : '',
+          ]"
+          @click="activeTab = 'burndown'"
         >
           <Tooltip content="真实有效可用额度 = min(个人剩余, 团队共享池剩余)；外环个人%，内环团队池%">
             <span class="i-lucide-help-circle w-3 h-3 absolute top-1.5 right-1.5 opacity-45 hover:opacity-100 cursor-help" />
@@ -1332,7 +1734,7 @@ onUnmounted(() => {
               class="text-lg font-bold font-mono leading-tight transition-colors duration-[140ms]"
               :class="dashboard?.kpi.isPoolConstrained ? 'text-rose-500' : isDark ? 'text-sky-300' : 'text-sky-600'"
             >
-              {{ formatNum(animRemainingCredits) }}
+              <RollingNumber :value="formatNum(dashboard?.kpi.effectiveRemainingCredits ?? dashboard?.kpi.remainingCredits)" />
             </span>
           </div>
           <div class="text-[10px] leading-snug mt-0.5">
@@ -1353,15 +1755,16 @@ onUnmounted(() => {
 
         <!-- 3. 余下日均 + Burn Rate -->
         <div
-          class="relative rounded-xl px-2 py-2 text-center border flex flex-col justify-center"
+          class="relative rounded-xl px-2 py-2 text-center border flex flex-col justify-center cursor-pointer transition-colors duration-[180ms] hover:border-indigo-400/70"
           :class="isDark ? 'bg-[#171433] border-[#292556]' : 'bg-white border-slate-200'"
+          @click="activeTab = 'rate'"
         >
           <Tooltip content="有效剩余 ÷ 剩余工作日；Nx 为近7天活跃工作日日均 ÷ 安全日均，>1.0x 表示将提前耗尽">
             <span class="i-lucide-help-circle w-3 h-3 absolute top-1.5 right-1.5 opacity-45 hover:opacity-100 cursor-help" />
           </Tooltip>
           <div class="flex items-center justify-center gap-1 leading-tight pr-2">
             <span class="text-lg font-bold font-mono" :class="isDark ? 'text-indigo-200' : 'text-indigo-600'">
-              {{ formatNum(animRemainingDailyAvg) }}
+              <RollingNumber :value="formatNum(dashboard?.kpi.remainingDailyAvg)" />
             </span>
             <span
               v-if="dashboard?.kpi.burnRate"
@@ -1389,28 +1792,30 @@ onUnmounted(() => {
 
         <!-- 4. 日中位数 -->
         <div
-          class="relative rounded-xl px-2 py-2 text-center border flex flex-col justify-center"
+          class="relative rounded-xl px-2 py-2 text-center border flex flex-col justify-center cursor-pointer transition-colors duration-[180ms] hover:border-indigo-400/70"
           :class="isDark ? 'bg-[#171433] border-[#292556]' : 'bg-white border-slate-200'"
+          @click="activeTab = 'daily'"
         >
           <Tooltip content="所选时间段内有消耗日期的中位数，排除极端峰值天干扰">
             <span class="i-lucide-help-circle w-3 h-3 absolute top-1.5 right-1.5 opacity-45 hover:opacity-100 cursor-help" />
           </Tooltip>
           <div class="text-lg font-bold font-mono leading-tight" :class="isDark ? 'text-indigo-200' : 'text-indigo-600'">
-            {{ formatNum(animDailyMedian) }}
+            <RollingNumber :value="formatNum(dashboard?.kpi.dailyMedian)" />
           </div>
           <div class="text-[10px] mt-1 opacity-80 leading-snug">日常水位<br />(日中位数)</div>
         </div>
 
         <!-- 5. 日均 + 30天趋势 Sparkline -->
         <div
-          class="relative rounded-xl px-2 py-2 text-center border flex flex-col justify-between"
+          class="relative rounded-xl px-2 py-2 text-center border flex flex-col justify-between cursor-pointer transition-colors duration-[180ms] hover:border-indigo-400/70"
           :class="isDark ? 'bg-[#171433] border-[#292556]' : 'bg-white border-slate-200'"
+          @click="activeTab = 'daily'"
         >
           <Tooltip content="所选时间段内有消耗日期的日均 Credits，下方微折线为每日走势">
             <span class="i-lucide-help-circle w-3 h-3 absolute top-1.5 right-1.5 opacity-45 hover:opacity-100 cursor-help" />
           </Tooltip>
           <div class="text-lg font-bold font-mono leading-tight" :class="isDark ? 'text-indigo-200' : 'text-indigo-600'">
-            {{ formatNum(animDailyAvg) }}
+            <RollingNumber :value="formatNum(dashboard?.kpi.dailyAvg)" />
           </div>
           <div class="text-[10px] opacity-80 leading-snug">活跃日平均</div>
           <svg v-if="dailySparklinePath" viewBox="0 0 100 20" class="w-full h-2.5 mt-0.5 overflow-visible opacity-85">
@@ -1420,8 +1825,9 @@ onUnmounted(() => {
 
         <!-- 6. 资源包子弹图 -->
         <div
-          class="relative rounded-xl px-2 py-2 text-center border flex flex-col justify-between"
+          class="relative rounded-xl px-2 py-2 text-center border flex flex-col justify-between cursor-pointer transition-colors duration-[180ms] hover:border-indigo-400/70"
           :class="isDark ? 'bg-[#171433] border-[#292556]' : 'bg-white border-slate-200'"
+          @click="activeTab = 'finops'"
         >
           <Tooltip content="子弹图：色条为实际已用比例，青色竖线为当前周期已过时间比例（时序%）">
             <span class="i-lucide-help-circle w-3 h-3 absolute top-1.5 right-1.5 opacity-45 hover:opacity-100 cursor-help" />
@@ -1541,7 +1947,7 @@ onUnmounted(() => {
         <!-- 主视图切换 + 上下文控件 -->
         <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
           <div class="flex items-center gap-1.5 min-w-0 max-w-full">
-            <div class="overflow-x-auto max-w-full pb-0.5 -mb-0.5">
+            <div class="overflow-x-auto max-w-full apple-scroll-fade-x px-1 -mx-1">
               <SegmentedControl v-model="activeTab" :options="visibleChartTabOptions" class="!w-auto" />
             </div>
             <DropdownMenu align="end">
@@ -1606,9 +2012,9 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <!-- 主视图内容区（刷新期间轻柔降透明，Tab 切换顺滑 crossfade） -->
+        <!-- 主视图内容区（刷新期间轻柔降透明，Tab 切换按左右方向感知滑入） -->
         <div class="transition-opacity duration-[140ms]" :class="loading && dashboard ? 'opacity-75' : 'opacity-100'">
-        <Transition name="motion-tab" mode="out-in">
+        <Transition :name="tabTransitionName" mode="out-in">
         <!-- Tab 1: 每日趋势图 -->
         <div v-if="activeTab === 'daily'" key="tab-daily">
           <QoderTrendChart
@@ -1703,24 +2109,45 @@ onUnmounted(() => {
                 :class="isDark ? 'bg-[#1d1942] text-indigo-200' : 'bg-slate-100 text-slate-600'"
               >
                 <tr>
-                  <th class="py-2 px-2.5 font-medium">时间</th>
-                  <th class="py-2 px-2 font-medium">耗时</th>
+                  <th class="py-2 px-2.5 font-medium cursor-pointer select-none hover:opacity-100" @click="toggleHistorySort('time')">
+                    <span class="inline-flex items-center gap-0.5">
+                      时间
+                      <span v-if="historySortKey === 'time'" :class="historySortDir === 'desc' ? 'i-lucide-arrow-down' : 'i-lucide-arrow-up'" class="w-3 h-3" />
+                    </span>
+                  </th>
+                  <th class="py-2 px-2 font-medium cursor-pointer select-none hover:opacity-100" @click="toggleHistorySort('duration')">
+                    <span class="inline-flex items-center gap-0.5">
+                      耗时
+                      <span v-if="historySortKey === 'duration'" :class="historySortDir === 'desc' ? 'i-lucide-arrow-down' : 'i-lucide-arrow-up'" class="w-3 h-3" />
+                    </span>
+                  </th>
                   <th class="py-2 px-2 font-medium">来源</th>
                   <th class="py-2 px-2 font-medium">模型</th>
-                  <th class="py-2 px-2 font-medium text-right">Tokens</th>
-                  <th class="py-2 px-2.5 font-medium text-right">{{ unitName(displayCurrency) }}</th>
+                  <th class="py-2 px-2 font-medium text-right cursor-pointer select-none hover:opacity-100" @click="toggleHistorySort('tokens')">
+                    <span class="inline-flex items-center justify-end gap-0.5">
+                      Tokens
+                      <span v-if="historySortKey === 'tokens'" :class="historySortDir === 'desc' ? 'i-lucide-arrow-down' : 'i-lucide-arrow-up'" class="w-3 h-3" />
+                    </span>
+                  </th>
+                  <th class="py-2 px-2.5 font-medium text-right cursor-pointer select-none hover:opacity-100" @click="toggleHistorySort('credits')">
+                    <span class="inline-flex items-center justify-end gap-0.5">
+                      {{ unitName(displayCurrency) }}
+                      <span v-if="historySortKey === 'credits'" :class="historySortDir === 'desc' ? 'i-lucide-arrow-down' : 'i-lucide-arrow-up'" class="w-3 h-3" />
+                    </span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
+                <template v-for="item in filteredHistories" :key="item.business_id">
                 <tr
-                  v-for="item in filteredHistories"
-                  :key="item.business_id"
-                  class="border-t transition-colors"
+                  class="border-t transition-colors cursor-pointer"
                   :class="[
                     isDark ? 'border-[#25204d] hover:bg-[#1b173c]' : 'border-slate-100 hover:bg-slate-50',
                     item.isAnomaly ? (isDark ? 'bg-rose-950/25' : 'bg-rose-50/70') : '',
+                    expandedHistoryId === item.business_id ? (isDark ? 'bg-[#1f1a46]' : 'bg-indigo-50/50') : '',
                   ]"
                   :title="item.anomalyReason"
+                  @click="toggleHistoryRow(item.business_id)"
                 >
                   <td class="py-1.5 px-2.5 font-mono whitespace-nowrap">
                     <span>{{ dayjs(item.begin_at || item.time).format('HH:mm:ss') }}</span>
@@ -1750,6 +2177,42 @@ onUnmounted(() => {
                     {{ fmt(item.credits, 2) }}
                   </td>
                 </tr>
+                <tr v-if="expandedHistoryId === item.business_id" :class="isDark ? 'bg-[#13102c]' : 'bg-slate-50/90'">
+                  <td colspan="6" class="px-3 py-2 text-[11px] border-t" :class="isDark ? 'border-white/[0.06]' : 'border-slate-200/80'">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <div class="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono opacity-80">
+                        <span>类型: <strong>{{ item.operation || item.kind || '—' }}</strong></span>
+                        <span :class="privacyMode ? 'blur-[3px] select-none' : ''">会话: {{ item.session_id ? item.session_id.slice(0, 14) : '—' }}</span>
+                        <span v-if="item.original_credits > item.credits + 0.01" class="text-emerald-400">
+                          折扣省 {{ fmt(item.original_credits - item.credits, 2) }}
+                        </span>
+                        <span v-if="item.anomalyReason" class="text-rose-400 font-sans">{{ item.anomalyReason }}</span>
+                      </div>
+                      <div class="flex items-center gap-1.5 shrink-0">
+                        <Button
+                          v-if="item.session_id"
+                          variant="secondary"
+                          size="sm"
+                          icon="i-lucide-filter"
+                          class="!h-6 !px-2 !text-[10px]"
+                          @click.stop="drillToSession(item.session_id)"
+                        >
+                          仅看该会话
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          icon="i-lucide-copy"
+                          class="!h-6 !px-2 !text-[10px]"
+                          @click.stop="copyHistoryDetail(item)"
+                        >
+                          复制
+                        </Button>
+                      </div>
+                    </div>
+                  </td>
+                </tr>
+                </template>
                 <tr v-if="filteredHistories.length === 0">
                   <td colspan="6" class="py-6">
                     <Empty title="暂无匹配的调用记录" description="尝试切换日期或筛选条件" />
@@ -1893,6 +2356,7 @@ onUnmounted(() => {
             :is-dark="isDark"
             :currency="displayCurrency"
             :number-unit="numberUnit"
+            @drill-session="drillToSession"
           />
           <Empty v-else title="暂无归因数据" description="点击右上角「抓取数据」加载" />
         </div>
@@ -1925,6 +2389,7 @@ onUnmounted(() => {
             :safe-spend-basis="safeSpendBasis"
             @dismiss-alert="dismissAlert"
             @update:safe-spend-basis="setSafeSpendBasis"
+            @drill-session="drillToSession"
           />
         </div>
 
@@ -1994,6 +2459,24 @@ onUnmounted(() => {
         </div>
       </div>
     </div>
+
+    <!-- 全局命令面板 (⌘K / Ctrl+K) -->
+    <QoderCommandPalette
+      v-model:open="commandOpen"
+      :items="commandItems"
+      :is-dark="isDark"
+    />
+
+    <!-- 高清可视化战报导出弹窗 -->
+    <QoderShareCardDialog
+      v-model:open="shareCardOpen"
+      :dashboard="dashboard"
+      :currency="displayCurrency"
+      :is-dark="isDark"
+      :privacy-mode="privacyMode"
+      @copy-markdown="copyWeeklyDigest"
+      @notify="({ msg, type }) => triggerToast(msg, type)"
+    />
   </TooltipProvider>
 </template>
 

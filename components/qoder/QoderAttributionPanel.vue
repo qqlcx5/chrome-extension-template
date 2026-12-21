@@ -23,6 +23,10 @@ const props = withDefaults(
 
 type DimensionKey = 'byKind' | 'byOperation' | 'bySource' | 'bySession';
 
+const emit = defineEmits<{
+  (e: 'drill-session', sessionId: string): void;
+}>();
+
 const dimension = ref<DimensionKey>('byKind');
 
 const dimensionOptions = [
@@ -64,7 +68,7 @@ const cardClass = computed(() =>
 </script>
 
 <template>
-  <TooltipProvider>
+  <TooltipProvider :delay-duration="280" :skip-delay-duration="450">
     <div class="space-y-3">
       <!-- 总表读数 + 维度切换 -->
       <div :class="cardClass" class="space-y-2">
@@ -104,11 +108,20 @@ const cardClass = computed(() =>
         <div
           v-for="item in items"
           :key="item.key"
-          class="space-y-1 py-1 border-b last:border-b-0"
-          :class="isDark ? 'border-white/[0.06]' : 'border-slate-100'"
+          class="space-y-1 py-1.5 border-b last:border-b-0 transition-colors duration-[140ms]"
+          :class="[
+            isDark ? 'border-white/[0.06]' : 'border-slate-100',
+            dimension === 'bySession'
+              ? 'cursor-pointer rounded-lg px-1.5 -mx-1.5 hover:bg-black/[0.03] dark:hover:bg-white/[0.05]'
+              : '',
+          ]"
+          @click="dimension === 'bySession' ? emit('drill-session', item.key) : undefined"
         >
           <div class="flex items-center justify-between gap-2 text-xs">
-            <span class="font-medium truncate">{{ item.label }}</span>
+            <span class="font-medium truncate inline-flex items-center gap-1">
+              <span class="truncate">{{ item.label }}</span>
+              <span v-if="dimension === 'bySession'" class="i-lucide-arrow-up-right w-3 h-3 opacity-50 shrink-0" />
+            </span>
             <span class="font-mono shrink-0">
               {{ formatAmount(item.credits) }}
               <span class="opacity-60">· {{ item.percentage.toFixed(1) }}%</span>

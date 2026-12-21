@@ -240,24 +240,24 @@
   transform-origin: var(--reka-tooltip-content-transform-origin, center bottom);
 }
 .apple-tooltip-motion[data-state='delayed-open'][data-side='top'],
-.apple-tooltip-motion[data-state='instant-open'][data-side='top'],
 .apple-tooltip-motion[data-state='delayed-open']:not([data-side]) {
   animation: apple-tooltip-in-top var(--motion-dur-fast) var(--motion-ease-out) both;
 }
-.apple-tooltip-motion[data-state='delayed-open'][data-side='bottom'],
-.apple-tooltip-motion[data-state='instant-open'][data-side='bottom'] {
+.apple-tooltip-motion[data-state='delayed-open'][data-side='bottom'] {
   animation: apple-tooltip-in-bottom var(--motion-dur-fast) var(--motion-ease-out) both;
 }
-.apple-tooltip-motion[data-state='delayed-open'][data-side='left'],
-.apple-tooltip-motion[data-state='instant-open'][data-side='left'] {
+.apple-tooltip-motion[data-state='delayed-open'][data-side='left'] {
   animation: apple-tooltip-in-left var(--motion-dur-fast) var(--motion-ease-out) both;
 }
-.apple-tooltip-motion[data-state='delayed-open'][data-side='right'],
-.apple-tooltip-motion[data-state='instant-open'][data-side='right'] {
+.apple-tooltip-motion[data-state='delayed-open'][data-side='right'] {
   animation: apple-tooltip-in-right var(--motion-dur-fast) var(--motion-ease-out) both;
 }
+/* Emil Kowalski / Radix pattern: subsequent tooltips open instantly with zero animation */
+.apple-tooltip-motion[data-state='instant-open'] {
+  animation: none !important;
+}
 .apple-tooltip-motion[data-state='closed'] {
-  animation: apple-fade-out 90ms var(--motion-ease-in) both;
+  animation: apple-fade-out 80ms var(--motion-ease-in) both;
 }
 
 .apple-accordion-content[data-state='open'] {
@@ -275,13 +275,18 @@
    Vue <Transition> Primitives
    ========================================================================== */
 
-/* Fast content / tab crossfade */
-.motion-tab-enter-active {
+/* Fast content / tab crossfade (neutral + directional variants) */
+.motion-tab-enter-active,
+.motion-tab-forward-enter-active,
+.motion-tab-backward-enter-active {
   transition: opacity var(--motion-dur-fast) var(--motion-ease-out),
               transform var(--motion-dur-fast) var(--motion-ease-out);
 }
-.motion-tab-leave-active {
-  transition: opacity 90ms var(--motion-ease-in);
+.motion-tab-leave-active,
+.motion-tab-forward-leave-active,
+.motion-tab-backward-leave-active {
+  transition: opacity 85ms var(--motion-ease-in),
+              transform 85ms var(--motion-ease-in);
 }
 .motion-tab-enter-from {
   opacity: 0;
@@ -289,6 +294,79 @@
 }
 .motion-tab-leave-to {
   opacity: 0;
+}
+
+/* Spatial directional continuity: moving right -> new enters from right */
+.motion-tab-forward-enter-from {
+  opacity: 0;
+  transform: translateX(10px);
+}
+.motion-tab-forward-leave-to {
+  opacity: 0;
+  transform: translateX(-6px);
+}
+
+/* Moving left -> new enters from left */
+.motion-tab-backward-enter-from {
+  opacity: 0;
+  transform: translateX(-10px);
+}
+.motion-tab-backward-leave-to {
+  opacity: 0;
+  transform: translateX(6px);
+}
+
+/* Horizontal scroll container soft edge fade mask */
+.apple-scroll-fade-x {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 10px,
+    #000 calc(100% - 10px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 10px,
+    #000 calc(100% - 10px),
+    transparent 100%
+  );
+  scrollbar-width: none;
+}
+.apple-scroll-fade-x::-webkit-scrollbar {
+  display: none;
+}
+
+/* Live metric delta flash pulse (TradingView / telemetry inspiration) */
+@keyframes apple-metric-flash-amber {
+  0% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.35); }
+  45% { box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.16); }
+  100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0); }
+}
+@keyframes apple-metric-flash-sky {
+  0% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.35); }
+  45% { box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.16); }
+  100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0); }
+}
+.motion-metric-flash-amber {
+  animation: apple-metric-flash-amber 520ms var(--motion-ease-out) 1;
+}
+.motion-metric-flash-sky {
+  animation: apple-metric-flash-sky 520ms var(--motion-ease-out) 1;
+}
+
+/* View Transitions API: Origin-aware circular theme switch */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-new(root) {
+  z-index: 9999;
+}
+::view-transition-old(root) {
+  z-index: 1;
 }
 
 /* Micro icon / badge morph */
@@ -496,6 +574,10 @@
   }
 
   .motion-tab-enter-from,
+  .motion-tab-forward-enter-from,
+  .motion-tab-forward-leave-to,
+  .motion-tab-backward-enter-from,
+  .motion-tab-backward-leave-to,
   .motion-pop-enter-from,
   .motion-pop-leave-to,
   .motion-icon-enter-from,
@@ -507,6 +589,8 @@
 
   .motion-error-shake,
   .motion-focus-pulse,
+  .motion-metric-flash-amber,
+  .motion-metric-flash-sky,
   .apple-check-pop {
     animation: none !important;
   }

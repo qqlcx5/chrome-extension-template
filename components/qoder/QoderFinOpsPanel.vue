@@ -31,6 +31,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   (e: 'dismiss-alert'): void;
   (e: 'update:safeSpendBasis', value: 'workday' | 'calendar'): void;
+  (e: 'drill-session', sessionId: string): void;
 }>();
 
 const finops = computed(() => props.dashboard.finops);
@@ -181,7 +182,7 @@ const cardClass = computed(() =>
 </script>
 
 <template>
-  <TooltipProvider>
+  <TooltipProvider :delay-duration="280" :skip-delay-duration="450">
     <div v-if="finops" class="space-y-3">
       <!-- 激活的低打扰告警条（如果有未忽略的告警） -->
       <Transition name="motion-banner">
@@ -487,21 +488,30 @@ const cardClass = computed(() =>
           </div>
 
           <div v-if="finops.bloatedSessions.length" class="space-y-1.5">
-            <div
+            <button
               v-for="s in finops.bloatedSessions"
               :key="s.sessionId"
-              class="p-2 rounded-lg border text-[11px] space-y-0.5"
-              :class="isDark ? 'bg-rose-500/[0.06] border-rose-500/20' : 'bg-rose-50 border-rose-200'"
+              type="button"
+              class="w-full text-left p-2 rounded-lg border text-[11px] space-y-0.5 cursor-pointer apple-pressable transition-[border-color,background-color] duration-[140ms]"
+              :class="
+                isDark
+                  ? 'bg-rose-500/[0.06] border-rose-500/20 hover:border-rose-400/55 hover:bg-rose-500/[0.12]'
+                  : 'bg-rose-50 border-rose-200 hover:border-rose-300 hover:bg-rose-100/70'
+              "
+              @click="emit('drill-session', s.sessionId)"
             >
               <div class="flex items-center justify-between font-mono">
-                <span class="font-semibold">#{{ s.shortId }}</span>
+                <span class="font-semibold inline-flex items-center gap-1">
+                  #{{ s.shortId }}
+                  <span class="i-lucide-arrow-up-right w-3 h-3 opacity-55" />
+                </span>
                 <span class="text-rose-400 font-semibold">{{ formatAmount(s.credits) }}</span>
               </div>
               <div class="text-[10px] opacity-70 font-mono flex items-center justify-between">
                 <span>{{ s.calls }} 轮对话</span>
                 <span>均值 {{ formatTokens(s.avgTokensPerCall) }}/次</span>
               </div>
-            </div>
+            </button>
           </div>
           <div
             v-else

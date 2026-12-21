@@ -151,7 +151,7 @@ const achievements = computed(() => {
 </script>
 
 <template>
-  <TooltipProvider>
+  <TooltipProvider :delay-duration="280" :skip-delay-duration="450">
     <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
       <!-- 左上：编码人格 + 算力段位 -->
       <div

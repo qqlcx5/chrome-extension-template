@@ -21,6 +21,8 @@ const isCollapsed = ref(true);
 const isDragging = ref(false);
 let dragMoved = false;
 let startPtr = { x: 0, y: 0, boxX: 0, boxY: 0 };
+let lastPtr = { x: 0, y: 0, t: 0 };
+let velocity = { vx: 0, vy: 0 }; // px/ms for Apple Fluid Interfaces velocity projection
 let collapseTimer: ReturnType<typeof setTimeout> | null = null;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 let refreshDoneTimer: ReturnType<typeof setTimeout> | null = null;
@@ -75,11 +77,21 @@ function onPointerDown(e: PointerEvent) {
   isDragging.value = true;
   dragMoved = false;
   startPtr = { x: e.clientX, y: e.clientY, boxX: pos.value.x, boxY: pos.value.y };
+  lastPtr = { x: e.clientX, y: e.clientY, t: performance.now() };
+  velocity = { vx: 0, vy: 0 };
   cancelCollapse();
 }
 
 function onPointerMove(e: PointerEvent) {
   if (!isDragging.value) return;
+  const now = performance.now();
+  const dt = Math.max(1, now - lastPtr.t);
+  const instVx = (e.clientX - lastPtr.x) / dt;
+  const instVy = (e.clientY - lastPtr.y) / dt;
+  velocity.vx = velocity.vx * 0.35 + instVx * 0.65;
+  velocity.vy = velocity.vy * 0.35 + instVy * 0.65;
+  lastPtr = { x: e.clientX, y: e.clientY, t: now };
+
   const dx = e.clientX - startPtr.x;
   const dy = e.clientY - startPtr.y;
   if (Math.hypot(dx, dy) > 5) dragMoved = true;
@@ -117,18 +129,25 @@ async function onPointerUp(e: PointerEvent) {
   } catch {}
 
   const w = capsuleRef.value?.offsetWidth || 220;
-  const distLeft = pos.value.x;
-  const distRight = window.innerWidth - (pos.value.x + w);
+  const h = capsuleRef.value?.offsetHeight || 40;
 
-  if (distLeft <= DOCK_THRESHOLD) {
+  // Apple WWDC Fluid Interfaces: Velocity Projection (project resting point from release momentum)
+  const projectedX = pos.value.x + velocity.vx * 140;
+  const projectedY = Math.max(8, Math.min(window.innerHeight - h - 8, pos.value.y + velocity.vy * 90));
+  const distLeft = projectedX;
+  const distRight = window.innerWidth - (projectedX + w);
+
+  pos.value.y = projectedY;
+  if (distLeft <= DOCK_THRESHOLD || velocity.vx < -0.55) {
     pos.value.x = 0;
     pos.value.isDocked = true;
     pos.value.dockSide = 'left';
-  } else if (distRight <= DOCK_THRESHOLD) {
+  } else if (distRight <= DOCK_THRESHOLD || velocity.vx > 0.55) {
     pos.value.x = window.innerWidth - w;
     pos.value.isDocked = true;
     pos.value.dockSide = 'right';
   } else {
+    pos.value.x = Math.max(8, Math.min(window.innerWidth - w - 8, projectedX));
     pos.value.isDocked = false;
   }
 
@@ -179,11 +198,14 @@ function openFullDashboard() {
 const capsuleTransform = computed(() => {
   const baseX = pos.value.x;
   const baseY = pos.value.y;
-  if (!pos.value.isDocked || !isCollapsed.value || isBusy.value || isDragging.value) {
-    return `translate3d(${baseX}px, ${baseY}px, 0)`;
+  if (isDragging.value) {
+    return `translate3d(${baseX}px, ${baseY}px, 0) scale(1.03)`;
+  }
+  if (!pos.value.isDocked || !isCollapsed.value || isBusy.value) {
+    return `translate3d(${baseX}px, ${baseY}px, 0) scale(1)`;
   }
   const offset = pos.value.dockSide === 'right' ? 'calc(100% - 28px)' : 'calc(-100% + 28px)';
-  return `translate3d(${baseX}px, ${baseY}px, 0) translateX(${offset})`;
+  return `translate3d(${baseX}px, ${baseY}px, 0) translateX(${offset}) scale(1)`;
 });
 
 let resizeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -330,6 +352,12 @@ onUnmounted(() => {
         <span>主力模型</span>
         <span class="font-mono text-indigo-300">
           {{ dashboard.todayModelStats[0].model }} ({{ dashboard.todayModelStats[0].percentage.toFixed(0) }}%)
+        </span>
+      </div>
+      <div class="flex items-center justify-between opacity-75 pt-1 border-t border-white/10">
+        <span>安全日均 {{ Math.round(dashboard.kpi.remainingDailyAvg) }}</span>
+        <span v-if="dashboard.finops" class="font-mono text-cyan-300">
+          重置 {{ dashboard.finops.resetCountdownText }}
         </span>
       </div>
     </div>

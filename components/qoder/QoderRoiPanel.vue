@@ -147,7 +147,7 @@ function ribbonPath(x1: number, y1Top: number, y1Bot: number, x2: number, y2Top:
 </script>
 
 <template>
-  <TooltipProvider>
+  <TooltipProvider :delay-duration="280" :skip-delay-duration="450">
     <div v-if="roi" class="space-y-3">
       <!-- 顶部：三段式代码产出漏斗 + 真·ROI 单位经济性 -->
       <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">

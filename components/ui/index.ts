@@ -15,6 +15,7 @@ export { default as SegmentedControl } from './SegmentedControl.vue';
 export { default as Select, type SelectOption } from './Select.vue';
 export { default as DropdownMenu, type DropdownAction, type DropdownGroup } from './DropdownMenu.vue';
 export { default as RadioGroup, type RadioOption } from './RadioGroup.vue';
+export { default as RollingNumber } from './RollingNumber.vue';
 export { default as Toast } from './Toast.vue';
 export { default as Kbd } from './Kbd.vue';
 export { default as Skeleton } from './Skeleton.vue';

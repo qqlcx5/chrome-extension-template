@@ -280,7 +280,7 @@ const cardClass = computed(() =>
 </script>
 
 <template>
-  <TooltipProvider>
+  <TooltipProvider :delay-duration="280" :skip-delay-duration="450">
     <div class="space-y-3">
       <!-- 1. 结论区：还能烧多久 -->
       <div :class="cardClass" class="space-y-2.5">

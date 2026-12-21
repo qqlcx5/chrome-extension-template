@@ -8,6 +8,7 @@ import {
   useForwardPropsEmits,
 } from 'reka-ui';
 import { cn } from '@/utils/cn';
+import { prefersReducedMotion } from '@/utils/motion';
 
 export interface SegmentOption {
   value: string;
@@ -29,6 +30,8 @@ const forwarded = useForwardPropsEmits(props, emits);
 
 const rootWrapperRef = ref<HTMLElement | null>(null);
 const thumbStyle = ref<{ x: number; y: number; w: number; h: number } | null>(null);
+const hoverStyle = ref<{ x: number; y: number; w: number; h: number } | null>(null);
+const hoverVisible = ref(false);
 const animateThumb = ref(false);
 let resizeObserver: ResizeObserver | null = null;
 let rafId: number | null = null;
@@ -53,12 +56,42 @@ function measureActive(enableAnimation = false) {
     if (next.w <= 0 || next.h <= 0) return;
     animateThumb.value = enableAnimation && thumbStyle.value !== null;
     thumbStyle.value = next;
+    if (enableAnimation) {
+      activeEl.scrollIntoView({
+        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+        inline: 'nearest',
+        block: 'nearest',
+      });
+    }
   });
+}
+
+function handlePointerOver(e: PointerEvent) {
+  const target = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-state]');
+  if (!target || target.dataset.state === 'on') {
+    hoverVisible.value = false;
+    return;
+  }
+  const w = target.offsetWidth;
+  const h = target.offsetHeight;
+  if (w <= 0 || h <= 0) return;
+  hoverStyle.value = {
+    x: target.offsetLeft,
+    y: target.offsetTop,
+    w,
+    h,
+  };
+  hoverVisible.value = true;
+}
+
+function handlePointerLeave() {
+  hoverVisible.value = false;
 }
 
 watch(
   () => [props.modelValue, props.options?.length],
   async () => {
+    hoverVisible.value = false;
     await nextTick();
     measureActive(true);
   },
@@ -87,9 +120,28 @@ const rootClasses = computed(() =>
 </script>
 
 <template>
-  <div ref="rootWrapperRef" class="inline-flex max-w-full">
+  <div
+    ref="rootWrapperRef"
+    class="inline-flex max-w-full"
+    @pointerover="handlePointerOver"
+    @pointerleave="handlePointerLeave"
+  >
     <ToggleGroupRoot v-bind="forwarded" :class="rootClasses">
-      <!-- Apple-style sliding indicator pill -->
+      <!-- Linear/Raycast-style magnetic hover ghost pill -->
+      <span
+        v-if="hoverStyle"
+        aria-hidden="true"
+        class="pointer-events-none absolute top-0 left-0 rounded-[7px] bg-black/[0.045] dark:bg-white/[0.07]"
+        :style="{
+          width: `${hoverStyle.w}px`,
+          height: `${hoverStyle.h}px`,
+          opacity: hoverVisible ? 1 : 0,
+          transform: `translate3d(${hoverStyle.x}px, ${hoverStyle.y}px, 0)`,
+          transition: 'transform 160ms var(--motion-ease-spring), width 160ms var(--motion-ease-spring), opacity 120ms var(--motion-ease-standard)',
+        }"
+      />
+
+      <!-- Apple-style sliding active indicator pill -->
       <span
         v-if="thumbStyle"
         aria-hidden="true"
