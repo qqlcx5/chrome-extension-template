@@ -393,7 +393,7 @@ const bandPaths = computed(() => {
           :height="Math.max(0, padTop + plotH - c.y)"
           rx="3"
           :fill="c.point.isAlert ? '#f43f5e' : c.point.isHighlight ? '#f59e0b' : '#818cf8'"
-          :opacity="hoverIdx === c.index ? 1 : 0.8"
+          :style="{ opacity: hoverIdx === c.index ? 1 : 0.8 }"
         />
       </g>
 

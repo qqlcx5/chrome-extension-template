@@ -54,6 +54,7 @@ import QoderHourlyModelChart from './QoderHourlyModelChart.vue';
 import QoderInsightsPanel from './QoderInsightsPanel.vue';
 import QoderModelRings from './QoderModelRings.vue';
 import QoderRoiPanel from './QoderRoiPanel.vue';
+import QoderObservabilityView from './QoderObservabilityView.vue';
 import QoderCommandPalette, { type CommandItem } from './QoderCommandPalette.vue';
 import QoderShareCardDialog from './QoderShareCardDialog.vue';
 
@@ -107,8 +108,130 @@ function handleThemeToggle(e: MouseEvent) {
 }
 
 const activeRange = ref<TimeRangeKey>('7d');
-const activeTab = ref<ChartTabKey>('daily');
+const activeTab = ref<ChartTabKey>('observability');
+const obsWindow = ref<'24h' | DayOffsetKey>('24h');
 const selectedDay = ref<DayOffsetKey>('today');
+const helpDialogOpen = ref(false);
+const showExpandedKpi = ref(false);
+
+// 单一全局时间源（Linear Single Global Time Filter：全站所有视图统一听这一条指挥）
+type GlobalScopeKey = '24h' | 'today' | TimeRangeKey;
+const globalScope = ref<GlobalScopeKey>('24h');
+
+const primaryGlobalScopeOptions: Array<{ value: GlobalScopeKey; label: string }> = [
+  { value: '24h', label: '近24h' },
+  { value: 'today', label: '今天' },
+  { value: 'yesterday', label: '昨天' },
+  { value: '7d', label: '近7天' },
+  { value: '30d', label: '近30天' },
+];
+const primaryGlobalScopeSet = new Set<GlobalScopeKey>(primaryGlobalScopeOptions.map((o) => o.value));
+
+const moreGlobalScopeOptions = [
+  { value: 'day-before', label: '前天', icon: 'i-lucide-calendar-minus' },
+  { value: 'week', label: '本周', icon: 'i-lucide-calendar-range' },
+  { value: 'last-week', label: '上周', icon: 'i-lucide-calendar-range' },
+  { value: 'month', label: '本月', icon: 'i-lucide-calendar-range' },
+  { value: 'last-month', label: '上月', icon: 'i-lucide-calendar-range' },
+  { value: '60d', label: '近60天', icon: 'i-lucide-calendar-clock' },
+  { value: '90d', label: '近90天', icon: 'i-lucide-calendar-clock' },
+];
+
+const primaryGlobalScopeModel = computed<string>({
+  get: () => (primaryGlobalScopeSet.has(globalScope.value) ? globalScope.value : ''),
+  set: (v) => {
+    if (v) globalScope.value = v as GlobalScopeKey;
+  },
+});
+
+const moreGlobalScopeModel = computed<string>({
+  get: () => (primaryGlobalScopeSet.has(globalScope.value) ? '' : globalScope.value),
+  set: (v) => {
+    if (v) globalScope.value = v as GlobalScopeKey;
+  },
+});
+
+watch(globalScope, (next) => {
+  if (next === '24h') {
+    obsWindow.value = '24h';
+    selectedDay.value = 'today';
+    if (activeRange.value !== '7d') activeRange.value = '7d';
+  } else if (next === 'today') {
+    obsWindow.value = 'today';
+    selectedDay.value = 'today';
+    if (activeRange.value !== '7d') activeRange.value = '7d';
+  } else if (next === 'yesterday' || next === 'day-before') {
+    obsWindow.value = next;
+    selectedDay.value = next;
+    activeRange.value = next;
+  } else {
+    obsWindow.value = '24h';
+    selectedDay.value = 'today';
+    activeRange.value = next;
+  }
+});
+
+// 顶栏精简「更多 ···」菜单（把低频工具从顶栏收纳，释放呼吸空间）
+const moreHeaderMenuGroups = computed<DropdownGroup[]>(() => [
+  {
+    actions: [
+      ...(dashboard.value
+        ? [
+            {
+              label: '导出高清战报图片 (PNG)',
+              icon: 'i-lucide-image',
+              onSelect: () => {
+                shareCardOpen.value = true;
+              },
+            },
+            {
+              label: copiedDigest.value ? '已复制 Markdown 战报' : '复制 Markdown 战报',
+              icon: copiedDigest.value ? 'i-lucide-check' : 'i-lucide-file-text',
+              onSelect: copyWeeklyDigest,
+            },
+            {
+              label: '导出当日 CSV 明细',
+              icon: 'i-lucide-download',
+              onSelect: exportTodayCsv,
+            },
+            {
+              label: '导出完整 JSON 快照',
+              icon: 'i-lucide-file-json',
+              onSelect: exportSnapshotJson,
+            },
+          ]
+        : []),
+    ],
+  },
+  {
+    actions: [
+      {
+        label: privacyMode.value ? '关闭隐私脱敏模式' : '开启隐私脱敏模式',
+        icon: privacyMode.value ? 'i-lucide-eye' : 'i-lucide-eye-off',
+        kbd: 'P',
+        onSelect: () => {
+          privacyMode.value = !privacyMode.value;
+        },
+      },
+      {
+        label: '指标说明与快捷键',
+        icon: 'i-lucide-help-circle',
+        onSelect: () => {
+          helpDialogOpen.value = true;
+        },
+      },
+      ...(props.mode !== 'full'
+        ? [
+            {
+              label: '全屏看板与多账号设置',
+              icon: 'i-lucide-maximize-2',
+              onSelect: handleOpenFullDashboard,
+            },
+          ]
+        : []),
+    ],
+  },
+]);
 const displayCurrency = ref<DisplayCurrency>('credits');
 const numberUnit = ref<'en' | 'zh'>('en');
 const chartStyle = ref<'line' | 'bar'>('line');
@@ -370,7 +493,15 @@ const detailModeOptions = [
   { value: 'sessions', label: '会话Top', icon: 'i-lucide-flame' },
 ];
 
+const obsWindowOptions = [
+  { value: '24h', label: '近24h' },
+  { value: 'today', label: '今天' },
+  { value: 'yesterday', label: '昨天' },
+  { value: 'day-before', label: '前天' },
+];
+
 const chartTabOptions: Array<{ value: ChartTabKey; label: string }> = [
+  { value: 'observability', label: '观测' },
   { value: 'daily', label: '每日' },
   { value: 'burndown', label: '燃尽' },
   { value: 'today-detail', label: '明细' },
@@ -416,13 +547,14 @@ const rateBaselineBasis = ref<RateBaselineBasis>('hour');
 const budgetPaceMode = ref<'eco' | 'balanced' | 'sprint'>('balanced');
 const customDailyBudget = ref(0);
 
-// 4 大 Endsley 心智场景分组（替代 11 个平级 Tab 的导航税）
-type SceneGroupKey = 'overview' | 'control' | 'trace' | 'review';
+// 单行 5 席极简主导航（默认「观测」24h 一体化总览，告别双层 Tab 嵌套）
+type SceneGroupKey = 'obs' | 'trend' | 'rate' | 'gov' | 'roi';
 const sceneGroups: Array<{ key: SceneGroupKey; label: string; icon: string; tabs: ChartTabKey[] }> = [
-  { key: 'overview', label: '态势趋势', icon: 'i-lucide-trending-up', tabs: ['daily', 'today-trend', 'burndown'] },
-  { key: 'control', label: '速率治理', icon: 'i-lucide-gauge', tabs: ['rate', 'finops'] },
-  { key: 'trace', label: '明细归因', icon: 'i-lucide-list-tree', tabs: ['today-detail', 'today-model', 'attribution'] },
-  { key: 'review', label: '效能复盘', icon: 'i-lucide-sparkles', tabs: ['roi', 'heatmap', 'insights'] },
+  { key: 'obs', label: '观测', icon: 'i-lucide-activity', tabs: ['observability'] },
+  { key: 'trend', label: '趋势', icon: 'i-lucide-trending-up', tabs: ['daily', 'burndown', 'today-trend'] },
+  { key: 'rate', label: '速率', icon: 'i-lucide-gauge', tabs: ['rate'] },
+  { key: 'gov', label: '治理', icon: 'i-lucide-shield-check', tabs: ['finops', 'attribution'] },
+  { key: 'roi', label: '效能', icon: 'i-lucide-sparkles', tabs: ['roi', 'insights', 'heatmap', 'today-model', 'today-detail'] },
 ];
 
 const visibleSceneOptions = computed(() =>
@@ -434,7 +566,7 @@ const visibleSceneOptions = computed(() =>
 const activeSceneGroup = computed<SceneGroupKey>({
   get: () => {
     const found = sceneGroups.find((g) => g.tabs.includes(activeTab.value));
-    return found?.key ?? 'overview';
+    return found?.key ?? 'obs';
   },
   set: (groupKey) => {
     const group = sceneGroups.find((g) => g.key === groupKey);
@@ -447,7 +579,7 @@ const activeSceneGroup = computed<SceneGroupKey>({
 
 const activeSceneSubTabOptions = computed(() => {
   const group = sceneGroups.find((g) => g.key === activeSceneGroup.value);
-  if (!group) return visibleChartTabOptions.value;
+  if (!group || group.key === 'obs' || group.key === 'rate') return [];
   return chartTabOptions.filter((o) => group.tabs.includes(o.value) && isTabVisible(o.value));
 });
 
@@ -889,6 +1021,39 @@ const rollingHistories = computed(() => {
   return [...snaps['day-before'].histories, ...snaps.yesterday.histories, ...snaps.today.histories];
 });
 
+// 观测视图（默认近 24 小时，支持切换今天 / 昨天 / 前天）
+const obsHistories = computed(() => {
+  if (obsWindow.value === '24h') {
+    const cutoff = Date.now() - 24 * HOUR_MS;
+    const in24h = rollingHistories.value.filter((h) => (h.begin_at || h.time || 0) >= cutoff);
+    // 若最近 24h 无记录但近 3 天有记录，优雅展示最近 24h 内所有记录或今日记录
+    return in24h.length > 0 ? in24h : (dashboard.value?.daySnapshots?.today?.histories ?? []);
+  }
+  return dashboard.value?.daySnapshots?.[obsWindow.value]?.histories ?? [];
+});
+
+const obsWindowLabel = computed(() => {
+  const map: Record<string, string> = {
+    '24h': '近 24 小时',
+    today: '今天',
+    yesterday: '昨天',
+    'day-before': '前天',
+    week: '本周',
+    'last-week': '上周',
+    month: '本月',
+    'last-month': '上月',
+    '7d': '近 7 天',
+    '30d': '近 30 天',
+    '60d': '近 60 天',
+    '90d': '近 90 天',
+  };
+  return map[globalScope.value] ?? '近 24 小时';
+});
+
+const isObsMultiDay = computed(
+  () => !['24h', 'today', 'yesterday', 'day-before'].includes(globalScope.value),
+);
+
 function buildRollingBuckets(startMs: number) {
   const buckets = Array.from({ length: ROLLING_HOURS }, (_, idx) => ({
     startMs: startMs + idx * HOUR_MS,
@@ -1076,6 +1241,30 @@ function drillToSession(sessionId: string) {
     searchPulseTimer = null;
   }, 700);
 }
+
+function drillToModelFilter(modelName: string) {
+  modelFilter.value = modelName;
+  sourceFilter.value = 'ALL';
+  searchQuery.value = '';
+  activeTab.value = 'today-detail';
+  detailViewMode.value = 'list';
+}
+
+function drillToSourceFilter(sourceName: string) {
+  sourceFilter.value = sourceName;
+  modelFilter.value = 'ALL';
+  searchQuery.value = '';
+  activeTab.value = 'today-detail';
+  detailViewMode.value = 'list';
+}
+
+const compareDaySnapshot = computed<QoderDaySnapshot | null>(() => {
+  const snaps = dashboard.value?.daySnapshots;
+  if (!snaps) return null;
+  if (selectedDay.value === 'today') return snaps.yesterday ?? null;
+  if (selectedDay.value === 'yesterday') return snaps['day-before'] ?? null;
+  return null;
+});
 
 const commandItems = computed<CommandItem[]>(() => {
   const items: CommandItem[] = [
@@ -1476,13 +1665,15 @@ onUnmounted(() => {
             : 'bg-transparent border-transparent'
         "
       >
-        <div class="flex items-center gap-2 min-w-0">
+        <div class="flex items-center gap-2 min-w-0 overflow-hidden">
           <img
             src="/icon/48.png"
             class="w-7 h-7 rounded-lg shrink-0 shadow-sm"
             alt="Qoder"
           />
-          <h1 class="text-base font-bold tracking-tight truncate">Qoder使用统计</h1>
+          <h1 class="text-sm font-bold tracking-tight shrink-0">
+            {{ mode === 'full' ? 'Qoder 使用统计' : 'Qoder' }}
+          </h1>
           <DropdownMenu
             v-if="dashboard?.user || savedAccounts.length > 0"
             :groups="accountMenuGroups"
@@ -1491,8 +1682,9 @@ onUnmounted(() => {
             <template #trigger>
               <button
                 type="button"
-                class="group inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-full max-w-[200px] apple-pressable cursor-pointer border"
+                class="group inline-flex items-center gap-1.5 text-[11px] px-2.5 py-1 rounded-full apple-pressable cursor-pointer border min-w-0"
                 :class="[
+                  mode === 'full' ? 'max-w-[200px]' : 'max-w-[145px]',
                   isDark
                     ? 'bg-[#1d1a3f] text-indigo-300 border-indigo-500/25 hover:bg-[#25214f]'
                     : 'bg-white text-indigo-700 border-slate-200 hover:bg-slate-50',
@@ -1516,23 +1708,12 @@ onUnmounted(() => {
           <Badge v-if="currentStreak > 0" variant="warning" icon="i-lucide-flame" class="shrink-0 font-mono">
             {{ currentStreak }}天
           </Badge>
-          <Badge v-if="dashboard?.finops" variant="secondary" icon="i-lucide-timer" class="shrink-0 font-mono hidden sm:inline-flex">
+          <Badge v-if="dashboard?.finops" variant="secondary" icon="i-lucide-timer" class="shrink-0 font-mono hidden md:inline-flex">
             距重置 {{ dashboard.finops.resetCountdownText }}
           </Badge>
         </div>
 
         <div class="flex items-center gap-1.5 shrink-0">
-          <Tooltip v-if="dashboard?.fetchedAt" :content="`上次同步：${dayjs(dashboard.fetchedAt).format('HH:mm:ss')}（点击立即刷新）`">
-            <button
-              type="button"
-              class="text-[10px] mr-0.5 hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md cursor-pointer border-0 bg-transparent apple-pressable"
-              :class="isDataStale ? 'text-amber-500 font-medium' : 'opacity-55 hover:opacity-90'"
-              @click="loadData(activeRange, true)"
-            >
-              <span class="w-1.5 h-1.5 rounded-full" :class="isDataStale ? 'bg-amber-400' : 'bg-emerald-400'" />
-              {{ freshnessLabel }}
-            </button>
-          </Tooltip>
           <Tooltip content="全局命令面板（⌘K / Ctrl+K）">
             <Button
               variant="secondary"
@@ -1544,41 +1725,11 @@ onUnmounted(() => {
               <span class="hidden md:inline opacity-70 font-mono text-[10px]">⌘K</span>
             </Button>
           </Tooltip>
-          <Tooltip v-if="dashboard" content="导出高清可视化战报图片 (PNG / Markdown)">
-            <Button
-              variant="secondary"
-              size="icon"
-              icon="i-lucide-image"
-              class="!h-7 !w-7 !rounded-lg"
-              @click="shareCardOpen = true"
-            />
-          </Tooltip>
-          <Tooltip :content="copiedDigest ? '已复制 Markdown 效能战报' : '一键复制 Markdown 效能战报（适合周报/复盘）'">
-            <Button
-              v-if="dashboard"
-              variant="secondary"
-              size="icon"
-              :icon="copiedDigest ? 'i-lucide-check' : 'i-lucide-file-text'"
-              class="!h-7 !w-7 !rounded-lg"
-              :class="copiedDigest ? '!text-emerald-500 dark:!text-emerald-400' : ''"
-              @click="copyWeeklyDigest"
-            />
-          </Tooltip>
-          <Tooltip content="隐私脱敏模式（隐藏用户名/组织/会话ID）">
-            <Button
-              variant="secondary"
-              size="icon"
-              :icon="privacyMode ? 'i-lucide-eye-off' : 'i-lucide-eye'"
-              class="!h-7 !w-7 !rounded-lg"
-              :class="privacyMode ? '!bg-indigo-500 !text-white' : ''"
-              @click="privacyMode = !privacyMode"
-            />
-          </Tooltip>
           <Tooltip content="切换显示单位：Credits / 美元 / 人民币">
             <Button
               variant="secondary"
               size="sm"
-              class="!h-7 !px-2 !rounded-lg font-mono !text-[11px] min-w-[44px]"
+              class="!h-7 !px-2 !rounded-lg font-mono !text-[11px] min-w-[40px]"
               @click="cycleCurrency"
             >
               <Transition name="motion-icon" mode="out-in">
@@ -1588,16 +1739,36 @@ onUnmounted(() => {
               </Transition>
             </Button>
           </Tooltip>
-          <DialogRoot>
-            <Tooltip content="指标与算法说明">
-              <DialogTrigger as-child>
-                <Button variant="secondary" size="icon" icon="i-lucide-help-circle" class="!h-7 !w-7 !rounded-lg" />
-              </DialogTrigger>
-            </Tooltip>
+          <Tooltip :content="dashboard?.fetchedAt ? `上次同步 ${freshnessLabel}（点击刷新）` : '抓取最新数据'">
+            <Button
+              :variant="justFetched ? 'success' : 'secondary'"
+              size="icon"
+              :loading="loading"
+              :icon="justFetched ? 'i-lucide-check' : 'i-lucide-refresh-cw'"
+              class="!h-7 !w-7 !rounded-lg"
+              @click="loadData(activeRange, true)"
+            />
+          </Tooltip>
+          <Tooltip content="切换浅色/深色主题">
+            <Button
+              variant="secondary"
+              size="icon"
+              :icon="isDark ? 'i-lucide-sun' : 'i-lucide-moon'"
+              class="!h-7 !w-7 !rounded-lg"
+              @click="handleThemeToggle"
+            />
+          </Tooltip>
+          <DropdownMenu :groups="moreHeaderMenuGroups" align="end">
+            <template #trigger>
+              <Button variant="secondary" size="icon" icon="i-lucide-more-horizontal" class="!h-7 !w-7 !rounded-lg" />
+            </template>
+          </DropdownMenu>
+
+          <DialogRoot v-model:open="helpDialogOpen">
             <DialogContent class="!max-w-lg !p-5 max-h-[85vh] overflow-y-auto">
               <DialogTitle class="text-sm font-bold flex items-center gap-2">
                 <span class="i-lucide-book-open-text w-4 h-4 text-indigo-400" />
-                指标口径与 Token 计算说明
+                指标口径与快捷键说明
               </DialogTitle>
               <DialogDescription class="text-[11px] opacity-70 mt-1">
                 所有数据均实时来自 Qoder 账号接口，以下为各数值的具体含义与算法说明。
@@ -1617,12 +1788,11 @@ onUnmounted(() => {
                   </div>
                 </AccordionItem>
 
-                <AccordionItem value="kpi-formulas" title="2. 顶部 6 张 KPI 卡片怎么算？" icon="i-lucide-layout-grid">
+                <AccordionItem value="kpi-formulas" title="2. 核心指标与安全线怎么算？" icon="i-lucide-layout-grid">
                   <div class="space-y-1.5 text-[11px] leading-relaxed opacity-85">
                     <p><strong>当日消耗 & 同刻环比</strong>：按你设置的「一天从几点开始」累加今日明细 Credits；旁边百分比为「今天截至当前时刻」对比「昨天同一时刻」的公平环比。</p>
                     <p><strong>有效剩余量（同心双环）</strong>：取 min(个人剩余, 团队共享池剩余)。外环为个人剩余%，内环为团队池剩余%，防止个人有余但团队池见底的假象。</p>
                     <p><strong>余下日均 & 燃烧率（Nx）</strong>：安全日均 = 有效剩余 ÷ 周期剩余工作日（跳过周末）。燃烧率 = 近7天活跃工作日日均 ÷ 安全日均，大于 1.0x 表示照当前速度将提前耗尽。</p>
-                    <p><strong>日中位数 / 日均</strong>：剔除零消耗日后的统计，排除极端大单天对均值的干扰。</p>
                     <p><strong>资源包子弹图</strong>：青色竖线代表「周期已过时间比例（时序%）」，用于对比消耗是否超前。</p>
                   </div>
                 </AccordionItem>
@@ -1653,67 +1823,29 @@ onUnmounted(() => {
               </div>
             </DialogContent>
           </DialogRoot>
-          <Tooltip v-if="mode !== 'full'" content="全屏看板与设置">
-            <Button
-              variant="secondary"
-              size="icon"
-              icon="i-lucide-maximize-2"
-              class="!h-7 !w-7 !rounded-lg"
-              @click="handleOpenFullDashboard"
-            />
-          </Tooltip>
-          <Tooltip content="切换浅色/深色主题">
-            <Button
-              variant="secondary"
-              size="icon"
-              :icon="isDark ? 'i-lucide-sun' : 'i-lucide-moon'"
-              class="!h-7 !w-7 !rounded-lg"
-              @click="handleThemeToggle"
-            />
-          </Tooltip>
         </div>
       </header>
 
-      <!-- 时间范围 SegmentedControl + 操作按钮 -->
+      <!-- 单一全局时间源 + 自动同步频率（彻底消除两套时间条打架） -->
       <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-        <div class="overflow-x-auto max-w-full apple-scroll-fade-x px-0.5 -mx-0.5">
-          <SegmentedControl v-model="activeRange" :options="timeRangeOptions" class="!w-auto" />
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <SegmentedControl v-model="primaryGlobalScopeModel" :options="primaryGlobalScopeOptions" class="!w-auto !h-[30px]" />
+          <Select
+            v-model="moreGlobalScopeModel"
+            :options="moreGlobalScopeOptions"
+            placeholder="更多"
+            trigger-class="!h-[30px] !px-2.5 !rounded-[9px] !text-[11px] !w-auto min-w-[68px]"
+            :class="!primaryGlobalScopeSet.has(globalScope) ? 'ring-1 ring-indigo-500/50 rounded-[9px]' : ''"
+          />
         </div>
 
-        <div class="flex items-center gap-2">
-          <Button
-            v-if="mode === 'full' && dashboard"
-            variant="secondary"
-            size="sm"
-            icon="i-lucide-download"
-            @click="exportTodayCsv"
-          >
-            导出 CSV
-          </Button>
-          <Button
-            v-if="mode === 'full' && dashboard"
-            variant="secondary"
-            size="sm"
-            icon="i-lucide-file-json"
-            @click="exportSnapshotJson"
-          >
-            导出 JSON
-          </Button>
+        <div class="flex items-center gap-1.5">
           <Select
             :model-value="autoRefreshStr"
             :options="refreshIntervalOptions"
-            trigger-class="!h-8 !px-2.5 !rounded-full !text-xs !w-auto min-w-[72px]"
+            trigger-class="!h-[30px] !px-2.5 !rounded-full !text-[11px] !w-auto min-w-[66px]"
             @update:model-value="handleAutoRefreshChange"
           />
-          <Button
-            :variant="justFetched ? 'success' : 'primary'"
-            size="sm"
-            :loading="loading"
-            :icon="justFetched ? 'i-lucide-check' : 'i-lucide-rocket'"
-            @click="loadData(activeRange, true)"
-          >
-            {{ loading ? '抓取中…' : justFetched ? '已更新' : '抓取数据' }}
-          </Button>
         </div>
       </div>
 
@@ -1735,7 +1867,7 @@ onUnmounted(() => {
         </div>
       </Transition>
 
-      <!-- 首次加载骨架屏 ↔ 6 个核心 KPI 指标卡片 -->
+      <!-- 首次加载骨架屏 ↔ 6 个核心 KPI 指标卡片（仅非观测页或用户手动展开时显示，避免双层卡片堆叠） -->
       <Transition name="motion-tab" mode="out-in">
         <div
           v-if="loading && !dashboard"
@@ -2016,7 +2148,7 @@ onUnmounted(() => {
       </div>
       </Transition>
 
-      <!-- 暗座舱情境焦点条（正常态极简静默；异常/膨胀/池受限时主动浮出根因与一键动作） -->
+      <!-- 暗座舱情境焦点条 -->
       <Transition name="motion-banner">
       <div v-if="plainSummary" class="mb-2">
       <div class="overflow-hidden">
@@ -2109,6 +2241,15 @@ onUnmounted(() => {
               </span>
             </Tooltip>
           </template>
+          <button
+            v-if="activeTab === 'observability' && showExpandedKpi"
+            type="button"
+            class="apple-pressable inline-flex items-center gap-0.5 text-[10px] opacity-65 hover:opacity-100 bg-transparent border-0 cursor-pointer px-1 py-0.5"
+            @click="showExpandedKpi = false"
+          >
+            <span>收起</span>
+            <span class="i-lucide-chevron-up w-3 h-3" />
+          </button>
         </div>
       </div>
       </div>
@@ -2125,38 +2266,12 @@ onUnmounted(() => {
           <div v-if="loading" class="apple-progress-strip absolute top-0 left-0 right-0 z-20" />
         </Transition>
 
-        <!-- 一级导航：极简底线滑动 Tab（4 大心智场景）+ 右侧面板自选 -->
+        <!-- 一级导航：单行 5 席极简底线滑动 Tab（彻底删除多余的重复时间条和孤儿 sliders 按钮） -->
         <div
           class="flex items-center justify-between gap-2 px-3 pt-1 border-b"
           :class="isDark ? 'border-white/[0.07]' : 'border-slate-200/80'"
         >
           <UnderlineTabs v-model="activeSceneGroup" :options="visibleSceneOptions" />
-          <DropdownMenu align="end">
-            <template #trigger>
-              <Tooltip content="自定义显示面板">
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  icon="i-lucide-sliders-horizontal"
-                  class="!rounded-lg shrink-0 mb-1 opacity-70 hover:opacity-100"
-                />
-              </Tooltip>
-            </template>
-            <div class="px-2.5 py-1 text-[11px] font-semibold opacity-70">想看哪些面板</div>
-            <div
-              v-for="opt in chartTabOptions"
-              :key="opt.value"
-              class="flex items-center gap-2 px-2.5 py-1.5 text-xs cursor-pointer rounded-[6px] hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
-              @click="toggleTabVisibility(opt.value)"
-            >
-              <Checkbox
-                :model-value="isTabVisible(opt.value)"
-                @click.stop
-                @update:model-value="toggleTabVisibility(opt.value)"
-              />
-              <span>{{ opt.label }}</span>
-            </div>
-          </DropdownMenu>
         </div>
 
         <!-- 卡片主体：二级无框软胶囊子视图 + 右侧当前图表上下文控件 -->
@@ -2234,8 +2349,23 @@ onUnmounted(() => {
         <!-- 主视图内容区（刷新期间轻柔降透明，Tab 切换按左右方向感知滑入） -->
         <div class="transition-opacity duration-[140ms]" :class="loading && dashboard ? 'opacity-75' : 'opacity-100'">
         <Transition :name="tabTransitionName" mode="out-in">
+        <!-- Tab 0: 一体化观测总览（默认首页，支持近24h/单日小时曲线与近7天/近30天多日趋势自动联动） -->
+        <div v-if="activeTab === 'observability'" key="tab-observability">
+          <QoderObservabilityView
+            :histories="obsHistories"
+            :daily-series="dashboard?.dailySeries ?? []"
+            :is-multi-day="isObsMultiDay"
+            :heatmap="dashboard?.heatmap"
+            :window-label="obsWindowLabel"
+            :is-dark="isDark"
+            :currency="displayCurrency"
+            :number-unit="numberUnit"
+            :privacy-mode="privacyMode"
+          />
+        </div>
+
         <!-- Tab 1: 每日趋势图 -->
-        <div v-if="activeTab === 'daily'" key="tab-daily">
+        <div v-else-if="activeTab === 'daily'" key="tab-daily">
           <QoderTrendChart
             :points="dailyChartPoints"
             :rate-points="dailyRatePoints"
@@ -2502,11 +2632,13 @@ onUnmounted(() => {
           </Transition>
         </div>
 
-        <!-- Tab 4: 模型与来源统计 -->
+        <!-- Tab 4: 模型与来源决策驾驶舱 -->
         <div v-else-if="activeTab === 'today-model'" key="tab-today-model">
           <QoderModelRings
             :models="activeDaySnapshot?.modelStats ?? []"
             :sources="activeDaySnapshot?.sourceStats ?? []"
+            :compare-models="compareDaySnapshot?.modelStats ?? []"
+            :compare-sources="compareDaySnapshot?.sourceStats ?? []"
             :histories="activeDaySnapshot?.histories ?? []"
             :total-credits="activeDaySnapshot?.credits ?? 0"
             :total-tokens="activeDaySnapshot?.tokens ?? 0"
@@ -2514,6 +2646,9 @@ onUnmounted(() => {
             :number-unit="numberUnit"
             :display-currency="displayCurrency"
             :is-dark="isDark"
+            @filter-model="drillToModelFilter"
+            @filter-source="drillToSourceFilter"
+            @drill-session="drillToSession"
           />
         </div>
 

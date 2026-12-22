@@ -1,7 +1,14 @@
 import { storage } from 'wxt/utils/storage';
 import { chromeExtensionStorage } from '@/core/storage';
 
-export * from '@/core/storage';
+// unimport 只跟随 `export *` 的 specifier 做文件解析，不解析命名再导出。
+// 显式命名再导出可保留 '@' 别名，从机制上避免扫描到 utils/@/... 的解析警告。
+export {
+  useExtensionStorage,
+  type UseExtensionStorageOptions,
+  chromeExtensionStorage,
+  bindStoreToStorage,
+} from '@/core/storage';
 
 /**
  * WXT 强类型存储项定义

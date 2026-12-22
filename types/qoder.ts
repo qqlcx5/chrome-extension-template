@@ -13,6 +13,7 @@ export type TimeRangeKey =
 export type DayOffsetKey = 'today' | 'yesterday' | 'day-before';
 
 export type ChartTabKey =
+  | 'observability'
   | 'daily'
   | 'burndown'
   | 'today-detail'

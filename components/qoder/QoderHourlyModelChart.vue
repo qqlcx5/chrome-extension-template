@@ -277,7 +277,7 @@ function toggleModel(name: string) {
             :width="bar.barW"
             :height="seg.h"
             :fill="seg.color"
-            :opacity="hoverHour !== null && hoverHour !== bar.hour ? 0.68 : 1"
+            :style="{ opacity: hoverHour !== null && hoverHour !== bar.hour ? 0.68 : 1 }"
             rx="1.5"
             class="transition-opacity duration-[120ms]"
           />
