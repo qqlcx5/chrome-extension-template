@@ -148,17 +148,24 @@ export function countWorkdaysBetween(startMs: number, endMs: number): { workdays
   return { workdays, calendarDays };
 }
 
-async function fetchRecent3DaysHistories(dayStartHour = 0): Promise<QoderUsageHistoryItem[]> {
+async function fetchHistoriesByWindow(
+  rangeStartMs: number,
+  rangeEndMs: number,
+  dayStartHour = 0,
+  maxPages = 25,
+): Promise<QoderUsageHistoryItem[]> {
   const logicalNow = dayjs().subtract(dayStartHour, 'hour');
   const startOf3Days = logicalNow.subtract(2, 'day').startOf('day').add(dayStartHour, 'hour').valueOf();
   const endOfDay = dayjs().endOf('day').valueOf();
+  const fetchStart = Math.min(rangeStartMs, startOf3Days);
+  const fetchEnd = Math.max(rangeEndMs, endOfDay);
+
   const allItems: QoderUsageHistoryItem[] = [];
   let page = 1;
-  const maxPages = 15; // 最多拉取 1500 条近三日记录，兼顾速度与完整性
 
   while (page <= maxPages) {
     const res = await fetchQoderJson<QoderUsageHistoriesResponse>(
-      `/api/v1/me/usages/big_model_credits/histories?page=${page}&page_size=100&start_time=${startOf3Days}&end_time=${endOfDay}&order_by=begin_at&order=-1`,
+      `/api/v1/me/usages/big_model_credits/histories?page=${page}&page_size=100&start_time=${fetchStart}&end_time=${fetchEnd}&order_by=begin_at&order=-1`,
     );
     const items = res.data || [];
     allItems.push(...items);
@@ -475,7 +482,12 @@ export async function fetchQoderDashboard(
     fetchQoderJson<QoderDailyTrendResponse>(
       `/api/v1/me/cost-center/credits/daily-trend?userId=${encodeURIComponent(user.id)}&startTime=${startTime}&endTime=${endTime}&groupBy=all`,
     ),
-    fetchRecent3DaysHistories(dayStartHour),
+    fetchHistoriesByWindow(
+      startTime,
+      endTime,
+      dayStartHour,
+      range === '30d' || range === 'month' || range === 'last-month' || range === '60d' || range === '90d' ? 40 : 25,
+    ),
     options.includeHeatmap !== false
       ? fetchQoderJson<QoderHeatmapResponse>(
           `/api/v1/me/ai-conversations/credits-heatmap?userId=${encodeURIComponent(user.id)}&days=371`,
@@ -1085,6 +1097,17 @@ export async function fetchQoderDashboard(
 
   finops.advice = evaluateAdvice(buildRuleContext({ kpi, finops, analytics }, sreBurnSeverity));
 
+  const rangeHistories = recentHistories
+    .filter((h) => {
+      const ts = h.begin_at || h.time || 0;
+      return ts >= startTime && ts <= endTime;
+    })
+    .map((h) => ({
+      ...h,
+      isAnomaly: h.isAnomaly || (Number(h.credits) || 0) >= 25,
+      anomalyReason: h.anomalyReason || ((Number(h.credits) || 0) >= 25 ? `单次高消耗 (${Number(h.credits).toFixed(1)} cr)` : undefined),
+    }));
+
   return {
     fetchedAt: Date.now(),
     range,
@@ -1094,6 +1117,7 @@ export async function fetchQoderDashboard(
     dailySeries,
     burndownSeries,
     daySnapshots,
+    rangeHistories,
     todayHistories: histories,
     todayModelStats,
     todaySourceStats,

@@ -1,5 +1,6 @@
 import Dexie, { type Table } from 'dexie';
 
+import type { QoderUsageHistoryItem } from '@/types/qoder';
 import type { HighlightAnchor } from '@/utils/markdown/highlighter';
 
 export interface SavedArticle {
@@ -38,13 +39,23 @@ export function toCloneableRaw<T>(obj: T): T {
   }
 }
 
+export interface StoredQoderHistory extends QoderUsageHistoryItem {
+  userId: string;
+  timestamp: number;
+}
+
 export class ExtensionDatabase extends Dexie {
   articles!: Table<SavedArticle, number>;
+  qoderHistories!: Table<StoredQoderHistory, string>;
 
   constructor() {
     super('ExtensionDatabase');
     this.version(1).stores({
       articles: '++id, url, title, createdAt, *tags',
+    });
+    this.version(2).stores({
+      articles: '++id, url, title, createdAt, *tags',
+      qoderHistories: 'business_id, userId, timestamp, model_category, source, session_id, [userId+timestamp]',
     });
   }
 }

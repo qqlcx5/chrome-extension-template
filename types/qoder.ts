@@ -443,6 +443,8 @@ export interface QoderDashboardData {
   dailySeries: QoderDailyPoint[];
   burndownSeries: QoderBurndownPoint[];
   daySnapshots: Record<DayOffsetKey, QoderDaySnapshot>;
+  /** 所选时间范围（如 7d / 30d / 本周 / 本月）内的调用明细，用于多日模型与速度聚合 */
+  rangeHistories?: QoderUsageHistoryItem[];
   todayHistories: QoderUsageHistoryItem[];
   todayModelStats: QoderModelStat[];
   todaySourceStats: QoderSourceStat[];

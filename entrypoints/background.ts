@@ -1,6 +1,7 @@
 import { browser } from 'wxt/browser';
 import { onExtensionMessage } from '@/utils/messaging';
 import { db } from '@/services/db';
+import { upsertQoderHistories } from '@/services/qoderDb';
 import { evaluateBurnSeverity, fetchQoderDashboard, QoderAuthError } from '@/services/qoder';
 import { buildRuleContext, evaluateAdvice } from '@/services/qoderRules';
 import type { QoderAccountSnapshot, QoderAlertState, QoderDashboardData, QoderSavedCookie, QoderSettings, TimeRangeKey } from '@/types/qoder';
@@ -139,6 +140,15 @@ async function syncQoderDashboard(range: TimeRangeKey = '7d', includeHeatmap = t
   cacheMap[range] = data;
   cacheMap._latest = data;
   await browser.storage.local.set({ [QODER_CACHE_KEY]: cacheMap });
+
+  // 异步非阻塞增量归档当前区间及近 3 日调用明细至本地 IndexedDB
+  const allHistories = [
+    ...(data.rangeHistories ?? []),
+    ...(data.daySnapshots?.today?.histories ?? []),
+    ...(data.daySnapshots?.yesterday?.histories ?? []),
+    ...(data.daySnapshots?.['day-before']?.histories ?? []),
+  ];
+  upsertQoderHistories(data.user.id, allHistories).catch(() => {});
 
   // 按 userId 自动归档账号额度快照与登录态 Cookie（用于多账号对比与一键免密切换）
   const [accRes, cookieRes, currentCookies] = await Promise.all([
