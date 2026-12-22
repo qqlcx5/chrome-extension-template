@@ -173,7 +173,7 @@ function applyCustomDate() {
           :disabled="running || (blockedCount ?? 0) === 0"
           @click="emit('transition')"
         >
-          {{ running ? '处理中…' : `扭状态${(blockedCount ?? 0) > 0 ? ` (${blockedCount})` : ''}` }}
+          {{ running ? '处理中…' : `推进状态${(blockedCount ?? 0) > 0 ? ` (${blockedCount})` : ''}` }}
         </Button>
       </Tooltip>
 

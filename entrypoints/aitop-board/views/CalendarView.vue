@@ -103,6 +103,22 @@ const KIND_OPTIONS = [
 ];
 
 const WEEKDAY_OF = ['日', '一', '二', '三', '四', '五', '六'];
+const confirmingClear = ref(false);
+let clearTimer: ReturnType<typeof setTimeout> | null = null;
+
+function handleClearPlansClick() {
+  if (!confirmingClear.value) {
+    confirmingClear.value = true;
+    if (clearTimer) clearTimeout(clearTimer);
+    clearTimer = setTimeout(() => {
+      confirmingClear.value = false;
+    }, 3000);
+    return;
+  }
+  confirmingClear.value = false;
+  if (clearTimer) clearTimeout(clearTimer);
+  emit('clearPlans');
+}
 
 const periodLabel = computed(() =>
   view.value === 'week'
@@ -412,7 +428,7 @@ function onSelect(date: string, openDrawer = false) {
             :options="KIND_OPTIONS"
             @update:model-value="(v) => v && (kindFilter = v as 'all' | 'defect' | 'task')"
           />
-          <Tooltip content="有限产能平准排期（2 周滚动）：每天严格 ≤8h（缺陷 2h + 研发 6h），自动生成不重叠跨天区间">
+          <Tooltip content="有限产能 2 周均衡排期：每天严格 ≤8h（缺陷 2h + 研发 6h），自动生成不重叠跨天区间">
             <Button
               variant="secondary"
               size="sm"
@@ -420,21 +436,21 @@ function onSelect(date: string, openDrawer = false) {
               class="shrink-0 whitespace-nowrap !h-7 !rounded-lg !text-[11px]"
               @click="emit('planBySchedule')"
             >
-              平准排 2 周
+              2 周均衡排期
             </Button>
           </Tooltip>
-          <Tooltip content="清空当前所有排期（保留工时记录），一键重置干净日历">
+          <Tooltip content="清空当前所有排期（保留工时记录）">
             <Button
-              variant="ghost"
+              :variant="confirmingClear ? 'destructive' : 'ghost'"
               size="sm"
               icon="i-lucide-trash-2"
               class="shrink-0 whitespace-nowrap !h-7 !rounded-lg !px-2 !text-[11px] opacity-75 hover:!opacity-100"
-              @click="emit('clearPlans')"
+              @click="handleClearPlansClick"
             >
-              清空
+              {{ confirmingClear ? '确认清空?' : '清空' }}
             </Button>
           </Tooltip>
-          <Tooltip v-if="!popup" content="蒙特卡洛 1000 次概率试算：评估再接一个新插单大概哪天能交，并生成答复文案">
+          <Tooltip v-if="!popup" content="基于历史完成节奏模拟：评估再接一个新插单大概哪天能交，并生成答复文案">
             <Button
               variant="secondary"
               size="sm"
@@ -442,7 +458,7 @@ function onSelect(date: string, openDrawer = false) {
               class="shrink-0 whitespace-nowrap !h-7 !rounded-lg !text-[11px]"
               @click="emit('openInsertForecast')"
             >
-              插单试算
+              交付预测
             </Button>
           </Tooltip>
           <Tooltip content="按需叠加 1~4 位协作者的本周计划负载（默认收起，零噪音）">

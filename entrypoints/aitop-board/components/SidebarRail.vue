@@ -26,7 +26,7 @@ const emit = defineEmits<{
 
 const NAVS: Array<{ key: MainTab; label: string; icon: string }> = [
   { key: 'workspace', label: '工作台', icon: 'i-lucide-columns-3' },
-  { key: 'table', label: '表格工作台（Linear 全宽）', icon: 'i-lucide-table-2' },
+  { key: 'table', label: '表格视图（全宽）', icon: 'i-lucide-table-2' },
   { key: 'blueprint', label: '任务规划蓝图', icon: 'i-lucide-map' },
   { key: 'priority', label: '可视化排序图', icon: 'i-lucide-arrow-down-wide-narrow' },
   { key: 'calendar', label: '日历排期', icon: 'i-lucide-calendar-range' },
@@ -67,7 +67,7 @@ const NAVS: Array<{ key: MainTab; label: string; icon: string }> = [
         </button>
       </Tooltip>
 
-      <Tooltip :content="gapCount > 0 ? `工时对账与每日收工（${gapCount} 条待写回）` : '工时对账与每日收工'" side="right">
+      <Tooltip :content="gapCount > 0 ? `工时对账与收工（${gapCount} 条待写回）` : '工时对账与收工'" side="right">
         <button
           type="button"
           class="relative flex h-9 w-9 items-center justify-center rounded-xl transition-colors"

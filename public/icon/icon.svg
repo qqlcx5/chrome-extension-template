@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <!-- 主背景：深靛蓝 → 靛紫 → 紫罗兰斜向渐变 -->
+    <linearGradient id="bg-grad" x1="12" y1="8" x2="116" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4F46E5" />
+      <stop offset="52%" stop-color="#5B50EC" />
+      <stop offset="100%" stop-color="#7C3AED" />
+    </linearGradient>
+
+    <!-- 左上角柔和环境高光 -->
+    <radialGradient id="top-glow" cx="28%" cy="18%" r="65%">
+      <stop offset="0%" stop-color="#A5B4FC" stop-opacity="0.42" />
+      <stop offset="60%" stop-color="#818CF8" stop-opacity="0.08" />
+      <stop offset="100%" stop-color="#4338CA" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- 顶层叠板高光渐变 -->
+    <linearGradient id="layer-top" x1="28" y1="24" x2="100" y2="62" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#EEF2FF" />
+    </linearGradient>
+
+    <!-- 中层叠板青靛渐变 -->
+    <linearGradient id="layer-mid" x1="26" y1="54" x2="102" y2="82" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E0E7FF" stop-opacity="0.92" />
+      <stop offset="100%" stop-color="#C7D2FE" stop-opacity="0.80" />
+    </linearGradient>
+
+    <!-- 底层叠板半透渐变 -->
+    <linearGradient id="layer-bot" x1="26" y1="72" x2="102" y2="102" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#A5B4FC" stop-opacity="0.62" />
+      <stop offset="100%" stop-color="#818CF8" stop-opacity="0.46" />
+    </linearGradient>
+
+    <!-- 顶层叠板极轻微投影 -->
+    <filter id="shadow-top" x="-15%" y="-15%" width="130%" height="150%">
+      <feDropShadow dx="0" dy="4" stdDeviation="3.5" flood-color="#1E1B4B" flood-opacity="0.28" />
+    </filter>
+    <filter id="shadow-mid" x="-15%" y="-15%" width="130%" height="145%">
+      <feDropShadow dx="0" dy="3" stdDeviation="2.5" flood-color="#1E1B4B" flood-opacity="0.20" />
+    </filter>
+  </defs>
+
+  <!-- 圆角方圆形底板 (留 6px 外边距，与 macOS/Chrome 图标视觉大小对齐) -->
+  <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#bg-grad)" />
+  <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#top-glow)" />
+  <rect x="6.75" y="6.75" width="114.5" height="114.5" rx="27.25" fill="none" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="1.5" />
+
+  <!-- 底层：待办池 / 基础层 (Backlog) -->
+  <path
+    d="M30 76.5 L61.2 93.8 C63 94.8 65 94.8 66.8 93.8 L98 76.5 C100.3 75.2 100.3 71.8 98 70.5 L94.2 68.4 L66.8 83.6 C65 84.6 63 84.6 61.2 83.6 L33.8 68.4 L30 70.5 C27.7 71.8 27.7 75.2 30 76.5 Z"
+    fill="url(#layer-bot)"
+  />
+
+  <!-- 底层外描边厚度感 -->
+  <path
+    d="M28 74 C28 74.9 28.6 75.8 29.8 76.5 L61.2 93.8 C63 94.8 65 94.8 66.8 93.8 L98.2 76.5 C99.4 75.8 100 74.9 100 74 L100 79.8 C100 81.1 99.3 82.3 98.1 82.9 L66.8 100.2 C65 101.2 63 101.2 61.2 100.2 L29.9 82.9 C28.7 82.3 28 81.1 28 79.8 Z"
+    fill="#312E81"
+    fill-opacity="0.28"
+  />
+
+  <!-- 中层：排期进行层 (Schedule) -->
+  <g filter="url(#shadow-mid)">
+    <path
+      d="M29.8 60.2 L61.2 77.6 C63 78.6 65 78.6 66.8 77.6 L98.2 60.2 C100.6 58.9 100.6 55.4 98.2 54.1 L93.2 51.3 L66.8 65.9 C65 66.9 63 66.9 61.2 65.9 L34.8 51.3 L29.8 54.1 C27.4 55.4 27.4 58.9 29.8 60.2 Z"
+      fill="url(#layer-mid)"
+    />
+    <path
+      d="M28 57.6 L28 62.6 C28 63.9 28.7 65.1 29.9 65.7 L61.2 83 C63 84 65 84 66.8 83 L98.1 65.7 C99.3 65.1 100 63.9 100 62.6 L100 57.6 C100 58.6 99.4 59.5 98.2 60.2 L66.8 77.6 C65 78.6 63 78.6 61.2 77.6 L29.8 60.2 C28.6 59.5 28 58.6 28 57.6 Z"
+      fill="#C7D2FE"
+      fill-opacity="0.55"
+    />
+  </g>
+
+  <!-- 顶层：今日聚焦工作台 (Focus) -->
+  <g filter="url(#shadow-top)">
+    <path
+      d="M61.2 26.8 L29.8 44.1 C27.4 45.4 27.4 48.9 29.8 50.2 L61.2 67.5 C63 68.5 65 68.5 66.8 67.5 L98.2 50.2 C100.6 48.9 100.6 45.4 98.2 44.1 L66.8 26.8 C65 25.8 63 25.8 61.2 26.8 Z"
+      fill="url(#layer-top)"
+    />
+    <!-- 顶层微光切面，柔和渐变无硬接缝 -->
+    <path
+      d="M64 38.5 L77.5 46 L64 53.5 L50.5 46 Z"
+      fill="#6366F1"
+      fill-opacity="0.16"
+    />
+    <path
+      d="M64 41.2 L72.5 46 L64 50.8 L55.5 46 Z"
+      fill="#4F46E5"
+    />
+  </g>
+</svg>

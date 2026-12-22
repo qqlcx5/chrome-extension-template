@@ -56,7 +56,7 @@ async function copyReply() {
         <div>
           <DialogTitle class="flex items-center gap-2 text-sm font-semibold">
             <i class="i-lucide-dice-5 h-4 w-4 text-indigo-500" />
-            插单概率试算器（蒙特卡洛 1000 次仿真）
+            插单交付日预测（按历史节奏模拟）
           </DialogTitle>
           <DialogDescription class="mt-0.5 text-[11px] opacity-65">
             基于你近 45 天真实日均有效产出（{{ forecast.avgDailyThroughput }}h/天）与当前在排 {{ existingPlannedHours }}h 进行概率预测。

@@ -41,6 +41,8 @@ const draftPlanEnd = ref('');
 const draftPlanHours = ref('');
 const draftActualStart = ref('');
 const draftActualEnd = ref('');
+const confirmingClearDate = ref<string | null>(null);
+let clearDateTimer: ReturnType<typeof setTimeout> | null = null;
 
 function syncDraftsFromItem() {
   draftPlanStart.value = props.item.planStart ?? '';
@@ -50,7 +52,27 @@ function syncDraftsFromItem() {
   draftActualEnd.value = props.item.actualEnd ?? '';
 }
 
-watch(() => props.item, syncDraftsFromItem, { immediate: true, deep: true });
+watch(
+  () => props.item.objectId,
+  () => {
+    syncDraftsFromItem();
+    confirmingClearDate.value = null;
+  },
+  { immediate: true },
+);
+
+watch(
+  () => [
+    props.item.planStart,
+    props.item.planEnd,
+    props.item.planHours,
+    props.item.actualStart,
+    props.item.actualEnd,
+  ],
+  () => {
+    if (!datesDirty.value) syncDraftsFromItem();
+  },
+);
 
 const datesDirty = computed(() => {
   const curPlanH = props.item.planHours != null ? String(props.item.planHours) : '';
@@ -104,6 +126,20 @@ function submitDates() {
 const extraDate = ref(props.todayStr);
 const extraHours = ref('1');
 const showAddRow = ref(false);
+
+function handleClearDateClick(date: string) {
+  if (confirmingClearDate.value !== date) {
+    confirmingClearDate.value = date;
+    if (clearDateTimer) clearTimeout(clearDateTimer);
+    clearDateTimer = setTimeout(() => {
+      confirmingClearDate.value = null;
+    }, 3000);
+    return;
+  }
+  confirmingClearDate.value = null;
+  if (clearDateTimer) clearTimeout(clearDateTimer);
+  emit('clearDateHours', date);
+}
 
 const remoteByDate = computed(() => {
   const map = new Map<string, number>();
@@ -312,7 +348,7 @@ function submitExtraDate() {
             class="!h-6 !rounded-md !px-2 !text-[10.5px]"
             @click="emit('transition')"
           >
-            扭转完成
+            标记完成
           </Button>
           <Button
             variant="ghost"
@@ -413,7 +449,7 @@ function submitExtraDate() {
               class="!h-6 !border-amber-300 !bg-amber-50 !px-2 !text-[10px] !text-amber-700 dark:!border-amber-500/35 dark:!bg-amber-500/15 dark:!text-amber-300"
               @click="emit('transition')"
             >
-              先扭转→{{ requiredStatus ?? '处理中' }}
+              先推进→{{ requiredStatus ?? '处理中' }}
             </Button>
 
             <Tooltip
@@ -433,12 +469,23 @@ function submitExtraDate() {
 
             <Tooltip v-if="row.remote > 0" content="清除该日 AITOP 已登工时">
               <Button
+                v-if="confirmingClearDate === row.date"
+                variant="destructive"
+                size="sm"
+                class="!h-6 !rounded-md !px-1.5 !text-[10px]"
+                :disabled="row.writing"
+                @click="handleClearDateClick(row.date)"
+              >
+                确认清除?
+              </Button>
+              <Button
+                v-else
                 variant="ghost"
                 size="icon-sm"
                 icon="i-lucide-trash-2"
                 class="!h-6 !w-6 opacity-50 hover:!text-rose-500 hover:opacity-100"
                 :disabled="row.writing"
-                @click="emit('clearDateHours', row.date)"
+                @click="handleClearDateClick(row.date)"
               />
             </Tooltip>
           </div>

@@ -29,7 +29,7 @@ const recommendedAccountId = computed(() => {
 });
 const settings = ref<QoderSettings>({
   autoRefreshMinutes: 15,
-  badgeMode: 'today',
+  badgeMode: 'aitop-smart',
   dailyWarningThreshold: 8000,
   showFloatingOnQoder: true,
   currency: 'credits',
@@ -40,10 +40,16 @@ const settings = ref<QoderSettings>({
 });
 const toastVisible = ref(false);
 const toastMessage = ref('');
+const toastType = ref<'success' | 'info' | 'warning' | 'error'>('success');
+const confirmingRemoveId = ref<string | null>(null);
+let confirmRemoveTimer: ReturnType<typeof setTimeout> | null = null;
 
 const badgeOptions = [
-  { value: 'today', label: '当日消耗 Credits', icon: 'i-lucide-flame' },
-  { value: 'remaining', label: '有效剩余 Credits', icon: 'i-lucide-wallet' },
+  { value: 'aitop-smart', label: 'AITOP 智能（差异优先/待办）', icon: 'i-lucide-sparkles' },
+  { value: 'aitop-gap', label: 'AITOP 待写回工时差异', icon: 'i-lucide-scale' },
+  { value: 'aitop-todo', label: 'AITOP 今日待办数', icon: 'i-lucide-check-square' },
+  { value: 'today', label: 'Qoder 当日消耗 Credits', icon: 'i-lucide-flame' },
+  { value: 'remaining', label: 'Qoder 有效剩余 Credits', icon: 'i-lucide-wallet' },
   { value: 'off', label: '关闭角标', icon: 'i-lucide-bell-off' },
 ];
 
@@ -72,9 +78,9 @@ const numberUnitOptions = [
 ];
 
 const alertMultiplierOptions = [
-  { value: '2', label: '2σ（敏感）' },
-  { value: '3', label: '3σ（推荐）' },
-  { value: '5', label: '5σ（仅极端峰值）' },
+  { value: '2', label: '高（波动即提醒）' },
+  { value: '3', label: '标准（推荐）' },
+  { value: '5', label: '低（仅大幅飙升）' },
 ];
 
 const alertMultiplierStr = computed({
@@ -140,12 +146,13 @@ async function loadSettings() {
   } catch {}
 }
 
-function showToastMsg(msg: string) {
+function showToastMsg(msg: string, type: 'success' | 'info' | 'warning' | 'error' = 'success') {
   toastMessage.value = msg;
+  toastType.value = type;
   toastVisible.value = true;
   setTimeout(() => {
     toastVisible.value = false;
-  }, 2400);
+  }, type === 'error' || type === 'warning' ? 4000 : 2400);
 }
 
 async function handleSaveSession() {
@@ -154,9 +161,9 @@ async function handleSaveSession() {
     const res = await sendToBackground('qoder-save-account-session');
     if (res?.success) {
       await loadSettings();
-      showToastMsg(`已保存当前账号登录态（${res.cookieCount ?? 0} 条凭证）`);
+      showToastMsg(`已保存当前账号登录态（${res.cookieCount ?? 0} 条凭证）`, 'success');
     } else {
-      showToastMsg(res?.error || '保存失败，请确认已在浏览器登录 qoder.com');
+      showToastMsg(res?.error || '保存失败，请确认已在浏览器登录 qoder.com', 'error');
     }
   } finally {
     savingSession.value = false;
@@ -181,10 +188,10 @@ async function handleSwitchAccount(userId: string) {
     if (res?.success) {
       if (res.accounts) accounts.value = res.accounts;
       if (res.data?.user?.id) activeUserId.value = res.data.user.id;
-      showToastMsg(`已切换至 ${res.data?.user?.name || res.data?.user?.email}`);
+      showToastMsg(`已切换至 ${res.data?.user?.name || res.data?.user?.email}`, 'success');
     } else {
       await loadSettings();
-      showToastMsg(res?.error || '切换失败');
+      showToastMsg(res?.error || '切换失败', 'error');
     }
   } finally {
     switchingId.value = null;
@@ -192,10 +199,20 @@ async function handleSwitchAccount(userId: string) {
 }
 
 async function handleRemoveAccount(userId: string) {
+  if (confirmingRemoveId.value !== userId) {
+    confirmingRemoveId.value = userId;
+    if (confirmRemoveTimer) clearTimeout(confirmRemoveTimer);
+    confirmRemoveTimer = setTimeout(() => {
+      confirmingRemoveId.value = null;
+    }, 3000);
+    return;
+  }
+  confirmingRemoveId.value = null;
+  if (confirmRemoveTimer) clearTimeout(confirmRemoveTimer);
   const res = await sendToBackground('qoder-remove-account', { userId });
   if (res?.success) {
     accounts.value = res.accounts;
-    showToastMsg('已移除该账号快照与托管凭证');
+    showToastMsg('已移除该账号快照与托管凭证', 'info');
   }
 }
 
@@ -258,7 +275,7 @@ onUnmounted(() => {
     class="min-h-screen transition-colors"
     :class="isDark ? 'bg-[#100e24] text-slate-100' : 'bg-[#f4f5f9] text-slate-900'"
   >
-    <Toast :show="toastVisible" :message="toastMessage" type="success" />
+    <Toast :show="toastVisible" :message="toastMessage" :type="toastType" />
 
     <QoderDashboard mode="full" />
 
@@ -366,10 +383,21 @@ onUnmounted(() => {
                   切换
                 </Button>
                 <Button
+                  v-if="confirmingRemoveId === acc.userId"
+                  variant="destructive"
+                  size="sm"
+                  class="!h-6 !px-2 !text-[10px]"
+                  @click="handleRemoveAccount(acc.userId)"
+                >
+                  确认移除?
+                </Button>
+                <Button
+                  v-else
                   variant="ghost"
                   size="icon"
                   icon="i-lucide-trash-2"
-                  class="!h-6 !w-6 opacity-60 hover:opacity-100"
+                  title="移除该账号托管"
+                  class="!h-6 !w-6 opacity-60 hover:opacity-100 hover:text-rose-500"
                   @click="handleRemoveAccount(acc.userId)"
                 />
               </div>
@@ -420,6 +448,11 @@ onUnmounted(() => {
           <div class="space-y-1.5">
             <span class="opacity-75 block font-medium">扩展图标角标显示</span>
             <Select v-model="badgeStr" :options="badgeOptions" />
+            <div class="flex items-center gap-1.5 pt-0.5 text-[10px] opacity-65">
+              <span class="inline-block h-2 w-2 rounded-full bg-[#F59E0B]" />差异/预警
+              <span class="inline-block h-2 w-2 rounded-full bg-[#4F46E5] ml-1" />待办/正常
+              <span class="inline-block h-2 w-2 rounded-full bg-[#E11D48] ml-1" />超额告警
+            </div>
           </div>
 
           <div class="space-y-1.5">
@@ -454,11 +487,11 @@ onUnmounted(() => {
             <Switch v-model="settings.enableSmartAlerts" @update:model-value="saveSettings" />
           </div>
 
-          <div class="space-y-1.5">
-            <span class="opacity-75 block font-medium">速率告警灵敏度（σ 阈值）</span>
+          <div v-if="settings.enableSmartAlerts" class="space-y-1.5">
+            <span class="opacity-75 block font-medium">消耗异常提醒灵敏度</span>
             <Select v-model="alertMultiplierStr" :options="alertMultiplierOptions" />
             <p class="text-[11px] opacity-60">
-              基线取近两日同一钟点窗口的消耗中位数，15m 与 1h 双窗口同时越过该 σ 数才告警。
+              对比近两日同时段消耗水平，短时与小时双窗口同时异常时才提醒。
             </p>
           </div>
         </div>

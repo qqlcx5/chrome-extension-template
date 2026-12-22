@@ -1,7 +1,7 @@
 <script lang="ts" setup>
-import { computed, ref } from 'vue';
+import { computed } from 'vue';
 import dayjs from 'dayjs';
-import { Badge, Button, Input, Kbd, SegmentedControl, Tooltip } from '@/components/ui';
+import { Button, SegmentedControl, Tooltip } from '@/components/ui';
 
 export type MainTab = 'workspace' | 'table' | 'blueprint' | 'priority' | 'calendar' | 'insights';
 
@@ -41,23 +41,13 @@ const NAV_OPTIONS = computed(() =>
       ]
     : [
         { value: 'workspace', label: '工作台', icon: 'i-lucide-columns-3' },
-        { value: 'table', label: '表格工作台', icon: 'i-lucide-table-2' },
+        { value: 'table', label: '表格视图', icon: 'i-lucide-table-2' },
         { value: 'blueprint', label: '规划蓝图', icon: 'i-lucide-map' },
         { value: 'priority', label: '排序图', icon: 'i-lucide-arrow-down-wide-narrow' },
         { value: 'calendar', label: '日历排期', icon: 'i-lucide-calendar-days' },
         { value: 'insights', label: '洞察复盘', icon: 'i-lucide-bar-chart-3' },
       ],
 );
-
-const searchWrapRef = ref<HTMLElement | null>(null);
-
-function focusSearch() {
-  const el = searchWrapRef.value?.querySelector('input');
-  el?.focus();
-  el?.select();
-}
-
-defineExpose({ focusSearch });
 </script>
 
 <template>
@@ -81,24 +71,6 @@ defineExpose({ focusSearch });
         :options="NAV_OPTIONS"
         @update:model-value="(v) => v && emit('update:activeTab', v as MainTab)"
       />
-    </div>
-
-    <!-- Center: Global Search (with clean right padding so / badge never overlaps text) -->
-    <div v-if="activeTab === 'workspace'" ref="searchWrapRef" class="relative hidden max-w-[260px] flex-1 lg:block">
-      <Input
-        :model-value="searchQuery"
-        icon="i-lucide-search"
-        placeholder="搜索编号、标题、状态…"
-        clearable
-        class="!h-8 !rounded-lg !pr-7 !text-xs"
-        @update:model-value="emit('update:searchQuery', String($event ?? ''))"
-      />
-      <Kbd
-        v-if="!searchQuery"
-        class="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 !text-[10px] opacity-55"
-      >
-        /
-      </Kbd>
     </div>
 
     <!-- Right: Telemetry & Utilities -->

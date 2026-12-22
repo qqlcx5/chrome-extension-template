@@ -504,7 +504,7 @@ function onDropToSelected(e: DragEvent) {
               { label: '复制当日 Key 清单', icon: 'i-lucide-copy', onSelect: () => emit('copyDay', 'keys') },
               { label: '复制当日日报', icon: 'i-lucide-file-text', onSelect: () => emit('copyDay', 'report') },
               { label: '复制 AI 核查 Prompt', icon: 'i-lucide-sparkles', onSelect: () => emit('copyDay', 'ai') },
-              { label: '打开对账与收工台', icon: 'i-lucide-scale', onSelect: () => emit('openShutdown') },
+              { label: '打开工时对账与收工', icon: 'i-lucide-scale', onSelect: () => emit('openShutdown') },
             ]"
             align="end"
           >

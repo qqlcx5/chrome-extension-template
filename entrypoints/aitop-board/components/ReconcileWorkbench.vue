@@ -255,7 +255,7 @@ async function copyGitCmd() {
                 :disabled="batchRunning || writingAll"
                 @click="emit('batchTransitionAndWrite', statusBlockedRows)"
               >
-                {{ batchRunning ? '执行中…' : `一键扭状态并写回 (${statusBlockedRows.length})` }}
+                {{ batchRunning ? '执行中…' : `一键推进并写回 (${statusBlockedRows.length})` }}
               </Button>
             </div>
             <div class="space-y-1.5">
@@ -381,10 +381,10 @@ async function copyGitCmd() {
             <div class="mb-2 flex items-center justify-between gap-2">
               <span class="flex items-center gap-1.5 text-xs font-semibold text-amber-800 dark:text-amber-200">
                 <i class="i-lucide-bookmark-check h-3.5 w-3.5 text-amber-500" />
-                <span>歪斜锚点待归位 ({{ cockedItems.length }})</span>
+                <span>待续断点待恢复 ({{ cockedItems.length }})</span>
               </span>
               <Button v-if="cockedItems.length > 1" variant="secondary" size="sm" class="!h-6 !px-2 !text-[10px]" @click="emit('uncockAll')">
-                全部归位
+                全部恢复
               </Button>
             </div>
             <div class="space-y-1.5">
@@ -400,7 +400,7 @@ async function copyGitCmd() {
                 </div>
                 <div class="flex shrink-0 items-center gap-1">
                   <Button variant="ghost" size="sm" class="!h-6 !px-1.5 !text-[10px]" @click="emit('planTomorrow', c.objectId)">留明天</Button>
-                  <Button variant="secondary" size="sm" class="!h-6 !px-2 !text-[10px]" @click="emit('uncock', c.objectId)">归位</Button>
+                  <Button variant="secondary" size="sm" class="!h-6 !px-2 !text-[10px]" @click="emit('uncock', c.objectId)">恢复</Button>
                 </div>
               </div>
             </div>

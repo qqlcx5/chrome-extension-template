@@ -72,8 +72,8 @@ const COMMANDS: CmdAction[] = [
   },
   {
     id: 'tab-table',
-    label: '切换到「表格工作台」',
-    hint: 'Linear 全宽表格 + 滑出详情抽屉',
+    label: '切换到「表格视图」',
+    hint: '全宽表格 + 滑出详情抽屉',
     shortcut: 'Alt+2',
     icon: 'i-lucide-table-2',
     keywords: '表格 全宽 linear table 2',
@@ -112,16 +112,16 @@ const COMMANDS: CmdAction[] = [
   },
   {
     id: 'open-insert-forecast',
-    label: '打开「插单概率试算器」',
-    hint: '蒙特卡洛 1000 次仿真评估交付日期（全屏）',
+    label: '打开「插单交付日预测」',
+    hint: '按历史节奏模拟新插单交付日期（全屏）',
     shortcut: 'M C',
     icon: 'i-lucide-dice-5',
     keywords: '插单 试算 蒙特卡洛 forecast monte carlo',
   },
   {
     id: 'open-shutdown',
-    label: '每日收工与批量写回',
-    hint: '歪斜归位 / 补记未登工时 / 一键顺延 / 写回 AITOP',
+    label: '工时对账与收工',
+    hint: '清理断点 / 补记未登工时 / 一键顺延 / 写回 AITOP',
     shortcut: 'shutdown',
     icon: 'i-lucide-sunset',
     keywords: '收工 收口 下班 git commit 写回 shutdown',
@@ -144,7 +144,7 @@ const COMMANDS: CmdAction[] = [
   },
   {
     id: 'plan-fcs',
-    label: '平准排 2 周（Heijunka 7h+1h 缓冲）',
+    label: '2 周均衡排期（每天 7h + 1h 缓冲）',
     hint: '缺陷 2h + 研发 5h，留 1h 插单槽',
     shortcut: 'H P',
     icon: 'i-lucide-calendar-check',
@@ -153,7 +153,7 @@ const COMMANDS: CmdAction[] = [
   {
     id: 'fill-today',
     label: '补满今日容量',
-    hint: '按单脊柱优先级自动补齐今日剩余槽位',
+    hint: '按智能综合优先级自动补齐今日剩余槽位',
     shortcut: 'F T',
     icon: 'i-lucide-sparkles',
     keywords: '今天 补满 today fill',
@@ -268,7 +268,7 @@ const parsedMnemonic = computed<ParsedMnemonic | null>(() => {
     return {
       cmd: { type: 'cock', note },
       badge: 'COCK',
-      title: willCock ? '设为歪斜锚点（保留断点）' : '归位歪斜锚点',
+      title: willCock ? '标为待续断点（保留现场）' : '取消待续断点',
       preview: target ? (note ? `${targetTag} · 断点：${note}` : targetTag) : targetTag,
       icon: 'i-lucide-bookmark',
       requiresSelection: true,
@@ -280,7 +280,7 @@ const parsedMnemonic = computed<ParsedMnemonic | null>(() => {
     return {
       cmd: { type: 'shutdown' },
       badge: 'END',
-      title: '打开每日收工与批量写回',
+      title: '打开工时对账与收工',
       preview: '补记未登工时 · 一键顺延明天 · 批量写回 AITOP',
       icon: 'i-lucide-sunset',
       requiresSelection: false,

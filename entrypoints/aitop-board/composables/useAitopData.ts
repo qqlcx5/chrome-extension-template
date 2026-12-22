@@ -1,6 +1,8 @@
 import { computed, onUnmounted, ref } from 'vue';
 import dayjs from 'dayjs';
+import { browser } from 'wxt/browser';
 import type { AitopItem, AitopManHour, BoardState } from '@/types/aitop';
+import type { ToastOptions, ToastType } from './useToast';
 import {
   CACHE_TTL_MS,
   fetchItems,
@@ -16,7 +18,7 @@ import { isClosed } from '@/services/aitop/plan';
 
 export function useAitopData(
   state: BoardState,
-  showToast?: (msg: string, type?: 'success' | 'info' | 'warning' | 'error') => void,
+  showToast?: (msg: string, type?: ToastType, opts?: ToastOptions) => void,
 ) {
   // 0ms 同步首帧水合：打开扩展瞬间即刻渲染上次缓存，不闪空画面
   const bootstrap = loadCacheSync();
@@ -33,7 +35,20 @@ export function useAitopData(
   const tickTimer = setInterval(() => {
     nowTick.value = Date.now();
   }, 60_000);
-  onUnmounted(() => clearInterval(tickTimer));
+
+  // 监听 AITOP 登录态自动恢复：登录失效后用户在其他标签页登录成功，自动静默同步，无需回来手动重刷
+  function handleStorageChange(changes: Record<string, { oldValue?: unknown; newValue?: unknown }>, areaName: string) {
+    if (areaName !== 'local') return;
+    if (changes.aitop_session?.newValue && (error.value || items.value.length === 0) && !loading.value) {
+      void refresh({ silent: false });
+    }
+  }
+  browser.storage.onChanged.addListener(handleStorageChange);
+
+  onUnmounted(() => {
+    clearInterval(tickTimer);
+    browser.storage.onChanged.removeListener(handleStorageChange);
+  });
 
   const sourceLabel = computed(() =>
     source.value === 'page' ? '页面接口' : source.value === 'proxy' ? '本地代理' : '本地缓存',
@@ -176,6 +191,19 @@ export function useAitopData(
     }
 
     items.value = nextItems;
+    // 自动清理已完结且无未写回本地工时的残留排期，减少手动整理
+    for (const it of nextItems) {
+      if (!isClosed(it) || !state.plan[it.objectId]) continue;
+      const hasPendingLocal = Object.entries(state.logs).some(([d, per]) => {
+        const local = per[it.objectId] ?? 0;
+        if (local <= 0) return false;
+        const remote = it.manHours.find((m) => m.workDate === d)?.hours ?? 0;
+        return local !== remote;
+      });
+      if (!hasPendingLocal) {
+        delete state.plan[it.objectId];
+      }
+    }
     source.value = res.source;
     error.value = res.error ?? '';
     hoursAvailable.value = hoursOk;

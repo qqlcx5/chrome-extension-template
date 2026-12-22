@@ -335,7 +335,7 @@ function submit() {
           >
             <span class="flex items-center gap-1.5">
               <i class="i-lucide-file-text h-3.5 w-3.5" />
-              <span>展开完整 SBAR（可选）</span>
+              <span>展开完整交接说明（可选）</span>
             </span>
             <i
               class="h-3.5 w-3.5 transition-transform"

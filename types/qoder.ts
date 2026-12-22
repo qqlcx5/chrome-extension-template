@@ -484,9 +484,18 @@ export interface QoderAttribution {
   bySession: QoderAttributionItem[];
 }
 
+export type BadgeMode = 'aitop-smart' | 'aitop-gap' | 'aitop-todo' | 'today' | 'remaining' | 'off';
+
+export interface AitopBadgeSnapshot {
+  gapCount: number;
+  todoCount: number;
+  defectCount: number;
+  updatedAt: number;
+}
+
 export interface QoderSettings {
   autoRefreshMinutes: number;
-  badgeMode: 'today' | 'remaining' | 'off';
+  badgeMode: BadgeMode;
   dailyWarningThreshold: number;
   showFloatingOnQoder: boolean;
   currency: DisplayCurrency;

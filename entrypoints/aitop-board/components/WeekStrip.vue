@@ -137,7 +137,7 @@ function onDrop(d: string, e: DragEvent) {
             未完顺延
           </Button>
         </Tooltip>
-        <Tooltip v-if="!popup" content="蒙特卡洛 1000 次概率试算：评估新增插单的大概交付日">
+        <Tooltip v-if="!popup" content="基于历史完成节奏模拟，评估新增插单的大概交付日">
           <Button
             variant="secondary"
             size="sm"
@@ -145,7 +145,7 @@ function onDrop(d: string, e: DragEvent) {
             class="!h-6 !rounded-md !px-2 !text-[10.5px]"
             @click="emit('openInsertForecast')"
           >
-            插单试算
+            交付预测
           </Button>
         </Tooltip>
 

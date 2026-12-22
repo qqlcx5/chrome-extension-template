@@ -68,8 +68,15 @@ const DEFAULT_SETTINGS: BoardSettings = {
 };
 
 export async function loadSettings(): Promise<BoardSettings> {
-  const raw = await browser.storage.local.get(SETTINGS_KEY);
-  return { ...DEFAULT_SETTINGS, ...(raw[SETTINGS_KEY] as Partial<BoardSettings> | undefined) };
+  const raw = await browser.storage.local.get([SETTINGS_KEY, SESSION_KEY]);
+  const saved = raw[SETTINGS_KEY] as Partial<BoardSettings> | undefined;
+  const session = raw[SESSION_KEY] as AitopSession | undefined;
+  const inferredJobNum = !saved?.jobNum && session?.username ? session.username : undefined;
+  return {
+    ...DEFAULT_SETTINGS,
+    ...(inferredJobNum ? { jobNum: inferredJobNum } : {}),
+    ...saved,
+  };
 }
 
 export async function saveSettings(next: BoardSettings): Promise<void> {

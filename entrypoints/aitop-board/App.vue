@@ -144,7 +144,7 @@ function handleRestoreWebdav(payload: { data: WebDavBackupPayload; mode: 'merge'
 const isDark = useDark({ initialValue: 'light' });
 const toggleDark = useToggle(isDark);
 
-const { toast, showToast } = useToast();
+const { toast, showToast, triggerToastAction } = useToast();
 const data = useAitopData(state, showToast);
 const plan = useBoardPlan(state, data.items, showToast);
 const actions = useBoardActions({
@@ -199,12 +199,12 @@ function uncockItem(objectId: string) {
   if (!cockedStrips.isCocked(objectId)) return;
   cockedStrips.uncock(objectId);
   const item = plan.byId.value.get(objectId);
-  showToast(`已归位 ${item?.key ?? '歪斜锚点'}`, 'info');
+  showToast(`已取消断点 ${item?.key ?? ''}`, 'info');
 }
 
 function uncockAllItems() {
   cockedStrips.clearAllCocked();
-  showToast('已全部归位歪斜锚点', 'success');
+  showToast('已全部取消待续断点', 'success');
 }
 
 const repairBoardUrl = computed(() => {
@@ -461,8 +461,8 @@ function handleMnemonicCommand(cmd: MnemonicCommand) {
     } else {
       showToast(
         res.cocked
-          ? `已将 ${item.key} 设为歪斜锚点${cmd.note ? `（${cmd.note}）` : ''}`
-          : `已将 ${item.key} 归位`,
+          ? `已将 ${item.key} 标为待续断点${cmd.note ? `（${cmd.note}）` : ''}`
+          : `已取消 ${item.key} 待续断点`,
         'info',
       );
     }
@@ -569,6 +569,33 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
     if (h > 0) void actions.writeHours(entry.item.objectId, plan.selected.value, h);
   }
 });
+
+let badgeSyncTimer: ReturnType<typeof setTimeout> | null = null;
+watch(
+  () => ({
+    ready: data.items.value.length > 0 || data.syncedAt.value > 0,
+    gapCount: actions.gapCount.value,
+    todoCount: plan.todayEntries.value.length,
+    defectCount: plan.todayEntries.value.filter((e) => isDefect(e.item)).length,
+  }),
+  (snap) => {
+    if (!snap.ready || !browser.storage?.local) return;
+    if (badgeSyncTimer) clearTimeout(badgeSyncTimer);
+    badgeSyncTimer = setTimeout(() => {
+      void browser.storage.local
+        .set({
+          aitop_badge_snapshot: {
+            gapCount: snap.gapCount,
+            todoCount: snap.todoCount,
+            defectCount: snap.defectCount,
+            updatedAt: Date.now(),
+          },
+        })
+        .catch(() => {});
+    }, 300);
+  },
+  { immediate: true },
+);
 
 onMounted(async () => {
   void loadWebDavConfig().then((cfg) => {
@@ -1079,7 +1106,14 @@ onMounted(async () => {
           @notify="(msg, type) => showToast(msg, type)"
         />
 
-        <Toast :show="toast.show" :message="toast.message" :type="toast.type" :icon="TOAST_ICONS[toast.type]" />
+        <Toast
+          :show="toast.show"
+          :message="toast.message"
+          :type="toast.type"
+          :icon="TOAST_ICONS[toast.type]"
+          :action-label="toast.actionLabel"
+          @action="triggerToastAction"
+        />
       </div>
     </div>
   </TooltipProvider>

@@ -109,6 +109,29 @@ const severityVariant = computed(() =>
 
 const copiedForAi = ref(false);
 const copiedKey = ref(false);
+const confirmingClearRemote = ref(false);
+let clearRemoteTimer: ReturnType<typeof setTimeout> | null = null;
+
+function handleClearRemoteClick() {
+  if (!confirmingClearRemote.value) {
+    confirmingClearRemote.value = true;
+    if (clearRemoteTimer) clearTimeout(clearRemoteTimer);
+    clearRemoteTimer = setTimeout(() => {
+      confirmingClearRemote.value = false;
+    }, 3000);
+    return;
+  }
+  confirmingClearRemote.value = false;
+  if (clearRemoteTimer) clearTimeout(clearRemoteTimer);
+  emit('clearHours');
+}
+
+watch(
+  () => props.item?.objectId,
+  () => {
+    confirmingClearRemote.value = false;
+  },
+);
 
 async function copyItemKey(withTitle = false) {
   if (!props.item) return;
@@ -521,18 +544,19 @@ watch(
           :disabled="writing || localHours <= 0 || localHours === remoteHours || !writeCheck?.ok"
           @click="emit('write')"
         >
-          {{ writing ? '写回中…' : `写回 (${remoteHours}h)` }}
+          {{ writing ? '写回中…' : `写回 ${localHours}h` }}
         </Button>
 
         <Tooltip v-if="remoteHours > 0" :content="`清除 AITOP 在 ${selectedDate} 的已登工时记录`">
           <Button
-            variant="ghost"
+            :variant="confirmingClearRemote ? 'destructive' : 'ghost'"
             size="sm"
-            class="!h-7 !rounded-lg !px-1.5 !text-[11px] text-rose-600 hover:bg-rose-500/10 dark:text-rose-400"
+            class="!h-7 !rounded-lg !px-1.5 !text-[11px]"
+            :class="confirmingClearRemote ? '' : 'text-rose-600 hover:bg-rose-500/10 dark:text-rose-400'"
             :disabled="writing"
-            @click="emit('clearHours')"
+            @click="handleClearRemoteClick"
           >
-            清远端
+            {{ confirmingClearRemote ? '确认清除?' : '清远端' }}
           </Button>
         </Tooltip>
 

@@ -258,7 +258,7 @@ function onDragEnd() {
       <div class="flex shrink-0 items-center gap-1" draggable="false" @mousedown.stop @click.stop>
         <Tooltip
           v-if="showCock"
-          :content="cocked ? '已标记歪斜锚点（点击归位）' : '标记为歪斜锚点（保留断点，切回秒续）'"
+          :content="cocked ? '已标为待续断点（点击取消）' : '标为待续断点（保留现场，切回秒续）'"
         >
           <Button
             variant="ghost"
@@ -275,14 +275,14 @@ function onDragEnd() {
         </Tooltip>
         <!-- Backlog Mode -->
         <template v-if="mode === 'backlog'">
-          <Tooltip v-if="statusBlocked" content="当前状态不可登工时，点击直接扭转状态">
+          <Tooltip v-if="statusBlocked" content="当前状态不可登工时，点击推进状态">
             <Button
               variant="secondary"
               size="sm"
               class="!h-6 !rounded-md !border-amber-300/80 !bg-amber-50 !px-1.5 !text-[10px] !text-amber-700 hover:!bg-amber-100 dark:!border-amber-500/35 dark:!bg-amber-500/15 dark:!text-amber-300"
               @click="emit('transition')"
             >
-              扭转
+              推进状态
             </Button>
           </Tooltip>
 
@@ -290,7 +290,7 @@ function onDragEnd() {
             class="font-mono text-[10.5px] tabular-nums"
             :class="remaining === null ? 'text-amber-600/85 dark:text-amber-400/85' : 'opacity-65'"
           >
-            {{ remaining !== null ? `${remaining}h` : '无估' }}
+            {{ remaining !== null ? `${remaining}h` : '未估时' }}
           </span>
 
           <Tooltip :content="`排入${targetDateLabel ?? '选中日'}`">
@@ -326,14 +326,14 @@ function onDragEnd() {
 
         <!-- Active Mode -->
         <template v-else>
-          <Tooltip v-if="statusBlocked" content="当前状态不可登工时，点击扭转">
+          <Tooltip v-if="statusBlocked" content="当前状态不可登工时，点击推进状态">
             <Button
               variant="secondary"
               size="sm"
               class="!h-6 !rounded-md !border-amber-300/80 !bg-amber-50 !px-1.5 !text-[10px] !text-amber-700 dark:!border-amber-500/35 dark:!bg-amber-500/15 dark:!text-amber-300"
               @click="emit('transition')"
             >
-              扭状态
+              推进状态
             </Button>
           </Tooltip>
 
@@ -341,7 +341,8 @@ function onDragEnd() {
           <div class="flex items-center rounded-md border border-slate-200/80 bg-slate-50/90 dark:border-white/[0.1] dark:bg-white/[0.04]">
             <button
               type="button"
-              class="px-1 py-0.5 font-mono text-[10px] opacity-65 hover:text-indigo-600 hover:opacity-100"
+              :disabled="(localHours ?? 0) <= 0"
+              class="px-1 py-0.5 font-mono text-[10px] opacity-65 hover:text-indigo-600 hover:opacity-100 disabled:pointer-events-none disabled:opacity-25"
               title="减 0.5h"
               @click="emit('log', -0.5)"
             >
@@ -384,7 +385,7 @@ function onDragEnd() {
               variant="ghost"
               size="icon-sm"
               icon="i-lucide-calendar-arrow-up"
-              class="!h-6 !w-6 opacity-55 transition-opacity group-hover:opacity-90 hover:!opacity-100"
+              class="!h-6 !w-6 opacity-0 transition-opacity group-hover:opacity-75 hover:!opacity-100"
               @click="emit('postpone')"
             />
           </Tooltip>
@@ -394,7 +395,7 @@ function onDragEnd() {
               variant="ghost"
               size="icon-sm"
               icon="i-lucide-x"
-              class="!h-6 !w-6 opacity-55 transition-opacity group-hover:opacity-90 hover:!text-rose-500 hover:!opacity-100"
+              class="!h-6 !w-6 opacity-0 transition-opacity group-hover:opacity-75 hover:!text-rose-500 hover:!opacity-100"
               @click="emit('unplan')"
             />
           </Tooltip>

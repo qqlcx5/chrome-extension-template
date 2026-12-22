@@ -1,5 +1,6 @@
 import { computed, getCurrentScope, onScopeDispose, ref, type Ref } from 'vue';
 import dayjs from 'dayjs';
+import type { ToastOptions, ToastType } from './useToast';
 import type { AitopItem, BoardState, DayItem, Handoff, PlanEntry, Priority, TriageAnswers } from '@/types/aitop';
 import {
   baselineWeeklyHours,
@@ -551,7 +552,7 @@ export function previewGhostSchedule(params: {
 export function useBoardPlan(
   state: BoardState,
   items: Ref<AitopItem[]>,
-  showToast: (msg: string, type?: 'success' | 'info' | 'warning' | 'error') => void,
+  showToast: (msg: string, type?: ToastType, opts?: ToastOptions) => void,
 ) {
   // === 跨午夜响应式日期：60s 定时轮询 + visibilitychange 自动刷新 ===
   const todayStrRef = ref(today());
@@ -1164,10 +1165,18 @@ export function useBoardPlan(
   }
 
   function unplan(objectId: string) {
-    if (!state.plan[objectId]) return;
+    const prev = state.plan[objectId];
+    if (!prev) return;
+    const snapshot: PlanEntry = { ...prev };
     const item = byId.value.get(objectId);
     delete state.plan[objectId];
-    showToast(`已将 ${item?.key ?? '事项'} 移出排期`, 'info');
+    showToast(`已将 ${item?.key ?? '事项'} 移出排期`, 'info', {
+      actionLabel: '撤销',
+      onAction: () => {
+        state.plan[objectId] = snapshot;
+        showToast(`已恢复 ${item?.key ?? '事项'} 排期`, 'success');
+      },
+    });
   }
 
   function restore(objectId: string) {
@@ -1215,23 +1224,32 @@ export function useBoardPlan(
     }
     showToast(
       added
-        ? `按单脊柱优先级补了 ${added} 条，今日排到 ${planned}h（预留 ${GOAL.interruptBufferHours}h 插单缓冲）`
+        ? `按智能综合优先级补了 ${added} 条，今日排到 ${planned}h（预留 ${GOAL.interruptBufferHours}h 插单缓冲）`
         : `今天已达 ${GOAL.dailyPlannableHours}h 排期上限（预留 ${GOAL.interruptBufferHours}h 缓冲），或没有可排事项`,
       added ? 'success' : 'info',
     );
   }
 
-  /** 清空所有当前排期（保留本地工时记录与交接单备注），3 秒恢复干净日历 */
+  /** 清空所有当前排期（保留本地工时记录与交接单备注），支持撤销恢复 */
   function clearAllPlans() {
-    const count = Object.keys(state.plan).length;
+    const entries = Object.entries(state.plan);
+    const count = entries.length;
     if (!count) {
       showToast('当前没有任何排期记录', 'info');
       return;
     }
-    for (const key of Object.keys(state.plan)) {
+    const snapshot: Record<string, PlanEntry> = {};
+    for (const [key, val] of entries) {
+      snapshot[key] = { ...val };
       delete state.plan[key];
     }
-    showToast(`已清空 ${count} 条排期，日历已重置`, 'info');
+    showToast(`已清空 ${count} 条排期`, 'info', {
+      actionLabel: '撤销',
+      onAction: () => {
+        Object.assign(state.plan, snapshot);
+        showToast(`已恢复 ${count} 条排期`, 'success');
+      },
+    });
   }
 
   /**
@@ -1309,7 +1327,7 @@ export function useBoardPlan(
 
     const total = defectPlanned + taskPlanned;
     showToast(
-      `已按 Heijunka 平准排期 2 周：共 ${total} 条（缺陷 ${defectPlanned} / 任务 ${taskPlanned}），每天 ≤ ${GOAL.dailyPlannableHours}h + ${GOAL.interruptBufferHours}h 插单缓冲`,
+      `已完成 2 周均衡排期：共 ${total} 条（缺陷 ${defectPlanned} / 任务 ${taskPlanned}），每天 ≤ ${GOAL.dailyPlannableHours}h + ${GOAL.interruptBufferHours}h 插单缓冲`,
       'success',
     );
   }
@@ -1362,14 +1380,26 @@ export function useBoardPlan(
 
   function batchUnplan(objectIds: readonly string[]) {
     if (!objectIds.length) return;
-    let count = 0;
+    const snapshot: Array<[string, PlanEntry]> = [];
     for (const id of objectIds) {
-      if (!state.plan[id]) continue;
+      const prev = state.plan[id];
+      if (!prev) continue;
+      snapshot.push([id, { ...prev }]);
       delete state.plan[id];
-      count++;
     }
-    if (count > 0) showToast(`已将 ${count} 条事项移出排期`, 'info');
-    else showToast('选中项里暂无已排期事项', 'info');
+    if (snapshot.length > 0) {
+      showToast(`已将 ${snapshot.length} 条事项移出排期`, 'info', {
+        actionLabel: '撤销',
+        onAction: () => {
+          for (const [id, entry] of snapshot) {
+            state.plan[id] = entry;
+          }
+          showToast(`已恢复 ${snapshot.length} 条排期`, 'success');
+        },
+      });
+    } else {
+      showToast('选中项里暂无已排期事项', 'info');
+    }
   }
 
   function batchSnooze(objectIds: readonly string[], snooze: boolean) {

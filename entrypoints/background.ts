@@ -3,17 +3,28 @@ import { onExtensionMessage } from '@/utils/messaging';
 import { db } from '@/services/db';
 import { evaluateBurnSeverity, fetchQoderDashboard, QoderAuthError } from '@/services/qoder';
 import { buildRuleContext, evaluateAdvice } from '@/services/qoderRules';
-import type { QoderAccountSnapshot, QoderAlertState, QoderDashboardData, QoderSavedCookie, QoderSettings, TimeRangeKey } from '@/types/qoder';
+import type { AitopBadgeSnapshot, QoderAccountSnapshot, QoderAlertState, QoderDashboardData, QoderSavedCookie, QoderSettings, TimeRangeKey } from '@/types/qoder';
 
 const QODER_CACHE_KEY = 'qoder_dashboard_cache';
 const QODER_SETTINGS_KEY = 'qoder_settings';
 const QODER_ACCOUNTS_KEY = 'qoder_account_snapshots';
 const QODER_COOKIES_KEY = 'qoder_account_cookies';
 const QODER_ALERT_KEY = 'qoder_active_alert';
+const AITOP_BADGE_KEY = 'aitop_badge_snapshot';
+const BADGE_MIGRATED_KEY = 'aitop_badge_migrated_v1';
+
+const BADGE_COLORS = {
+  indigo: '#4F46E5',  // 常规待办 / 主品牌色
+  amber: '#F59E0B',   // 待写回差异 / 警告
+  rose: '#E11D48',    // 超额 / 严重告警
+  emerald: '#10B981', // 操作成功瞬时反馈
+} as const;
+
+let badgeFlashTimer: ReturnType<typeof setTimeout> | null = null;
 
 const DEFAULT_QODER_SETTINGS: QoderSettings = {
   autoRefreshMinutes: 15,
-  badgeMode: 'today',
+  badgeMode: 'aitop-smart',
   dailyWarningThreshold: 8000,
   showFloatingOnQoder: true,
   currency: 'credits',
@@ -30,19 +41,111 @@ function formatBadgeText(val: number): string {
   return String(Math.round(val));
 }
 
-async function getQoderSettings(): Promise<QoderSettings> {
-  const res = await browser.storage.local.get(QODER_SETTINGS_KEY);
-  return { ...DEFAULT_QODER_SETTINGS, ...(res[QODER_SETTINGS_KEY] || {}) };
+function formatCountBadge(count: number): string {
+  if (!Number.isFinite(count) || count <= 0) return '';
+  return count > 99 ? '99+' : String(Math.round(count));
 }
 
-async function updateQoderBadge(data: QoderDashboardData, settings: QoderSettings) {
+async function applyActionBadge(text: string, color: string, title?: string) {
+  await browser.action.setBadgeText({ text });
+  if (text) {
+    await browser.action.setBadgeBackgroundColor({ color });
+    const actionAny = browser.action as unknown as { setBadgeTextColor?: (d: { color: string }) => Promise<void> };
+    if (typeof actionAny.setBadgeTextColor === 'function') {
+      await actionAny.setBadgeTextColor({ color: '#FFFFFF' }).catch(() => {});
+    }
+  }
+  if (title) {
+    await browser.action.setTitle({ title }).catch(() => {});
+  }
+}
+
+async function getQoderSettings(): Promise<QoderSettings> {
+  const res = await browser.storage.local.get([QODER_SETTINGS_KEY, BADGE_MIGRATED_KEY]);
+  const stored = (res[QODER_SETTINGS_KEY] || {}) as Partial<QoderSettings>;
+  const merged: QoderSettings = { ...DEFAULT_QODER_SETTINGS, ...stored };
+  if (!res[BADGE_MIGRATED_KEY]) {
+    if (stored.badgeMode === 'today') {
+      merged.badgeMode = 'aitop-smart';
+      await browser.storage.local.set({ [QODER_SETTINGS_KEY]: merged, [BADGE_MIGRATED_KEY]: true });
+    } else {
+      await browser.storage.local.set({ [BADGE_MIGRATED_KEY]: true });
+    }
+  }
+  return merged;
+}
+
+async function getAitopBadgeSnapshot(): Promise<AitopBadgeSnapshot> {
+  const res = await browser.storage.local.get(AITOP_BADGE_KEY);
+  const raw = res[AITOP_BADGE_KEY] as Partial<AitopBadgeSnapshot> | undefined;
+  return {
+    gapCount: Number(raw?.gapCount) || 0,
+    todoCount: Number(raw?.todoCount) || 0,
+    defectCount: Number(raw?.defectCount) || 0,
+    updatedAt: Number(raw?.updatedAt) || 0,
+  };
+}
+
+async function renderCurrentBadge(qoderOverride?: QoderDashboardData, settingsOverride?: QoderSettings) {
   try {
-    if (settings.badgeMode === 'off') {
-      await browser.action.setBadgeText({ text: '' });
+    if (badgeFlashTimer) return;
+    const settings = settingsOverride ?? (await getQoderSettings());
+    const mode = settings.badgeMode ?? 'aitop-smart';
+
+    if (mode === 'off') {
+      await applyActionBadge('', BADGE_COLORS.indigo, 'AITOP 研发工作台');
+      return;
+    }
+
+    if (mode === 'aitop-smart' || mode === 'aitop-gap' || mode === 'aitop-todo') {
+      const snap = await getAitopBadgeSnapshot();
+      if (mode === 'aitop-smart') {
+        if (snap.gapCount > 0) {
+          await applyActionBadge(
+            formatCountBadge(snap.gapCount),
+            BADGE_COLORS.amber,
+            `AITOP 研发工作台 · ${snap.gapCount} 条待写回工时差异`,
+          );
+        } else if (snap.todoCount > 0) {
+          await applyActionBadge(
+            formatCountBadge(snap.todoCount),
+            BADGE_COLORS.indigo,
+            `AITOP 研发工作台 · 今日 ${snap.todoCount} 项待办${snap.defectCount > 0 ? `（含 ${snap.defectCount} 缺陷）` : ''}`,
+          );
+        } else {
+          await applyActionBadge('', BADGE_COLORS.indigo, 'AITOP 研发工作台 · 当前清爽无待办');
+        }
+        return;
+      }
+      if (mode === 'aitop-gap') {
+        await applyActionBadge(
+          formatCountBadge(snap.gapCount),
+          BADGE_COLORS.amber,
+          snap.gapCount > 0 ? `AITOP 研发工作台 · ${snap.gapCount} 条待写回工时差异` : 'AITOP 研发工作台 · 工时已对齐',
+        );
+        return;
+      }
+      await applyActionBadge(
+        formatCountBadge(snap.todoCount),
+        BADGE_COLORS.indigo,
+        snap.todoCount > 0 ? `AITOP 研发工作台 · 今日 ${snap.todoCount} 项待办` : 'AITOP 研发工作台 · 今日无待办',
+      );
+      return;
+    }
+
+    // Qoder 消耗 / 剩余模式
+    let data = qoderOverride;
+    if (!data) {
+      const cacheRes = await browser.storage.local.get(QODER_CACHE_KEY);
+      const cacheMap = (cacheRes[QODER_CACHE_KEY] || {}) as Record<string, QoderDashboardData>;
+      data = cacheMap._latest;
+    }
+    if (!data) {
+      await applyActionBadge('', BADGE_COLORS.indigo, 'AITOP 研发工作台 · Qoder 待同步');
       return;
     }
     const val =
-      settings.badgeMode === 'remaining'
+      mode === 'remaining'
         ? data.kpi.effectiveRemainingCredits ?? data.kpi.remainingCredits
         : data.kpi.todayCredits;
     const text = formatBadgeText(val);
@@ -58,13 +161,32 @@ async function updateQoderBadge(data: QoderDashboardData, settings: QoderSetting
       (data.kpi.orgPool?.usage_percentage ?? 0) >= 85 ||
       data.kpi.burnRate >= 1.1 ||
       sev === 'slow';
-    await browser.action.setBadgeText({ text });
-    await browser.action.setBadgeBackgroundColor({
-      color: isCritical ? '#F43F5E' : isWarning ? '#F59E0B' : '#6366F1',
-    });
+    const color = isCritical ? BADGE_COLORS.rose : isWarning ? BADGE_COLORS.amber : BADGE_COLORS.indigo;
+    const label = mode === 'remaining' ? `Qoder 剩余 ${text}` : `Qoder 今日 ${text}`;
+    await applyActionBadge(text, color, `AITOP 研发工作台 · ${label}`);
   } catch (e) {
     console.warn('[Background] setBadge failed:', e);
   }
+}
+
+async function flashBadge(text: string, color: string, durationMs = 2000) {
+  try {
+    if (badgeFlashTimer) {
+      clearTimeout(badgeFlashTimer);
+      badgeFlashTimer = null;
+    }
+    await applyActionBadge(text, color);
+    badgeFlashTimer = setTimeout(() => {
+      badgeFlashTimer = null;
+      void renderCurrentBadge();
+    }, durationMs);
+  } catch (e) {
+    console.warn('[Background] flashBadge failed:', e);
+  }
+}
+
+async function updateQoderBadge(data: QoderDashboardData, settings: QoderSettings) {
+  await renderCurrentBadge(data, settings);
 }
 
 async function captureQoderCookies(): Promise<QoderSavedCookie[]> {
@@ -331,7 +453,17 @@ export default defineBackground(() => {
       });
     }
     syncQoderDashboard('week', true).catch(() => {});
+    void renderCurrentBadge();
   });
+
+  // 监听 AITOP 角标快照与偏好变更，自动刷新角标（Service Worker 唤醒也能即时生效）
+  browser.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName !== 'local') return;
+    if (changes[AITOP_BADGE_KEY] || changes[QODER_SETTINGS_KEY]) {
+      void renderCurrentBadge();
+    }
+  });
+  void renderCurrentBadge();
 
   // 2. 右键菜单交互调度
   browser.contextMenus.onClicked.addListener(async (info, tab) => {
@@ -355,11 +487,7 @@ export default defineBackground(() => {
             createdAt: Date.now(),
             tags: ['右键抓取'],
           });
-          await browser.action.setBadgeText({ text: '✓' });
-          await browser.action.setBadgeBackgroundColor({ color: '#34C759' });
-          setTimeout(() => {
-            browser.action.setBadgeText({ text: '' });
-          }, 2000);
+          await flashBadge('✓', BADGE_COLORS.emerald, 2000);
         } catch (e) {
           console.error('[Background] Failed to save article from context menu:', e);
         }
@@ -385,11 +513,7 @@ export default defineBackground(() => {
           createdAt: Date.now(),
           tags: ['快捷键'],
         });
-        await browser.action.setBadgeText({ text: 'OK' });
-        await browser.action.setBadgeBackgroundColor({ color: '#007AFF' });
-        setTimeout(() => {
-          browser.action.setBadgeText({ text: '' });
-        }, 2000);
+        await flashBadge('OK', BADGE_COLORS.indigo, 2000);
       }
     }
   });
@@ -458,10 +582,7 @@ export default defineBackground(() => {
     }
     const cacheRes = await browser.storage.local.get(QODER_CACHE_KEY);
     const cacheMap = (cacheRes[QODER_CACHE_KEY] || {}) as Record<string, QoderDashboardData>;
-    const latest = cacheMap._latest;
-    if (latest) {
-      await updateQoderBadge(latest, next);
-    }
+    await renderCurrentBadge(cacheMap._latest, next);
     return { success: true, settings: next };
   });
 
@@ -639,10 +760,7 @@ export default defineBackground(() => {
 
   onExtensionMessage('SET_BADGE', async (data) => {
     try {
-      await browser.action.setBadgeText({ text: data.text });
-      if (data.color) {
-        await browser.action.setBadgeBackgroundColor({ color: data.color });
-      }
+      await applyActionBadge(data.text, data.color || BADGE_COLORS.indigo);
       return { success: true };
     } catch {
       return { success: false };

@@ -58,6 +58,8 @@ const dav = reactive<WebDavConfig>({ ...DEFAULT_WEBDAV_CONFIG });
 const showPassword = ref(false);
 const busy = ref<'test' | 'upload' | 'merge' | 'overwrite' | ''>('');
 const feedback = ref<{ ok: boolean; text: string } | null>(null);
+const confirmingOverwrite = ref(false);
+let overwriteTimer: ReturnType<typeof setTimeout> | null = null;
 
 const localStats = computed(() => ({
   plans: Object.keys(props.boardState.plan).length,
@@ -76,6 +78,7 @@ watch(
     form.workspaceName = props.settings.workspaceName;
     Object.assign(dav, DEFAULT_WEBDAV_CONFIG, props.webdavConfig);
     feedback.value = null;
+    confirmingOverwrite.value = false;
   },
 );
 
@@ -142,6 +145,16 @@ async function handleUpload() {
 }
 
 async function handleRestore(mode: 'merge' | 'overwrite') {
+  if (mode === 'overwrite' && !confirmingOverwrite.value) {
+    confirmingOverwrite.value = true;
+    if (overwriteTimer) clearTimeout(overwriteTimer);
+    overwriteTimer = setTimeout(() => {
+      confirmingOverwrite.value = false;
+    }, 3500);
+    return;
+  }
+  confirmingOverwrite.value = false;
+  if (overwriteTimer) clearTimeout(overwriteTimer);
   busy.value = mode;
   feedback.value = null;
   const cfg = await persistDavConfig({ enabled: true });
@@ -188,7 +201,7 @@ async function submit() {
         <div>
           <DialogTitle class="text-sm font-semibold">设置与云端备份</DialogTitle>
           <DialogDescription class="mt-0.5 text-[11px] opacity-60">
-            配置 AITOP 数据源，或通过 WebDAV 同步排期、工时、SBAR 交接单与置顶锁
+            配置 AITOP 数据源，或通过 WebDAV 同步排期、工时、断点交接与置顶锁
           </DialogDescription>
         </div>
         <DialogClose as-child>
@@ -334,14 +347,21 @@ async function submit() {
             {{ busy === 'merge' ? '拉取合并中…' : '从云端合并恢复' }}
           </Button>
           <Button
-            variant="outline"
+            :variant="confirmingOverwrite ? 'destructive' : 'outline'"
             size="sm"
             icon="i-lucide-cloud-download"
             class="!h-8 !rounded-lg !text-xs"
+            :class="confirmingOverwrite ? '' : 'text-rose-600 border-rose-200 hover:bg-rose-50 dark:text-rose-300 dark:border-rose-500/30 dark:hover:bg-rose-500/15'"
             :disabled="!dav.url.trim() || !!busy"
             @click="handleRestore('overwrite')"
           >
-            {{ busy === 'overwrite' ? '拉取覆盖中…' : '从云端覆盖恢复' }}
+            {{
+              busy === 'overwrite'
+                ? '拉取覆盖中…'
+                : confirmingOverwrite
+                  ? '再次点击确认覆盖本地'
+                  : '从云端覆盖恢复'
+            }}
           </Button>
         </div>
       </div>
