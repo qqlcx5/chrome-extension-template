@@ -1,0 +1,2253 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>AITOP Tab 工作台 · 重设计交互原型 v3</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --surface: #ffffff;
+    --surface-subtle: #f9fafb;
+    --surface-hover: #f3f5f8;
+    --surface-active: #eef2ff;
+    --border: #e5e7eb;
+    --border-subtle: #eef0f3;
+    --text: #111827;
+    --text-secondary: #4b5563;
+    --text-muted: #6b7280;
+    --text-faint: #9ca3af;
+    --accent: #4f46e5;
+    --accent-hover: #4338ca;
+    --accent-soft: #eef2ff;
+    --accent-border: #c7d2fe;
+    --ok: #059669;
+    --ok-soft: #ecfdf5;
+    --ok-border: #a7f3d0;
+    --warn: #d97706;
+    --warn-soft: #fffbeb;
+    --warn-border: #fde68a;
+    --info: #2563eb;
+    --info-soft: #eff6ff;
+    --info-border: #bfdbfe;
+    --danger: #e11d48;
+    --danger-soft: #fff1f2;
+    --danger-border: #fecdd3;
+    --shadow-sm: 0 1px 2px rgba(17, 24, 39, 0.05);
+    --shadow-md: 0 8px 24px -8px rgba(17, 24, 39, 0.14), 0 2px 6px rgba(17, 24, 39, 0.06);
+    --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  }
+
+  [data-theme="dark"] {
+    --bg: #0c0d12;
+    --surface: #14161e;
+    --surface-subtle: #181a24;
+    --surface-hover: #1e212d;
+    --surface-active: rgba(99, 102, 241, 0.16);
+    --border: rgba(255, 255, 255, 0.09);
+    --border-subtle: rgba(255, 255, 255, 0.05);
+    --text: #f3f4f6;
+    --text-secondary: #cbd5e1;
+    --text-muted: #94a3b8;
+    --text-faint: #64748b;
+    --accent: #818cf8;
+    --accent-hover: #a5b4fc;
+    --accent-soft: rgba(99, 102, 241, 0.16);
+    --accent-border: rgba(129, 140, 248, 0.35);
+    --ok: #34d399;
+    --ok-soft: rgba(16, 185, 129, 0.14);
+    --ok-border: rgba(52, 211, 153, 0.3);
+    --warn: #fbbf24;
+    --warn-soft: rgba(245, 158, 11, 0.14);
+    --warn-border: rgba(251, 191, 36, 0.3);
+    --info: #60a5fa;
+    --info-soft: rgba(59, 130, 246, 0.14);
+    --info-border: rgba(96, 165, 250, 0.3);
+    --danger: #fb7185;
+    --danger-soft: rgba(244, 63, 94, 0.14);
+    --danger-border: rgba(251, 113, 133, 0.3);
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+    --shadow-md: 0 12px 32px -8px rgba(0, 0, 0, 0.65);
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 13px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+    font-variant-numeric: tabular-nums;
+  }
+
+  button, input, select {
+    font-family: inherit;
+    font-size: inherit;
+    color: inherit;
+  }
+
+  button { cursor: pointer; }
+
+  svg.ic {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.85;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  svg.ic-sm { width: 12px; height: 12px; }
+  svg.ic-lg { width: 16px; height: 16px; }
+
+  .app {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    width: 100vw;
+    overflow: hidden;
+  }
+
+  /* ===== Top Header (Single Clean Row, 48px) ===== */
+  .topbar {
+    height: 48px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 0 16px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 700;
+    font-size: 13.5px;
+    letter-spacing: -0.01em;
+    flex-shrink: 0;
+  }
+  .brand-logo {
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+    background: var(--accent);
+    color: #fff;
+    display: grid;
+    place-items: center;
+  }
+
+  .tabs {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    height: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .tabs::-webkit-scrollbar { display: none; }
+
+  .tab {
+    position: relative;
+    height: 100%;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 11px;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+    transition: color 0.14s ease;
+  }
+  .tab:hover { color: var(--text); }
+  .tab.active {
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .tab.active::after {
+    content: "";
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: 0;
+    height: 2px;
+    border-radius: 2px 2px 0 0;
+    background: var(--accent);
+  }
+  .tab-count {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    line-height: 1;
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: var(--surface-hover);
+    color: var(--text-muted);
+    font-weight: 500;
+  }
+  .tab.active .tab-count {
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .tab-count.warn {
+    background: var(--warn-soft);
+    color: var(--warn);
+    font-weight: 600;
+  }
+
+  .topbar-right {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .search-wrap {
+    position: relative;
+    width: 230px;
+  }
+  .search-wrap svg.ic {
+    position: absolute;
+    left: 9px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--text-faint);
+    pointer-events: none;
+  }
+  .search-input {
+    width: 100%;
+    height: 30px;
+    padding: 0 28px 0 29px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: var(--surface-subtle);
+    font-size: 12px;
+    outline: none;
+    transition: border-color 0.14s, background 0.14s, box-shadow 0.14s;
+  }
+  .search-input:focus {
+    background: var(--surface);
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .search-kbd {
+    position: absolute;
+    right: 7px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--text-faint);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 0 4px;
+    line-height: 16px;
+    background: var(--surface);
+    pointer-events: none;
+  }
+
+  .load-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 30px;
+    padding: 0 10px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--surface-subtle);
+    font-size: 11.5px;
+    color: var(--text-secondary);
+  }
+  .load-bar {
+    width: 44px;
+    height: 5px;
+    border-radius: 99px;
+    background: var(--border);
+    overflow: hidden;
+  }
+  .load-bar > i {
+    display: block;
+    height: 100%;
+    border-radius: 99px;
+    background: var(--accent);
+    transition: width 0.2s ease;
+  }
+
+  .icon-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 7px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-muted);
+    display: grid;
+    place-items: center;
+    transition: background 0.14s, color 0.14s, border-color 0.14s;
+  }
+  .icon-btn:hover {
+    background: var(--surface-hover);
+    color: var(--text);
+  }
+  .icon-btn.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-color: var(--accent-border);
+  }
+
+  /* ===== Secondary Control Strip (38px, Ultra-Clean) ===== */
+  .subbar {
+    height: 40px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 0 16px;
+    background: var(--surface-subtle);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .subbar-left, .subbar-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .seg {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px;
+    border-radius: 7px;
+    background: var(--border-subtle);
+    border: 1px solid var(--border);
+    gap: 1px;
+  }
+  .seg button {
+    height: 24px;
+    padding: 0 9px;
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 11.5px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+  }
+  .seg button:hover { color: var(--text); }
+  .seg button.active {
+    background: var(--surface);
+    color: var(--text);
+    font-weight: 600;
+    box-shadow: var(--shadow-sm);
+  }
+
+  .week-pills {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+  }
+  .day-pill {
+    height: 26px;
+    padding: 0 8px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: transparent;
+    font-size: 11.5px;
+    color: var(--text-muted);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+  }
+  .day-pill:hover {
+    background: var(--surface-hover);
+    color: var(--text);
+  }
+  .day-pill.active {
+    background: var(--surface);
+    border-color: var(--accent-border);
+    color: var(--accent);
+    font-weight: 600;
+    box-shadow: var(--shadow-sm);
+  }
+  .day-pill.rest {
+    opacity: 0.52;
+  }
+  .day-pill .dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--warn);
+  }
+
+  .btn {
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+    transition: all 0.14s ease;
+  }
+  .btn:hover {
+    background: var(--surface-hover);
+    color: var(--text);
+  }
+  .btn-primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .btn-primary:hover {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+    color: #fff;
+  }
+  .btn-warn {
+    background: var(--warn-soft);
+    border-color: var(--warn-border);
+    color: var(--warn);
+    font-weight: 600;
+  }
+  .btn-warn:hover {
+    filter: brightness(0.97);
+    color: var(--warn);
+  }
+  .btn-ghost {
+    border-color: transparent;
+    background: transparent;
+    color: var(--text-muted);
+  }
+  .btn-ghost:hover {
+    background: var(--surface-hover);
+    color: var(--text);
+  }
+  .btn-sm {
+    height: 24px;
+    padding: 0 8px;
+    font-size: 11.5px;
+    border-radius: 6px;
+  }
+
+  .sort-select {
+    height: 26px;
+    padding: 0 8px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text-secondary);
+    font-size: 11.5px;
+    outline: none;
+    cursor: pointer;
+  }
+
+  /* ===== Main Split Workspace ===== */
+  .workspace {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    overflow: hidden;
+    position: relative;
+  }
+
+  .table-pane {
+    flex: 1 1 58%;
+    min-width: 380px;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    position: relative;
+    background: var(--surface);
+  }
+
+  .table-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding-bottom: 72px;
+  }
+
+  /* ===== Crisp Wide Table (Inspired by AITOP Native Clarity) ===== */
+  table.grid {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+  }
+  table.grid thead {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    background: var(--surface-subtle);
+    box-shadow: inset 0 -1px 0 var(--border);
+  }
+  table.grid th {
+    height: 34px;
+    padding: 0 10px;
+    text-align: left;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-muted);
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+    user-select: none;
+  }
+  table.grid td {
+    padding: 9px 10px;
+    border-bottom: 1px solid var(--border-subtle);
+    vertical-align: middle;
+    font-size: 12.5px;
+  }
+
+  table.grid tbody tr {
+    cursor: pointer;
+    transition: background 0.1s ease;
+  }
+  table.grid tbody tr:hover {
+    background: var(--surface-hover);
+  }
+  table.grid tbody tr.selected {
+    background: var(--surface-active);
+  }
+  table.grid tbody tr.selected td:first-child {
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+  table.grid tbody tr.checked {
+    background: var(--accent-soft);
+  }
+
+  .col-check { width: 34px; text-align: center !important; padding-left: 8px !important; padding-right: 2px !important; }
+  .col-title { width: auto; min-width: 240px; }
+  .col-key { width: 132px; }
+  .col-status { width: 84px; }
+  .col-plan { width: 76px; }
+  .col-hours { width: 86px; text-align: right !important; }
+
+  .chk {
+    width: 15px;
+    height: 15px;
+    border-radius: 4px;
+    border: 1.5px solid var(--border);
+    background: var(--surface);
+    display: inline-grid;
+    place-items: center;
+    color: transparent;
+    transition: all 0.12s;
+    vertical-align: middle;
+  }
+  .chk.on {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .row-chk {
+    opacity: 0;
+  }
+  tr:hover .row-chk,
+  .table-pane.has-selection .row-chk,
+  .row-chk.on {
+    opacity: 1;
+  }
+
+  .title-cell {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    min-width: 0;
+  }
+  .type-badge {
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+    display: inline-grid;
+    place-items: center;
+    flex-shrink: 0;
+    margin-top: 1px;
+  }
+  .type-defect {
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+  .type-task {
+    background: var(--info-soft);
+    color: var(--info);
+  }
+
+  .title-main {
+    flex: 1;
+    min-width: 0;
+  }
+  .title-text {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text);
+    line-height: 1.4;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  tr.selected .title-text { font-weight: 600; }
+  .title-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 2px;
+    font-size: 11px;
+    color: var(--text-faint);
+  }
+
+  .row-actions {
+    display: none;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 1px 2px;
+    box-shadow: var(--shadow-sm);
+  }
+  tr:hover .row-actions { display: inline-flex; }
+  .row-act {
+    height: 22px;
+    padding: 0 5px;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 11px;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .row-act:hover {
+    background: var(--surface-hover);
+    color: var(--accent);
+  }
+
+  .key-btn {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--text-muted);
+    border: none;
+    background: transparent;
+    padding: 2px 4px;
+    border-radius: 4px;
+    white-space: nowrap;
+  }
+  .key-btn:hover {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  /* Status Pills */
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    border: 1px solid transparent;
+  }
+  .pill-todo {
+    background: var(--info-soft);
+    color: var(--info);
+    border-color: var(--info-border);
+  }
+  .pill-doing {
+    background: var(--warn-soft);
+    color: var(--warn);
+    border-color: var(--warn-border);
+  }
+  .pill-done {
+    background: var(--ok-soft);
+    color: var(--ok);
+    border-color: var(--ok-border);
+  }
+  .pill-neutral {
+    background: var(--surface-hover);
+    color: var(--text-secondary);
+    border-color: var(--border);
+  }
+
+  .plan-tag {
+    font-size: 11.5px;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+  .plan-tag.today {
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .plan-tag.none {
+    color: var(--text-faint);
+  }
+
+  .hours-cell {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 5px;
+    font-family: var(--mono);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .hours-pending {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--warn);
+    display: inline-block;
+  }
+  .hours-sub {
+    color: var(--text-faint);
+    font-size: 11px;
+  }
+
+  /* Resizable Splitter */
+  .splitter {
+    width: 5px;
+    flex-shrink: 0;
+    cursor: col-resize;
+    background: transparent;
+    border-left: 1px solid var(--border);
+    transition: background 0.14s, border-color 0.14s;
+    position: relative;
+    z-index: 6;
+  }
+  .splitter:hover, .splitter.dragging {
+    background: var(--accent-soft);
+    border-left-color: var(--accent);
+  }
+
+  /* ===== Right Persistent Detail Inspector (Image 2 Clarity, Elevated) ===== */
+  .inspector {
+    flex: 0 0 42%;
+    min-width: 360px;
+    max-width: 64%;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--surface);
+  }
+
+  .workspace.full-table .splitter,
+  .workspace.full-table .inspector {
+    display: none;
+  }
+  .workspace.full-table .table-pane {
+    flex: 1 1 100%;
+  }
+
+  .insp-header {
+    flex-shrink: 0;
+    padding: 16px 20px 14px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+  }
+
+  .insp-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .insp-id {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .insp-key {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--accent);
+    background: var(--accent-soft);
+    padding: 2px 7px;
+    border-radius: 5px;
+    border: 1px solid var(--accent-border);
+    cursor: pointer;
+  }
+  .insp-sev {
+    font-size: 11px;
+    color: var(--text-muted);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .sev-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--info);
+  }
+  .sev-dot.high { background: var(--danger); }
+  .sev-dot.mid { background: var(--warn); }
+
+  .insp-title {
+    margin: 0 0 12px;
+    font-size: 15.5px;
+    font-weight: 650;
+    line-height: 1.45;
+    color: var(--text);
+    letter-spacing: -0.01em;
+  }
+
+  /* Pinned One-Click Action Bar */
+  .action-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .hours-stepper {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: var(--surface-subtle);
+    overflow: hidden;
+    height: 28px;
+  }
+  .hours-stepper button {
+    height: 100%;
+    padding: 0 8px;
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+  .hours-stepper button:hover {
+    background: var(--surface-hover);
+    color: var(--accent);
+  }
+  .hours-stepper span {
+    padding: 0 8px;
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text);
+    border-left: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+    height: 100%;
+    display: inline-flex;
+    align-items: center;
+    background: var(--surface);
+  }
+
+  .insp-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 18px 20px 36px;
+  }
+
+  .sec {
+    margin-bottom: 24px;
+  }
+  .sec-hd {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .sec-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    letter-spacing: 0.01em;
+  }
+  .sec-title svg { color: var(--text-faint); }
+
+  /* Structured Defect Description */
+  .desc-block {
+    margin-bottom: 10px;
+    padding-left: 10px;
+    border-left: 2.5px solid var(--border);
+  }
+  .desc-block.actual { border-left-color: var(--danger-border); }
+  .desc-block.expect { border-left-color: var(--ok-border); }
+  .desc-block.steps { border-left-color: var(--accent-border); }
+  .desc-label {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--text-muted);
+    margin-bottom: 3px;
+  }
+  .desc-text {
+    font-size: 12.5px;
+    line-height: 1.65;
+    color: var(--text-secondary);
+    white-space: pre-line;
+  }
+
+  /* Daily Work Hours Breakdown (Mirrors Image 2 Clarity) */
+  .mh-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 12px;
+    background: var(--surface-subtle);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    margin-bottom: 8px;
+    font-size: 12px;
+  }
+  .mh-summary b { font-family: var(--mono); font-size: 13px; }
+  .mh-list {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  .mh-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 7px 12px;
+    border-bottom: 1px solid var(--border-subtle);
+    font-size: 12px;
+  }
+  .mh-row:last-child { border-bottom: none; }
+  .mh-date {
+    font-family: var(--mono);
+    color: var(--text-secondary);
+    font-weight: 500;
+  }
+  .mh-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .mh-input {
+    width: 62px;
+    height: 26px;
+    padding: 0 7px;
+    text-align: right;
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 600;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+    outline: none;
+  }
+  .mh-input:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-soft);
+  }
+  .mh-status {
+    font-size: 10.5px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .mh-status.synced { background: var(--ok-soft); color: var(--ok); }
+  .mh-status.pending { background: var(--warn-soft); color: var(--warn); }
+
+  /* Tidy 2-Column Metadata Grid (Mirrors Image 2) */
+  .meta-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 18px;
+  }
+  .meta-item {
+    display: grid;
+    grid-template-columns: 74px minmax(0, 1fr);
+    align-items: baseline;
+    gap: 8px;
+    padding: 7px 0;
+    border-bottom: 1px solid var(--border-subtle);
+    font-size: 12px;
+  }
+  .meta-k {
+    color: var(--text-faint);
+    white-space: nowrap;
+  }
+  .meta-v {
+    color: var(--text);
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .meta-v.mono { font-family: var(--mono); font-size: 11.5px; }
+
+  /* Empty State */
+  .empty {
+    padding: 56px 24px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+  .empty h3 { margin: 8px 0 4px; font-size: 14px; color: var(--text); }
+  .empty p { margin: 0 0 14px; font-size: 12px; }
+
+  /* Floating Batch Action Bar */
+  .batch-bar {
+    position: absolute;
+    left: 50%;
+    bottom: 14px;
+    transform: translate(-50%, 16px);
+    opacity: 0;
+    pointer-events: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px 6px 12px;
+    border-radius: 10px;
+    background: var(--text);
+    color: var(--surface);
+    box-shadow: var(--shadow-md);
+    z-index: 20;
+    transition: opacity 0.16s ease, transform 0.16s ease;
+    white-space: nowrap;
+  }
+  .batch-bar.show {
+    opacity: 1;
+    transform: translate(-50%, 0);
+    pointer-events: auto;
+  }
+  .batch-count {
+    font-size: 12px;
+    font-weight: 600;
+    margin-right: 4px;
+  }
+  .batch-sep {
+    width: 1px;
+    height: 16px;
+    background: rgba(255, 255, 255, 0.2);
+    margin: 0 2px;
+  }
+  [data-theme="dark"] .batch-sep { background: rgba(0, 0, 0, 0.18); }
+  .batch-btn {
+    height: 26px;
+    padding: 0 9px;
+    border-radius: 6px;
+    border: none;
+    background: rgba(255, 255, 255, 0.12);
+    color: inherit;
+    font-size: 11.5px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  [data-theme="dark"] .batch-btn { background: rgba(0, 0, 0, 0.1); }
+  .batch-btn:hover { background: rgba(255, 255, 255, 0.22); }
+  [data-theme="dark"] .batch-btn:hover { background: rgba(0, 0, 0, 0.18); }
+  .batch-btn.primary {
+    background: var(--accent);
+    color: #fff;
+  }
+
+  /* Toast */
+  .toast {
+    position: fixed;
+    right: 20px;
+    bottom: 20px;
+    padding: 9px 14px;
+    border-radius: 8px;
+    background: var(--text);
+    color: var(--surface);
+    font-size: 12.5px;
+    font-weight: 500;
+    box-shadow: var(--shadow-md);
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    opacity: 0;
+    transform: translateY(10px);
+    pointer-events: none;
+    transition: opacity 0.18s ease, transform 0.18s ease;
+    z-index: 50;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+
+  /* Subtle Hint Bar in Footer of Table */
+  .table-foot {
+    flex-shrink: 0;
+    height: 28px;
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--text-faint);
+    border-top: 1px solid var(--border);
+    background: var(--surface-subtle);
+  }
+  .kbd-hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .kbd-hint kbd {
+    font-family: var(--mono);
+    font-size: 10px;
+    padding: 0 4px;
+    border-radius: 3px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text-muted);
+  }
+
+  @media (max-width: 1080px) {
+    .load-pill { display: none; }
+    .search-wrap { width: 170px; }
+    .col-plan { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ===== 1. Single Slim Topbar ===== -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo">
+        <svg class="ic" viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+      </div>
+      <span>AITOP 工作台</span>
+    </div>
+
+    <nav class="tabs" id="tabBar" aria-label="工作台视图"></nav>
+
+    <div class="topbar-right">
+      <div class="search-wrap">
+        <svg class="ic ic-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <input id="searchInput" class="search-input" type="text" placeholder="搜索单号、标题、版本…" />
+        <span class="search-kbd">/</span>
+      </div>
+
+      <div class="load-pill" title="今日已记工时 / 8h 目标">
+        <span id="loadText" style="font-family:var(--mono);font-weight:600">0 / 8h</span>
+        <span class="load-bar"><i id="loadBar" style="width:0%"></i></span>
+      </div>
+
+      <button class="icon-btn" id="layoutToggle" title="切换 分栏 / 全宽表">
+        <svg class="ic" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M14 3v18"/></svg>
+      </button>
+
+      <button class="icon-btn" id="themeToggle" title="切换深浅色主题">
+        <svg class="ic" id="themeIcon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- ===== 2. Ultra-Clean Subbar (Type Filter + Week Date + Sort) ===== -->
+  <div class="subbar">
+    <div class="subbar-left">
+      <div class="seg" id="kindFilter">
+        <button data-kind="all" class="active">全部</button>
+        <button data-kind="defect">缺陷</button>
+        <button data-kind="task">任务</button>
+      </div>
+
+      <span style="width:1px;height:16px;background:var(--border);margin:0 2px"></span>
+
+      <div class="week-pills" id="weekStrip"></div>
+    </div>
+
+    <div class="subbar-right">
+      <select class="sort-select" id="sortSelect" title="排序方式">
+        <option value="smart">排序：智能优先</option>
+        <option value="key_desc">排序：单号倒序</option>
+        <option value="hours_desc">排序：工时最多</option>
+        <option value="status">排序：按状态</option>
+      </select>
+
+      <button class="btn btn-warn btn-sm" id="writeAllBtn" style="display:none">
+        <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M12 13v8"/><path d="m8 17 4-4 4 4"/><path d="M20 16.58A5 5 0 0 0 18 7h-1.26A8 8 0 1 0 4 15.25"/></svg>
+        <span id="writeAllText">一键写回</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- ===== 3. Main Split Workspace ===== -->
+  <main class="workspace" id="workspace">
+    <!-- Left: Clean Wide Table -->
+    <section class="table-pane" id="tablePane">
+      <div class="table-scroll">
+        <table class="grid">
+          <thead>
+            <tr>
+              <th class="col-check">
+                <span class="chk" id="selectAllChk" title="全选当前列表">
+                  <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>
+                </span>
+              </th>
+              <th class="col-title">标题</th>
+              <th class="col-key">单号</th>
+              <th class="col-status">状态</th>
+              <th class="col-plan">排期</th>
+              <th class="col-hours">工时</th>
+            </tr>
+          </thead>
+          <tbody id="tableBody"></tbody>
+        </table>
+        <div id="emptyState" class="empty" style="display:none">
+          <svg class="ic ic-lg" style="width:28px;height:28px;opacity:.45" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <h3>没有匹配的事项</h3>
+          <p>试试切换上方标签页，或清空搜索关键词</p>
+          <button class="btn" id="resetFilterBtn">重置筛选</button>
+        </div>
+      </div>
+
+      <div class="table-foot">
+        <span id="resultSummary">共 0 条</span>
+        <span class="kbd-hint">
+          <span><kbd>↑</kbd><kbd>↓</kbd> 切换</span>
+          <span><kbd>C</kbd> 复制单号</span>
+          <span><kbd>E</kbd> +0.5h</span>
+          <span><kbd>X</kbd> 勾选</span>
+          <span><kbd>/</kbd> 搜索</span>
+        </span>
+      </div>
+
+      <!-- Floating Batch Action Bar -->
+      <div class="batch-bar" id="batchBar">
+        <span class="batch-count" id="batchCount">已选 0 项</span>
+        <span class="batch-sep"></span>
+        <button class="batch-btn" data-batch="plan-today">排入今天</button>
+        <button class="batch-btn" data-batch="plan-tomorrow">排入明天</button>
+        <button class="batch-btn" data-batch="status-done">标为已处理</button>
+        <button class="batch-btn" data-batch="log-half">+0.5h</button>
+        <button class="batch-btn primary" data-batch="write">写回 AITOP</button>
+        <button class="batch-btn" data-batch="copy-keys">复制 Key</button>
+        <button class="batch-btn" data-batch="clear" title="取消选择">取消</button>
+      </div>
+    </section>
+
+    <!-- Draggable Splitter -->
+    <div class="splitter" id="splitter" title="拖拽调整宽度"></div>
+
+    <!-- Right: Persistent Structured Detail Inspector -->
+    <aside class="inspector" id="inspector"></aside>
+  </main>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const TODAY = '2026-12-24';
+  const TOMORROW = '2026-12-25';
+
+  const WEEK_DAYS = [
+    { date: '2026-12-21', label: '周一', short: '12/21' },
+    { date: '2026-12-22', label: '周二', short: '12/22' },
+    { date: '2026-12-23', label: '周三', short: '12/23' },
+    { date: '2026-12-24', label: '今天', short: '12/24', isToday: true },
+    { date: '2026-12-25', label: '周五', short: '12/25' },
+    { date: '2026-12-26', label: '周六', short: '12/26', rest: true },
+    { date: '2026-12-27', label: '周日', short: '12/27', rest: true },
+  ];
+
+  const items = [
+    {
+      id: '2054', key: 'application-148-2054', type: 'defect',
+      title: '【DQCM-移动端】手机端寄样鉴定页底部操作栏排成两行高 97px，横屏下占屏幕高度 30%【兼容】',
+      status: '已处理', severity: '一般', priority: '普通', version: 'DQCM-1.0.2',
+      project: '质量管理系统迭代项目', system: '安踏集团质量控制管理系统',
+      defectType: '功能问题', source: '新需求 Bug', env: 'SIT',
+      prob: '无', detectWay: '无', stage: '无', fixVersion: '-', sprint: '-',
+      planStart: '2026-12-21', planEnd: '2026-12-25', planHours: 4,
+      actualStart: '2026-12-24', actualEnd: '2026-12-24',
+      solution: '不予解决', reopenCount: 0, fixer: '廖纯鑫(W2025051497)', owner: '吴建清(W2026080875)',
+      plannedDate: '2026-12-24',
+      manHours: [{ date: '2026-12-24', hours: 0.5, synced: true }],
+      desc: {
+        pre: '1、环境：移动端 SIT 环境 https://dqcm-mobile-test.anta.com/quality/marketComplaint。\n2、账号：终端门店账号 W202610160100（门店账号A-吴建清）。\n3、数据：市场寄样鉴定单（投诉单 MC202612220010，状态：寄样已完成）。\n4、机型：横屏 568×320（鸿蒙内核）；竖屏 360×640（Chromium 内核）、Mate 60（384×828，鸿蒙内核）。',
+        steps: '1、登录移动端，打开市场寄样鉴定单页面（MC202612220010）。\n2、滑动到页面底部，查看底部固定操作栏的高度和按钮排列。\n3、把视口调整为横屏 568×320，再次查看底部操作栏。',
+        actual: '1、底部固定操作栏排成了两行：第 1 行是「当前状态：寄样已完成」「寄样已完成，本单据已收口」和右侧的「刷新」（可点击区域仅 31×18）；第 2 行单独一个「生成寄样报告」按钮（高 36px）。操作栏整体高 97px。\n2、竖屏 360×640、384×828 下，操作栏占屏幕高度 15%；横屏 568×320 下占屏幕高度 30%，页面中部可滚动显示的内容区域很小。\n3、对照：市场补配单页面的底部操作栏只有 35px（单行）。',
+        expect: '1、寄样鉴定页底部操作栏应紧凑地排成单行（如「刷新」并入状态行，「生成寄样报告」与之同行或收进更多菜单），减少对页面内容的遮挡。'
+      }
+    },
+    {
+      id: '2056', key: 'application-148-2056', type: 'defect',
+      title: '【DQCM-移动端】320px 宽屏幕下「我的」页面电子邮箱被拆成两行，第一行只剩「t-」【兼容】',
+      status: '已处理', severity: '一般', priority: '普通', version: 'DQCM-1.0.2',
+      project: '质量管理系统迭代项目', system: '安踏集团质量控制管理系统',
+      defectType: '界面兼容', source: '新需求 Bug', env: 'SIT',
+      prob: '必现', detectWay: '专项测试', stage: 'SIT', fixVersion: 'DQCM-1.0.2', sprint: 'S12',
+      planStart: '2026-12-23', planEnd: '2026-12-24', planHours: 1,
+      actualStart: '2026-12-24', actualEnd: '2026-12-24',
+      solution: '已修复', reopenCount: 0, fixer: '廖纯鑫(W2025051497)', owner: '吴建清(W2026080875)',
+      plannedDate: '2026-12-24',
+      manHours: [{ date: '2026-12-24', hours: 0.5, synced: false }],
+      desc: {
+        pre: '视口宽度 320px，登录移动端后进入「我的」页面。',
+        steps: '1、打开移动端「我的」页面。\n2、观察较长电子邮箱文本的换行表现。',
+        actual: '电子邮箱被硬拆成两行，第一行仅剩余「t-」，排版破碎且影响辨识。',
+        expect: '使用 overflow-wrap: anywhere 或合理的省略策略，保证邮箱完整可读不出现孤立短行。'
+      }
+    },
+    {
+      id: '2055', key: 'application-148-2055', type: 'defect',
+      title: '【DQCM-移动端】320px 宽屏幕下投诉单详情进度条的步骤名称被拆成两行（「售后客服审」「核」）【兼容】',
+      status: '待处理', severity: '一般', priority: '普通', version: 'DQCM-1.0.2',
+      project: '质量管理系统迭代项目', system: '安踏集团质量控制管理系统',
+      defectType: '界面兼容', source: '新需求 Bug', env: 'SIT',
+      prob: '必现', detectWay: '兼容性测试', stage: 'SIT', fixVersion: '-', sprint: 'S12',
+      planStart: '2026-12-24', planEnd: '2026-12-25', planHours: 1.5,
+      actualStart: '-', actualEnd: '-',
+      solution: '-', reopenCount: 0, fixer: '廖纯鑫(W2025051497)', owner: '吴建清(W2026080875)',
+      plannedDate: '2026-12-24',
+      manHours: [],
+      desc: {
+        pre: '视口宽度 320px，存在处于审核阶段的投诉单。',
+        steps: '1、打开投诉单详情页。\n2、查看顶部横向步骤进度条文字。',
+        actual: '步骤名「售后客服审核」被断成「售后客服审」「核」两行，高度不齐。',
+        expect: '窄屏下步骤名允许横向滚动或使用短标签，禁止孤字断行。'
+      }
+    },
+    {
+      id: '2042', key: 'application-148-2042', type: 'defect',
+      title: '【DQCM-移动端】投诉单详情各审核环节卡片的「提交人/提交时间」滞后一环，显示的是上一步之前的操作信息',
+      status: '处理中', severity: '严重', priority: '普通', version: 'DQCM-1.0.2',
+      project: '质量管理系统迭代项目', system: '安踏集团质量控制管理系统',
+      defectType: '数据逻辑', source: '新需求 Bug', env: 'SIT',
+      prob: '必现', detectWay: '回归测试', stage: 'SIT', fixVersion: 'DQCM-1.0.2', sprint: 'S12',
+      planStart: '2026-12-24', planEnd: '2026-12-24', planHours: 2,
+      actualStart: '2026-12-24', actualEnd: '-',
+      solution: '-', reopenCount: 0, fixer: '廖纯鑫(W2025051497)', owner: '吴建清(W2026080875)',
+      plannedDate: '2026-12-24',
+      manHours: [{ date: '2026-12-24', hours: 1.0, synced: false }],
+      desc: {
+        pre: '已完成多步审批的投诉单详情数据。',
+        steps: '1、打开投诉单详情页。\n2、对比每个审核环节卡片底部的提交人与提交时间。',
+        actual: '各卡片渲染的是上一环节的提交人与提交时间，整体偏移了一环。',
+        expect: '每个审核环节卡片准确展示对应节点的提交人与提交时间。'
+      }
+    },
+    {
+      id: '2040', key: 'application-148-2040', type: 'defect',
+      title: '【DQCM-移动端】投诉单详情页未做任何操作，底部就提示「选中单据中存在当前状态不可催促的，请重选」',
+      status: '处理中', severity: '一般', priority: '普通', version: 'DQCM-1.0.2',
+      project: '质量管理系统迭代项目', system: '安踏集团质量控制管理系统',
+      defectType: '功能问题', source: '新需求 Bug', env: 'SIT',
+      prob: '必现', detectWay: '功能测试', stage: 'SIT', fixVersion: '-', sprint: 'S12',
+      planStart: '2026-12-24', planEnd: '2026-12-25', planHours: 1,
+      actualStart: '2026-12-24', actualEnd: '-',
+      solution: '-', reopenCount: 0, fixer: '廖纯鑫(W2025051497)', owner: '吴建清(W2026080875)',
+      plannedDate: '2026-12-24',
+      manHours: [{ date: '2026-12-24', hours: 0.5, synced: true }],
+      desc: {
+        pre: '进入任意不可催促状态的投诉单详情页。',
+        steps: '1、直接打开投诉单详情页，不做任何点击。',
+        actual: '页面底部立即弹出校验提示文案「选中单据中存在当前状态不可催促的，请重选」。',
+        expect: '未触发催促操作时不应显示该校验提示。'
+      }
+    },
+    {
+      id: '2053', key: 'application-148-2053', type: 'defect',
+      title: '【DQCM-移动端】360px 宽屏幕下售后客服勾选单据后，批量操作栏按钮换行排成 3 行【兼容】',
+      status: '已处理', severity: '一般', priority: '普通', version: 'DQCM-1.0.2',
+      project: '质量管理系统迭代项目', system: '安踏集团质量控制管理系统',
+      defectType: '界面兼容', source: '新需求 Bug', env: 'SIT',
+      prob: '必现', detectWay: '专项测试', stage: 'SIT', fixVersion: 'DQCM-1.0.2', sprint: 'S12',
+      planStart: '2026-12-23', planEnd: '2026-12-24', planHours: 1,
+      actualStart: '2026-12-23', actualEnd: '2026-12-24',
+      solution: '已修复', reopenCount: 0, fixer: '廖纯鑫(W2025051497)', owner: '吴建清(W2026080875)',
+      plannedDate: '2026-12-23',
+      manHours: [{ date: '2026-12-23', hours: 1.0, synced: true }],
+      desc: {
+        pre: '视口 360px，售后客服列表有多条可选单据。',
+        steps: '1、勾选任意 2 条单据。\n2、观察底部批量操作栏布局。',
+        actual: '批量按钮换行排成 3 行，遮挡了底部列表内容。',
+        expect: '精简为 1 行主操作 + 更多菜单，保持操作栏紧凑。'
+      }
+    },
+    {
+      id: '2052', key: 'application-148-2052', type: 'defect',
+      title: '【DQCM-移动端】手机端「填写返修单」弹层打开后首屏全是只读的投诉基本信息，需下滑约 650px 才能填表',
+      status: '待处理', severity: '一般', priority: '普通', version: 'DQCM-1.0.2',
+      project: '质量管理系统迭代项目', system: '安踏集团质量控制管理系统',
+      defectType: '体验问题', source: '新需求 Bug', env: 'SIT',
+      prob: '必现', detectWay: '走查', stage: 'SIT', fixVersion: '-', sprint: 'S12',
+      planStart: '2026-12-25', planEnd: '2026-12-25', planHours: 2,
+      actualStart: '-', actualEnd: '-',
+      solution: '-', reopenCount: 0, fixer: '廖纯鑫(W2025051497)', owner: '吴建清(W2026080875)',
+      plannedDate: '2026-12-25',
+      manHours: [],
+      desc: {
+        pre: '移动端打开投诉单并点击「填写返修单」。',
+        steps: '1、点击填写返修单弹出抽屉。\n2、观察首屏可见区域。',
+        actual: '首屏完全被只读基本信息占满，核心表单项被推到 650px 以下。',
+        expect: '只读基本信息默认折叠为摘要行，打开弹层即可直接填写返修单。'
+      }
+    },
+    {
+      id: '2051', key: 'application-148-2051', type: 'defect',
+      title: '【DQCM-移动端】手机端列表和卡片视图的按钮、页签、勾选框可点击区域过小（图标按钮 28×28）',
+      status: '待处理', severity: '一般', priority: '普通', version: 'DQCM-1.0.2',
+      project: '质量管理系统迭代项目', system: '安踏集团质量控制管理系统',
+      defectType: '交互规范', source: '新需求 Bug', env: 'SIT',
+      prob: '必现', detectWay: '走查', stage: 'SIT', fixVersion: '-', sprint: 'S12',
+      planStart: '', planEnd: '', planHours: 1.5,
+      actualStart: '-', actualEnd: '-',
+      solution: '-', reopenCount: 0, fixer: '廖纯鑫(W2025051497)', owner: '吴建清(W2026080875)',
+      plannedDate: '',
+      manHours: [],
+      desc: {
+        pre: '移动端列表与卡片视图。',
+        steps: '1、用真机或模拟器测量按钮/页签/勾选框触控热区。',
+        actual: '图标按钮热区仅 28×28，手指操作极易误触。',
+        expect: '可点击热区至少扩大至 40×40px（可通过透明 padding 实现）。'
+      }
+    },
+    {
+      id: '2050', key: 'application-148-2050', type: 'defect',
+      title: '【DQCM-移动端】手机横屏下投诉建单/编辑页吸顶区和底部按钮栏占屏幕高度 42%-50%，一屏只能看到 1 行表单',
+      status: '待处理', severity: '一般', priority: '普通', version: 'DQCM-1.0.2',
+      project: '质量管理系统迭代项目', system: '安踏集团质量控制管理系统',
+      defectType: '界面兼容', source: '新需求 Bug', env: 'SIT',
+      prob: '必现', detectWay: '兼容性测试', stage: 'SIT', fixVersion: '-', sprint: 'S12',
+      planStart: '', planEnd: '', planHours: 2,
+      actualStart: '-', actualEnd: '-',
+      solution: '-', reopenCount: 0, fixer: '廖纯鑫(W2025051497)', owner: '吴建清(W2026080875)',
+      plannedDate: '',
+      manHours: [],
+      desc: {
+        pre: '横屏 568×320 视口。',
+        steps: '1、打开投诉建单或编辑页。',
+        actual: '吸顶标题与底栏合计占去近一半高度，中间表单几乎不可操作。',
+        expect: '横屏矮视口下取消吸顶固定或压缩高度至单行。'
+      }
+    },
+    {
+      id: '2049', key: 'application-148-2049', type: 'defect',
+      title: '【DQCM-移动端】手机横屏下消息中心顶部搜索/页签和底部标签栏合计占屏幕高度 54%-63%',
+      status: '待处理', severity: '一般', priority: '普通', version: 'DQCM-1.0.2',
+      project: '质量管理系统迭代项目', system: '安踏集团质量控制管理系统',
+      defectType: '界面兼容', source: '新需求 Bug', env: 'SIT',
+      prob: '必现', detectWay: '兼容性测试', stage: 'SIT', fixVersion: '-', sprint: 'S12',
+      planStart: '', planEnd: '', planHours: 1,
+      actualStart: '-', actualEnd: '-',
+      solution: '-', reopenCount: 0, fixer: '廖纯鑫(W2025051497)', owner: '吴建清(W2026080875)',
+      plannedDate: '',
+      manHours: [],
+      desc: {
+        pre: '横屏 568×320 视口，打开消息中心。',
+        steps: '1、查看消息列表可用滚动区域。',
+        actual: '上下固定区合计占用 54%-63%，一屏仅能看到半条消息。',
+        expect: '矮视口下合并搜索与页签行，释放消息阅读空间。'
+      }
+    },
+    {
+      id: '2048', key: 'application-148-2048', type: 'defect',
+      title: '【DQCM-移动端】手机端工作台「最新公告」里的待办提醒只显示一行，单号和处理结果被省略号截断',
+      status: '待处理', severity: '一般', priority: '普通', version: 'DQCM-1.0.2',
+      project: '质量管理系统迭代项目', system: '安踏集团质量控制管理系统',
+      defectType: '功能问题', source: '新需求 Bug', env: 'SIT',
+      prob: '必现', detectWay: '走查', stage: 'SIT', fixVersion: '-', sprint: 'S12',
+      planStart: '2026-12-25', planEnd: '2026-12-25', planHours: 0.5,
+      actualStart: '-', actualEnd: '-',
+      solution: '-', reopenCount: 0, fixer: '廖纯鑫(W2025051497)', owner: '吴建清(W2026080875)',
+      plannedDate: '2026-12-25',
+      manHours: [],
+      desc: {
+        pre: '移动端首页工作台有最新公告待办提醒。',
+        steps: '1、查看「最新公告」卡片文案。',
+        actual: '强制单行省略，关键单号和处理结果均被截断。',
+        expect: '允许最多两行展示，或提供点击展开详情。'
+      }
+    },
+    {
+      id: '2043', key: 'application-148-2043', type: 'defect',
+      title: '【DQCM-移动端】消息中心搜索「返修」回车后搜索未生效',
+      status: '已处理', severity: '一般', priority: '普通', version: 'DQCM-1.0.2',
+      project: '质量管理系统迭代项目', system: '安踏集团质量控制管理系统',
+      defectType: '功能问题', source: '新需求 Bug', env: 'SIT',
+      prob: '必现', detectWay: '功能测试', stage: 'SIT', fixVersion: 'DQCM-1.0.2', sprint: 'S12',
+      planStart: '2026-12-22', planEnd: '2026-12-22', planHours: 1,
+      actualStart: '2026-12-22', actualEnd: '2026-12-22',
+      solution: '已修复', reopenCount: 0, fixer: '廖纯鑫(W2025051497)', owner: '汪田(W2026081120)',
+      plannedDate: '2026-12-22',
+      manHours: [{ date: '2026-12-22', hours: 0.5, synced: true }],
+      desc: {
+        pre: '消息中心存在包含「返修」关键词的消息。',
+        steps: '1、在搜索框输入「返修」后按回车。',
+        actual: '列表未重新请求，仍展示全部消息。',
+        expect: '绑定 keyup.enter 与 search 事件，立即触发筛选。'
+      }
+    },
+    {
+      id: '2039', key: 'application-148-2039', type: 'defect',
+      title: '【DQCM-移动端】iPad/平板端列表与详情页按钮可点击区域过小（分页按钮 26×26、详情操作按钮高 36px）',
+      status: '处理中', severity: '一般', priority: '普通', version: 'DQCM-1.0.2',
+      project: '质量管理系统迭代项目', system: '安踏集团质量控制管理系统',
+      defectType: '交互规范', source: '新需求 Bug', env: 'SIT',
+      prob: '必现', detectWay: '专项测试', stage: 'SIT', fixVersion: '-', sprint: 'S12',
+      planStart: '2026-12-24', planEnd: '2026-12-25', planHours: 1.5,
+      actualStart: '2026-12-24', actualEnd: '-',
+      solution: '-', reopenCount: 0, fixer: '廖纯鑫(W2025051497)', owner: '吴建清(W2026080875)',
+      plannedDate: '2026-12-24',
+      manHours: [{ date: '2026-12-24', hours: 0.5, synced: true }],
+      desc: {
+        pre: 'iPad / 平板端访问列表与详情页。',
+        steps: '1、点击分页按钮及详情页底部操作按钮。',
+        actual: '分页按钮尺寸偏小，触控命中率低。',
+        expect: '统一提升至平板触控规范尺寸（>= 40px）。'
+      }
+    },
+    {
+      id: '2038', key: 'application-148-2038', type: 'defect',
+      title: '【DQCM-移动端】手机端投诉单详情底部操作栏占屏幕高度 17%-22%、按钮排成 3 行，「刷新」可点击区过小',
+      status: '已处理', severity: '一般', priority: '普通', version: 'DQCM-1.0.2',
+      project: '质量管理系统迭代项目', system: '安踏集团质量控制管理系统',
+      defectType: '界面兼容', source: '新需求 Bug', env: 'SIT',
+      prob: '必现', detectWay: '兼容性测试', stage: 'SIT', fixVersion: 'DQCM-1.0.2', sprint: 'S12',
+      planStart: '2026-12-23', planEnd: '2026-12-23', planHours: 1.5,
+      actualStart: '2026-12-23', actualEnd: '2026-12-23',
+      solution: '已修复', reopenCount: 0, fixer: '廖纯鑫(W2025051497)', owner: '吴建清(W2026080875)',
+      plannedDate: '2026-12-23',
+      manHours: [{ date: '2026-12-23', hours: 1.5, synced: true }],
+      desc: {
+        pre: '手机端打开投诉单详情页。',
+        steps: '1、查看底部操作栏行数及刷新按钮热区。',
+        actual: '操作栏占屏比过高，刷新按钮热区仅 24px 宽。',
+        expect: '收拢次要操作进更多菜单，放大刷新按钮点击热区。'
+      }
+    },
+    {
+      id: 't1', key: 'task-148-112', type: 'task',
+      title: '【DQCM-移动端】统一寄样鉴定/补配/返修单底部操作栏组件与安全区适配',
+      status: '处理中', severity: '一般', priority: '高', version: 'DQCM-1.0.2',
+      project: '质量管理系统迭代项目', system: '安踏集团质量控制管理系统',
+      defectType: '前端重构', source: '技术优化', env: 'DEV',
+      prob: '-', detectWay: '-', stage: '开发', fixVersion: 'DQCM-1.0.2', sprint: 'S12',
+      planStart: '2026-12-24', planEnd: '2026-12-25', planHours: 4,
+      actualStart: '2026-12-24', actualEnd: '-',
+      solution: '-', reopenCount: 0, fixer: '廖纯鑫(W2025051497)', owner: '廖纯鑫(W2025051497)',
+      plannedDate: '2026-12-24',
+      manHours: [{ date: '2026-12-24', hours: 1.5, synced: true }],
+      desc: {
+        pre: '多个单据详情页底部操作栏各自实现，竖横屏表现不一致。',
+        steps: '1、抽象 StickyActionBar 通用组件。\n2、支持单行主操作 + 超出自动折叠至更多菜单。\n3、适配 iOS/鸿蒙底部安全区与横屏矮视口。',
+        actual: '进行中：已完成寄样鉴定页与补配单接入。',
+        expect: '所有单据详情底栏高度稳定在 44px 以内，可点击热区 >= 40px。'
+      }
+    },
+    {
+      id: 't2', key: 'task-148-115', type: 'task',
+      title: '【DQCM-前端】梳理 SIT 回归问题清单并同步验收人确认范围',
+      status: '待处理', severity: '一般', priority: '普通', version: 'DQCM-1.0.2',
+      project: '质量管理系统迭代项目', system: '安踏集团质量控制管理系统',
+      defectType: '版本发版', source: '迭代任务', env: 'SIT',
+      prob: '-', detectWay: '-', stage: '测试', fixVersion: 'DQCM-1.0.2', sprint: 'S12',
+      planStart: '2026-12-25', planEnd: '2026-12-25', planHours: 1,
+      actualStart: '-', actualEnd: '-',
+      solution: '-', reopenCount: 0, fixer: '廖纯鑫(W2025051497)', owner: '吴建清(W2026080875)',
+      plannedDate: '2026-12-25',
+      manHours: [],
+      desc: {
+        pre: 'DQCM-1.0.2 SIT 阶段收尾前需确认回归范围。',
+        steps: '1、导出本周已处理缺陷单号与修复说明。\n2、确认兼容类问题是否合入本版本或延后。',
+        actual: '尚未开始。',
+        expect: '输出清晰回归清单并得到验收人确认。'
+      }
+    }
+  ];
+
+  // ===== State =====
+  const state = {
+    tab: 'today',         // today | all | unplanned | transition | pending | done
+    kind: 'all',          // all | defect | task
+    selectedDate: TODAY,
+    sort: 'smart',
+    search: '',
+    selectedId: items[0].id,
+    checked: new Set(),
+    fullTable: false,
+    dark: false,
+  };
+
+  const TABS = [
+    { id: 'today', label: '今日待办' },
+    { id: 'all', label: '全部在办' },
+    { id: 'unplanned', label: '待排期' },
+    { id: 'transition', label: '待流转' },
+    { id: 'pending', label: '待写回', warn: true },
+    { id: 'done', label: '已处理' },
+  ];
+
+  // ===== Helpers =====
+  const $ = (sel) => document.querySelector(sel);
+  let toastTimer = null;
+  function toast(msg) {
+    const el = $('#toast');
+    el.innerHTML = `<svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg><span>${msg}</span>`;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+  }
+
+  function sumHours(it) {
+    return Math.round(it.manHours.reduce((a, r) => a + (Number(r.hours) || 0), 0) * 10) / 10;
+  }
+  function hoursOn(it, date) {
+    const row = it.manHours.find((r) => r.date === date);
+    return row ? Math.round((Number(row.hours) || 0) * 10) / 10 : 0;
+  }
+  function hasPending(it) {
+    return it.manHours.some((r) => !r.synced && r.hours > 0);
+  }
+  function pendingCount() {
+    return items.filter(hasPending).length;
+  }
+  function totalTodayLogged() {
+    return Math.round(items.reduce((a, it) => a + hoursOn(it, state.selectedDate), 0) * 10) / 10;
+  }
+
+  function statusClass(s) {
+    if (s === '已处理') return 'pill-done';
+    if (s === '处理中') return 'pill-doing';
+    return 'pill-todo';
+  }
+  function nextStatus(s) {
+    if (s === '待处理') return '处理中';
+    if (s === '处理中') return '已处理';
+    return '处理中';
+  }
+  function nextStatusLabel(s) {
+    if (s === '待处理') return '开始处理';
+    if (s === '处理中') return '标为已处理';
+    return '退回处理中';
+  }
+
+  function matchTab(it, tab) {
+    if (tab === 'today') return it.plannedDate === state.selectedDate;
+    if (tab === 'all') return it.status !== '已处理' || hasPending(it) || it.plannedDate === TODAY;
+    if (tab === 'unplanned') return !it.plannedDate && it.status !== '已处理';
+    if (tab === 'transition') return it.status === '待处理';
+    if (tab === 'pending') return hasPending(it);
+    if (tab === 'done') return it.status === '已处理';
+    return true;
+  }
+
+  function getFiltered() {
+    const q = state.search.trim().toLowerCase();
+    let list = items.filter((it) => {
+      if (!matchTab(it, state.tab)) return false;
+      if (state.kind !== 'all' && it.type !== state.kind) return false;
+      if (q) {
+        const hay = `${it.key} ${it.title} ${it.status} ${it.version} ${it.owner}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const statusOrder = { '处理中': 0, '待处理': 1, '已处理': 2 };
+    if (state.sort === 'smart') {
+      list.sort((a, b) => {
+        const pa = hasPending(a) ? -1 : 0;
+        const pb = hasPending(b) ? -1 : 0;
+        if (pa !== pb) return pa - pb;
+        const sa = statusOrder[a.status] ?? 9;
+        const sb = statusOrder[b.status] ?? 9;
+        if (sa !== sb) return sa - sb;
+        return b.key.localeCompare(a.key);
+      });
+    } else if (state.sort === 'key_desc') {
+      list.sort((a, b) => b.key.localeCompare(a.key));
+    } else if (state.sort === 'hours_desc') {
+      list.sort((a, b) => sumHours(b) - sumHours(a));
+    } else if (state.sort === 'status') {
+      list.sort((a, b) => (statusOrder[a.status] ?? 9) - (statusOrder[b.status] ?? 9));
+    }
+    return list;
+  }
+
+  function escapeHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function logHours(it, delta, date = state.selectedDate) {
+    let row = it.manHours.find((r) => r.date === date);
+    if (!row) {
+      if (delta <= 0) return;
+      row = { date, hours: 0, synced: false };
+      it.manHours.unshift(row);
+    }
+    const next = Math.max(0, Math.round((row.hours + delta) * 10) / 10);
+    if (next === row.hours) return;
+    row.hours = next;
+    row.synced = false;
+    if (next === 0) it.manHours = it.manHours.filter((r) => r !== row);
+    render();
+    toast(`${it.key} 工时调整为 ${next}h（待写回）`);
+  }
+
+  function setDateHours(it, date, val) {
+    const next = Math.max(0, Math.min(12, Math.round((parseFloat(val) || 0) * 10) / 10));
+    let row = it.manHours.find((r) => r.date === date);
+    if (next === 0) {
+      it.manHours = it.manHours.filter((r) => r.date !== date);
+    } else if (row) {
+      row.hours = next;
+      row.synced = false;
+    } else {
+      it.manHours.unshift({ date, hours: next, synced: false });
+    }
+    render();
+    toast(`已更新 ${date} 工时为 ${next}h`);
+  }
+
+  function writeBack(it) {
+    let count = 0;
+    for (const r of it.manHours) {
+      if (!r.synced) { r.synced = true; count++; }
+    }
+    render();
+    toast(count ? `已将 ${it.key} 的 ${count} 条工时写回 AITOP` : `${it.key} 暂无待写回工时`);
+  }
+
+  function copyText(txt, tip) {
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(txt).catch(() => {});
+    }
+    toast(tip);
+  }
+
+  // ===== Render Functions =====
+  function renderTabs() {
+    const bar = $('#tabBar');
+    bar.innerHTML = TABS.map((t) => {
+      const cnt = items.filter((it) => matchTab(it, t.id)).length;
+      const warnCls = t.warn && cnt > 0 ? 'warn' : '';
+      return `<button class="tab ${state.tab === t.id ? 'active' : ''}" data-tab="${t.id}">
+        <span>${t.label}</span>
+        <span class="tab-count ${warnCls}">${cnt}</span>
+      </button>`;
+    }).join('');
+    bar.querySelectorAll('.tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.tab = btn.dataset.tab;
+        render();
+      });
+    });
+  }
+
+  function renderWeekStrip() {
+    const strip = $('#weekStrip');
+    strip.innerHTML = WEEK_DAYS.map((d) => {
+      const hasGap = items.some((it) => it.manHours.some((r) => r.date === d.date && !r.synced));
+      const active = state.selectedDate === d.date;
+      return `<button class="day-pill ${active ? 'active' : ''} ${d.rest ? 'rest' : ''}" data-date="${d.date}">
+        <span>${d.label}</span>
+        <span style="font-family:var(--mono);font-size:10.5px;opacity:.75">${d.short}</span>
+        ${hasGap ? '<span class="dot" title="当天有待写回工时"></span>' : ''}
+      </button>`;
+    }).join('');
+    strip.querySelectorAll('.day-pill').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.selectedDate = btn.dataset.date;
+        if (state.tab !== 'today') state.tab = 'today';
+        render();
+      });
+    });
+  }
+
+  function renderTable(list) {
+    const tbody = $('#tableBody');
+    const empty = $('#emptyState');
+    const pane = $('#tablePane');
+    pane.classList.toggle('has-selection', state.checked.size > 0);
+
+    const allChecked = list.length > 0 && list.every((it) => state.checked.has(it.id));
+    $('#selectAllChk').classList.toggle('on', allChecked);
+
+    if (!list.length) {
+      tbody.innerHTML = '';
+      empty.style.display = 'block';
+    } else {
+      empty.style.display = 'none';
+      tbody.innerHTML = list.map((it) => {
+        const isSel = it.id === state.selectedId;
+        const isChk = state.checked.has(it.id);
+        const total = sumHours(it);
+        const pend = hasPending(it);
+        const planTxt = !it.plannedDate ? '未排期' : it.plannedDate === TODAY ? '今天' : it.plannedDate === TOMORROW ? '明天' : it.plannedDate.slice(5);
+        const planCls = !it.plannedDate ? 'none' : it.plannedDate === TODAY ? 'today' : '';
+        const typeIc = it.type === 'defect'
+          ? '<svg class="ic ic-sm" viewBox="0 0 24 24"><rect x="8" y="6" width="8" height="14" rx="4"/><path d="m19 7-3 2"/><path d="m5 7 3 2"/><path d="m19 19-3-2"/><path d="m5 19 3-2"/><path d="M20 13h-4"/><path d="M4 13h4"/><path d="m10 4 1 2"/><path d="m14 4-1 2"/></svg>'
+          : '<svg class="ic ic-sm" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="m9 12 2 2 4-4"/></svg>';
+
+        return `<tr data-id="${it.id}" class="${isSel ? 'selected' : ''} ${isChk ? 'checked' : ''}">
+          <td class="col-check">
+            <span class="chk row-chk ${isChk ? 'on' : ''}" data-chk="${it.id}">
+              <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>
+            </span>
+          </td>
+          <td class="col-title">
+            <div class="title-cell">
+              <span class="type-badge ${it.type === 'defect' ? 'type-defect' : 'type-task'}" title="${it.type === 'defect' ? '缺陷' : '任务'}">${typeIc}</span>
+              <div class="title-main">
+                <div class="title-text">${escapeHtml(it.title)}</div>
+                <div class="title-meta">
+                  <span>${escapeHtml(it.version)}</span>
+                  <span>·</span>
+                  <span>${escapeHtml(it.defectType)}</span>
+                  ${it.severity === '严重' ? '<span style="color:var(--danger);font-weight:600">· 严重</span>' : ''}
+                </div>
+              </div>
+              <div class="row-actions">
+                <button class="row-act" data-act="copy" data-id="${it.id}" title="复制单号 (C)">
+                  <svg class="ic ic-sm" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                </button>
+                <button class="row-act" data-act="log" data-id="${it.id}" title="今日 +0.5h (E)">+0.5h</button>
+              </div>
+            </div>
+          </td>
+          <td class="col-key">
+            <button class="key-btn" data-act="copy" data-id="${it.id}" title="点击复制单号">${escapeHtml(it.key)}</button>
+          </td>
+          <td class="col-status">
+            <span class="pill ${statusClass(it.status)}">${escapeHtml(it.status)}</span>
+          </td>
+          <td class="col-plan">
+            <span class="plan-tag ${planCls}">${planTxt}</span>
+          </td>
+          <td class="col-hours">
+            <span class="hours-cell" title="${pend ? '有待写回工时' : '已同步 / 计划用时'}">
+              ${pend ? '<span class="hours-pending"></span>' : ''}
+              <span style="font-weight:${total > 0 ? 600 : 400};color:${total > 0 ? 'var(--text)' : 'var(--text-faint)'}">${total || 0}h</span>
+              <span class="hours-sub">/${it.planHours}h</span>
+            </span>
+          </td>
+        </tr>`;
+      }).join('');
+
+      tbody.querySelectorAll('tr').forEach((tr) => {
+        tr.addEventListener('click', (e) => {
+          const chk = e.target.closest('[data-chk]');
+          if (chk) {
+            e.stopPropagation();
+            const id = chk.dataset.chk;
+            state.checked.has(id) ? state.checked.delete(id) : state.checked.add(id);
+            render();
+            return;
+          }
+          const act = e.target.closest('[data-act]');
+          if (act) {
+            e.stopPropagation();
+            const it = items.find((x) => x.id === act.dataset.id);
+            if (!it) return;
+            if (act.dataset.act === 'copy') copyText(it.key, `已复制单号 ${it.key}`);
+            if (act.dataset.act === 'log') logHours(it, 0.5);
+            return;
+          }
+          state.selectedId = tr.dataset.id;
+          if (state.fullTable) {
+            state.fullTable = false;
+            $('#workspace').classList.remove('full-table');
+            $('#layoutToggle').classList.remove('active');
+          }
+          render();
+        });
+      });
+    }
+
+    const totalHours = Math.round(list.reduce((a, it) => a + sumHours(it), 0) * 10) / 10;
+    $('#resultSummary').textContent = `共 ${list.length} 条 · 累计工时 ${totalHours}h`;
+
+    const bar = $('#batchBar');
+    bar.classList.toggle('show', state.checked.size > 0);
+    $('#batchCount').textContent = `已选 ${state.checked.size} 项`;
+  }
+
+  function renderInspector(it) {
+    const el = $('#inspector');
+    if (!it) {
+      el.innerHTML = `<div class="empty" style="margin:auto"><h3>选择左侧一条事项</h3><p>查看完整缺陷描述、按日工时明细与状态流转操作</p></div>`;
+      return;
+    }
+
+    const todayH = hoursOn(it, state.selectedDate);
+    const totalH = sumHours(it);
+    const pend = hasPending(it);
+    const sevCls = it.severity === '严重' ? 'high' : it.severity === '一般' ? '' : 'mid';
+    const planLabel = !it.plannedDate ? '未排期' : it.plannedDate === TODAY ? '今日 12/24' : it.plannedDate === TOMORROW ? '明天 12/25' : it.plannedDate;
+
+    el.innerHTML = `
+      <div class="insp-header">
+        <div class="insp-top">
+          <div class="insp-id">
+            <span class="type-badge ${it.type === 'defect' ? 'type-defect' : 'type-task'}">
+              ${it.type === 'defect'
+                ? '<svg class="ic ic-sm" viewBox="0 0 24 24"><rect x="8" y="6" width="8" height="14" rx="4"/><path d="M20 13h-4"/><path d="M4 13h4"/></svg>'
+                : '<svg class="ic ic-sm" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="m9 12 2 2 4-4"/></svg>'}
+            </span>
+            <button class="insp-key" id="copyKeyBtn" title="点击复制单号">${escapeHtml(it.key)}</button>
+            <span class="insp-sev"><span class="sev-dot ${sevCls}"></span>${escapeHtml(it.severity)} · ${escapeHtml(it.priority)}</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:4px">
+            <button class="btn btn-ghost btn-sm" id="copyAiBtn" title="复制 AI 核查 Prompt">
+              <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>
+              <span>AI 核查</span>
+            </button>
+            <button class="icon-btn" id="openExtBtn" title="在 AITOP 打开原页面" style="width:26px;height:26px">
+              <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <h2 class="insp-title">${escapeHtml(it.title)}</h2>
+
+        <div class="action-strip">
+          <span class="pill ${statusClass(it.status)}" style="height:28px;padding:0 10px;font-size:12px">${escapeHtml(it.status)}</span>
+          <button class="btn" id="transitionBtn">
+            <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+            <span>${nextStatusLabel(it.status)}</span>
+          </button>
+
+          <div class="hours-stepper" title="调整 ${state.selectedDate} 工时">
+            <button id="decH">-0.5</button>
+            <span>${todayH}h</span>
+            <button id="incH">+0.5</button>
+            <button id="incH1">+1</button>
+          </div>
+
+          <button class="btn ${pend ? 'btn-warn' : ''}" id="writeBtn">
+            <svg class="ic ic-sm" viewBox="0 0 24 24"><path d="M12 13v8"/><path d="m8 17 4-4 4 4"/><path d="M20 16.58A5 5 0 0 0 18 7h-1.26A8 8 0 1 0 4 15.25"/></svg>
+            <span>${pend ? '写回 AITOP' : '已同步'}</span>
+          </button>
+
+          <button class="btn btn-ghost btn-sm" id="planBtn" style="margin-left:auto">
+            <svg class="ic ic-sm" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/></svg>
+            <span>${planLabel}</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="insp-body">
+        <!-- Section 1: Description -->
+        <section class="sec">
+          <div class="sec-hd">
+            <span class="sec-title">
+              <svg class="ic" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
+              <span>${it.type === 'defect' ? '缺陷描述' : '任务说明'}</span>
+            </span>
+            <button class="btn btn-ghost btn-sm" id="copyDescBtn">复制全文</button>
+          </div>
+          <div class="desc-block">
+            <div class="desc-label">前置条件</div>
+            <div class="desc-text">${escapeHtml(it.desc.pre)}</div>
+          </div>
+          <div class="desc-block steps">
+            <div class="desc-label">操作步骤</div>
+            <div class="desc-text">${escapeHtml(it.desc.steps)}</div>
+          </div>
+          <div class="desc-block actual">
+            <div class="desc-label">实际结果</div>
+            <div class="desc-text">${escapeHtml(it.desc.actual)}</div>
+          </div>
+          <div class="desc-block expect">
+            <div class="desc-label">预期结果</div>
+            <div class="desc-text">${escapeHtml(it.desc.expect)}</div>
+          </div>
+        </section>
+
+        <!-- Section 2: Daily Work Hours (Image 2 Clarity) -->
+        <section class="sec">
+          <div class="sec-hd">
+            <span class="sec-title">
+              <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+              <span>完成用时（按日登记）</span>
+            </span>
+            <button class="btn btn-sm" id="addTodayRowBtn">+ 登记今日</button>
+          </div>
+
+          <div class="mh-summary">
+            <span style="color:var(--text-secondary)">总完成时间 / 计划用时</span>
+            <span><b>${totalH}h</b> <span style="color:var(--text-faint);font-family:var(--mono)">/ ${it.planHours}h</span></span>
+          </div>
+
+          <div class="mh-list">
+            ${it.manHours.length ? it.manHours.map((r) => `
+              <div class="mh-row">
+                <span class="mh-date">${r.date}</span>
+                <div class="mh-right">
+                  <span class="mh-status ${r.synced ? 'synced' : 'pending'}">${r.synced ? '已写回' : '待写回'}</span>
+                  <input class="mh-input" type="number" step="0.5" min="0" max="12" value="${r.hours}" data-mh-date="${r.date}" />
+                  <span style="color:var(--text-faint)">小时</span>
+                </div>
+              </div>
+            `).join('') : `<div style="padding:12px;text-align:center;font-size:12px;color:var(--text-faint)">暂未登记工时，点击上方 +0.5h 或「登记今日」</div>`}
+          </div>
+        </section>
+
+        <!-- Section 3: Clean 2-Column Metadata Grid (Mirrors Image 2) -->
+        <section class="sec" style="margin-bottom:8px">
+          <div class="sec-hd">
+            <span class="sec-title">
+              <svg class="ic" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+              <span>基础属性与排期</span>
+            </span>
+          </div>
+          <div class="meta-grid">
+            <div class="meta-item"><span class="meta-k">所属项目</span><span class="meta-v">${escapeHtml(it.project)}</span></div>
+            <div class="meta-item"><span class="meta-k">所属系统</span><span class="meta-v">${escapeHtml(it.system)}</span></div>
+            <div class="meta-item"><span class="meta-k">缺陷类型</span><span class="meta-v">${escapeHtml(it.defectType)}</span></div>
+            <div class="meta-item"><span class="meta-k">严重程度</span><span class="meta-v">${escapeHtml(it.severity)}</span></div>
+            <div class="meta-item"><span class="meta-k">修复版本</span><span class="meta-v mono">${escapeHtml(it.fixVersion)}</span></div>
+            <div class="meta-item"><span class="meta-k">所属版本</span><span class="meta-v mono">${escapeHtml(it.version)}</span></div>
+            <div class="meta-item"><span class="meta-k">缺陷来源</span><span class="meta-v">${escapeHtml(it.source)}</span></div>
+            <div class="meta-item"><span class="meta-k">环境</span><span class="meta-v mono">${escapeHtml(it.env)}</span></div>
+            <div class="meta-item"><span class="meta-k">发生概率</span><span class="meta-v">${escapeHtml(it.prob)}</span></div>
+            <div class="meta-item"><span class="meta-k">发现方式</span><span class="meta-v">${escapeHtml(it.detectWay)}</span></div>
+            <div class="meta-item"><span class="meta-k">测试阶段</span><span class="meta-v">${escapeHtml(it.stage)}</span></div>
+            <div class="meta-item"><span class="meta-k">迭代</span><span class="meta-v mono">${escapeHtml(it.sprint)}</span></div>
+            <div class="meta-item"><span class="meta-k">计划开始</span><span class="meta-v mono">${escapeHtml(it.planStart || '-')}</span></div>
+            <div class="meta-item"><span class="meta-k">计划结束</span><span class="meta-v mono">${escapeHtml(it.planEnd || '-')}</span></div>
+            <div class="meta-item"><span class="meta-k">实际开始</span><span class="meta-v mono">${escapeHtml(it.actualStart)}</span></div>
+            <div class="meta-item"><span class="meta-k">实际结束</span><span class="meta-v mono">${escapeHtml(it.actualEnd)}</span></div>
+            <div class="meta-item"><span class="meta-k">解决方案</span><span class="meta-v">${escapeHtml(it.solution)}</span></div>
+            <div class="meta-item"><span class="meta-k">重开次数</span><span class="meta-v mono">${it.reopenCount}</span></div>
+            <div class="meta-item"><span class="meta-k">修复人</span><span class="meta-v">${escapeHtml(it.fixer)}</span></div>
+            <div class="meta-item"><span class="meta-k">验收人</span><span class="meta-v">${escapeHtml(it.owner)}</span></div>
+          </div>
+        </section>
+      </div>
+    `;
+
+    // Bind Inspector Actions
+    el.querySelector('#copyKeyBtn').onclick = () => copyText(it.key, `已复制单号 ${it.key}`);
+    el.querySelector('#copyAiBtn').onclick = () => copyText(`请核查 ${it.key}：${it.title}\n实际结果：${it.desc.actual}`, '已复制 AI 核查 Prompt');
+    el.querySelector('#openExtBtn').onclick = () => toast(`将打开 AITOP 详情页：${it.key}`);
+    el.querySelector('#copyDescBtn').onclick = () => copyText(`【前置条件】\n${it.desc.pre}\n【操作步骤】\n${it.desc.steps}\n【实际结果】\n${it.desc.actual}\n【预期结果】\n${it.desc.expect}`, '已复制完整缺陷描述');
+    el.querySelector('#transitionBtn').onclick = () => {
+      const next = nextStatus(it.status);
+      it.status = next;
+      if (next === '已处理' && it.actualEnd === '-') it.actualEnd = TODAY;
+      render();
+      toast(`${it.key} 状态已切换为「${next}」`);
+    };
+    el.querySelector('#decH').onclick = () => logHours(it, -0.5);
+    el.querySelector('#incH').onclick = () => logHours(it, 0.5);
+    el.querySelector('#incH1').onclick = () => logHours(it, 1);
+    el.querySelector('#writeBtn').onclick = () => writeBack(it);
+    el.querySelector('#addTodayRowBtn').onclick = () => logHours(it, 0.5, state.selectedDate);
+    el.querySelector('#planBtn').onclick = () => {
+      if (it.plannedDate === TODAY) it.plannedDate = TOMORROW;
+      else if (it.plannedDate === TOMORROW) it.plannedDate = '';
+      else it.plannedDate = TODAY;
+      render();
+      toast(`已将 ${it.key} 排期设为：${!it.plannedDate ? '未排期' : it.plannedDate === TODAY ? '今天' : '明天'}`);
+    };
+    el.querySelectorAll('.mh-input').forEach((inp) => {
+      inp.addEventListener('change', () => setDateHours(it, inp.dataset.mhDate, inp.value));
+    });
+  }
+
+  function render() {
+    renderTabs();
+    renderWeekStrip();
+
+    const list = getFiltered();
+    if (!list.find((it) => it.id === state.selectedId)) {
+      state.selectedId = list[0]?.id ?? null;
+    }
+
+    renderTable(list);
+    renderInspector(items.find((it) => it.id === state.selectedId) ?? null);
+
+    // Load pill
+    const logged = totalTodayLogged();
+    $('#loadText').textContent = `${logged} / 8h`;
+    $('#loadBar').style.width = `${Math.min(100, (logged / 8) * 100)}%`;
+
+    // Write-all button
+    const pCnt = pendingCount();
+    const wBtn = $('#writeAllBtn');
+    wBtn.style.display = pCnt > 0 ? 'inline-flex' : 'none';
+    $('#writeAllText').textContent = `写回 ${pCnt} 条`;
+  }
+
+  // ===== Global Event Bindings =====
+  $('#searchInput').addEventListener('input', (e) => {
+    state.search = e.target.value;
+    render();
+  });
+
+  $('#kindFilter').querySelectorAll('button').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.kind = btn.dataset.kind;
+      $('#kindFilter').querySelectorAll('button').forEach((b) => b.classList.toggle('active', b === btn));
+      render();
+    });
+  });
+
+  $('#sortSelect').addEventListener('change', (e) => {
+    state.sort = e.target.value;
+    render();
+  });
+
+  $('#resetFilterBtn').addEventListener('click', () => {
+    state.search = '';
+    state.kind = 'all';
+    state.tab = 'all';
+    $('#searchInput').value = '';
+    $('#kindFilter').querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.kind === 'all'));
+    render();
+  });
+
+  $('#layoutToggle').addEventListener('click', () => {
+    state.fullTable = !state.fullTable;
+    $('#workspace').classList.toggle('full-table', state.fullTable);
+    $('#layoutToggle').classList.toggle('active', state.fullTable);
+  });
+
+  $('#themeToggle').addEventListener('click', () => {
+    state.dark = !state.dark;
+    document.documentElement.setAttribute('data-theme', state.dark ? 'dark' : 'light');
+    $('#themeIcon').innerHTML = state.dark
+      ? '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>'
+      : '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>';
+  });
+
+  $('#writeAllBtn').addEventListener('click', () => {
+    let n = 0;
+    items.forEach((it) => it.manHours.forEach((r) => { if (!r.synced) { r.synced = true; n++; } }));
+    render();
+    toast(`已批量写回 ${n} 条工时到 AITOP`);
+  });
+
+  $('#selectAllChk').addEventListener('click', () => {
+    const list = getFiltered();
+    const all = list.length > 0 && list.every((it) => state.checked.has(it.id));
+    if (all) list.forEach((it) => state.checked.delete(it.id));
+    else list.forEach((it) => state.checked.add(it.id));
+    render();
+  });
+
+  $('#batchBar').querySelectorAll('.batch-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const act = btn.dataset.batch;
+      const sel = items.filter((it) => state.checked.has(it.id));
+      if (act === 'clear') { state.checked.clear(); render(); return; }
+      if (!sel.length) return;
+      if (act === 'plan-today') { sel.forEach((it) => (it.plannedDate = TODAY)); toast(`已将 ${sel.length} 项排入今天`); }
+      if (act === 'plan-tomorrow') { sel.forEach((it) => (it.plannedDate = TOMORROW)); toast(`已将 ${sel.length} 项排入明天`); }
+      if (act === 'status-done') { sel.forEach((it) => (it.status = '已处理')); toast(`已将 ${sel.length} 项标为「已处理」`); }
+      if (act === 'log-half') { sel.forEach((it) => logHours(it, 0.5)); toast(`已为 ${sel.length} 项各记 +0.5h`); }
+      if (act === 'write') {
+        let c = 0;
+        sel.forEach((it) => it.manHours.forEach((r) => { if (!r.synced) { r.synced = true; c++; } }));
+        toast(`已写回 ${c} 条工时`);
+      }
+      if (act === 'copy-keys') {
+        copyText(sel.map((it) => it.key).join('\n'), `已复制 ${sel.length} 个单号`);
+      }
+      render();
+    });
+  });
+
+  // Resizable Splitter
+  const splitter = $('#splitter');
+  const inspector = $('#inspector');
+  const workspace = $('#workspace');
+  let dragging = false;
+  splitter.addEventListener('mousedown', (e) => {
+    dragging = true;
+    splitter.classList.add('dragging');
+    document.body.style.userSelect = 'none';
+    e.preventDefault();
+  });
+  window.addEventListener('mousemove', (e) => {
+    if (!dragging) return;
+    const rect = workspace.getBoundingClientRect();
+    const rightPx = rect.right - e.clientX;
+    const pct = Math.max(28, Math.min(62, (rightPx / rect.width) * 100));
+    inspector.style.flex = `0 0 ${pct}%`;
+  });
+  window.addEventListener('mouseup', () => {
+    if (!dragging) return;
+    dragging = false;
+    splitter.classList.remove('dragging');
+    document.body.style.userSelect = '';
+  });
+
+  // Keyboard Shortcuts
+  window.addEventListener('keydown', (e) => {
+    const inInput = ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target?.tagName);
+    if (e.key === '/' && !inInput) {
+      e.preventDefault();
+      $('#searchInput').focus();
+      $('#searchInput').select();
+      return;
+    }
+    if (e.key === 'Escape') {
+      if (inInput) { e.target.blur(); return; }
+      if (state.checked.size) { state.checked.clear(); render(); }
+      return;
+    }
+    if (inInput) return;
+
+    const list = getFiltered();
+    const idx = list.findIndex((it) => it.id === state.selectedId);
+    const cur = list[idx];
+
+    if ((e.key === 'ArrowDown' || e.key === 'j') && list.length) {
+      e.preventDefault();
+      state.selectedId = list[Math.min(list.length - 1, idx + 1)].id;
+      render();
+    } else if ((e.key === 'ArrowUp' || e.key === 'k') && list.length) {
+      e.preventDefault();
+      state.selectedId = list[Math.max(0, idx - 1)].id;
+      render();
+    } else if (e.key === 'c' && cur) {
+      copyText(cur.key, `已复制单号 ${cur.key}`);
+    } else if (e.key === 'e' && cur) {
+      logHours(cur, 0.5);
+    } else if (e.key === 'x' && cur) {
+      state.checked.has(cur.id) ? state.checked.delete(cur.id) : state.checked.add(cur.id);
+      render();
+    }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

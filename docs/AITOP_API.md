@@ -220,7 +220,9 @@ body 里还要带：
 
 结论：**事项级汇总用 `Completion_time`（一次搜索就拿到），按天分布只能逐事项取明细**。两者不一致时以 `Completion_time` 为准，明细当补充。
 
-⚠️ 登记工时**不会**回填 `Completion_time` `[已验证]`：对 application-148-1863 写 `PUT /man-hours/record`（2026-12-11，1 小时）后回读，`item.values.Completion_time` 仍是 `null`。「处理完成」流转要求它非空时，得用 6.11 直接写这个字段。
+⚠️ 登记工时**不会**由服务端自动回填 `Completion_time` `[已验证]`：通过 `ego-browser` 实抓 `application-148-2051`（样本见 [09-man-hours-2051-live.json](./aitop-api/samples/09-man-hours-2051-live.json)）确认，AITOP 原生前端修改工时会连续发 2 个 `PUT` 请求：
+1. `PUT /api/team/parse/api/man-hours/record`（写按日工时明细，`0.1 / 0.2` 一位小数原样接受）
+2. `PUT /api/team/parse/api/v2/items/{objectId}`，body 为 `{ "parseContext": { "skipValidateOptionsFields": ["Affiliated_project"] }, "values": { "__screen_type": "view", "Completion_time": 0.2 } }`（同步更新总完成用时）
 
 ### 4.5 报表接口算不出每日工时 `[已验证]`
 

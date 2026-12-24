@@ -2,6 +2,7 @@ export { default as Button } from './Button.vue';
 export { default as Switch } from './Switch.vue';
 export { default as Checkbox } from './Checkbox.vue';
 export { default as Input } from './Input.vue';
+export { default as HoursInput } from './HoursInput.vue';
 export { default as Textarea } from './Textarea.vue';
 export { default as Badge } from './Badge.vue';
 export { default as Card } from './Card.vue';
@@ -22,6 +23,10 @@ export { default as Avatar } from './Avatar.vue';
 export { default as Empty } from './Empty.vue';
 export { default as MarkdownViewer } from './MarkdownViewer.vue';
 export { default as Pagination, type PaginationProps } from './Pagination.vue';
+export { default as DatePicker } from './DatePicker.vue';
+export { default as DateRangePicker } from './DateRangePicker.vue';
+export { default as ImageLightbox, type LightboxItem } from './ImageLightbox.vue';
+export type { DateShortcut, DateRangeShortcut } from './dateUtils';
 export * from './table';
 
 // 常用 Reka UI 原语透传

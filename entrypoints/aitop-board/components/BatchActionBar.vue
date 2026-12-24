@@ -1,10 +1,19 @@
 <script lang="ts" setup>
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import dayjs from 'dayjs';
-import { Badge, Button, DropdownMenu, Tooltip } from '@/components/ui';
+import { Button, DatePicker, DropdownMenu, Popover, Tooltip, type DropdownGroup } from '@/components/ui';
+import {
+  COPY_FORMAT_META,
+  getCopyFormatMeta,
+  loadPreferredCopyFormat,
+  savePreferredCopyFormat,
+  type CopyFormat,
+} from '../utils/exportText';
 
 const props = defineProps<{
   count: number;
+  visibleCount?: number;
+  allVisibleSelected?: boolean;
   selectedDate: string;
   todayStr: string;
   tomorrowStr: string;
@@ -15,30 +24,46 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'clear'): void;
+  (e: 'selectAll'): void;
+  (e: 'invert'): void;
   (e: 'planDate', date: string): void;
   (e: 'unplan'): void;
   (e: 'snooze', snooze: boolean): void;
   (e: 'transition'): void;
   (e: 'log', delta: number): void;
   (e: 'write'): void;
-  (e: 'copy', mode: 'keys' | 'report'): void;
+  (e: 'copy', mode: CopyFormat): void;
 }>();
 
 const customDate = ref(props.tomorrowStr);
-const datePickerOpen = ref(false);
+const preferredCopy = ref<CopyFormat>(loadPreferredCopyFormat());
+const justCopied = ref(false);
+let copyResetTimer: ReturnType<typeof setTimeout> | null = null;
 
 watch(
-  () => props.count,
-  (n) => {
-    if (n === 0) datePickerOpen.value = false;
+  () => props.tomorrowStr,
+  (val) => {
+    if (!customDate.value) customDate.value = val;
   },
 );
 
-function toggleDatePicker() {
-  if (!datePickerOpen.value) {
-    customDate.value = props.tomorrowStr;
+onBeforeUnmount(() => {
+  if (copyResetTimer) clearTimeout(copyResetTimer);
+});
+
+const preferredCopyMeta = computed(() => getCopyFormatMeta(preferredCopy.value));
+
+function triggerCopy(mode: CopyFormat, remember = true) {
+  if (remember && preferredCopy.value !== mode) {
+    preferredCopy.value = mode;
+    savePreferredCopyFormat(mode);
   }
-  datePickerOpen.value = !datePickerOpen.value;
+  emit('copy', mode);
+  justCopied.value = true;
+  if (copyResetTimer) clearTimeout(copyResetTimer);
+  copyResetTimer = setTimeout(() => {
+    justCopied.value = false;
+  }, 1500);
 }
 
 const selectedDateLabel = computed(() =>
@@ -51,24 +76,90 @@ const nextMondayStr = computed(() => {
   return d.add(offset, 'day').format('YYYY-MM-DD');
 });
 
-const LOG_MENU_ITEMS = [
-  { label: '批量记 +0.5h', icon: 'i-lucide-clock', onSelect: () => emit('log', 0.5) },
-  { label: '批量记 +1h', icon: 'i-lucide-clock', onSelect: () => emit('log', 1) },
-  { label: '批量记 +2h', icon: 'i-lucide-clock', onSelect: () => emit('log', 2) },
-];
+const copyMenuGroups = computed<DropdownGroup[]>(() => [
+  {
+    actions: COPY_FORMAT_META.slice(0, 4).map((m) => ({
+      label: `${m.label}${m.value === preferredCopy.value ? ' · 默认' : ''}`,
+      icon: m.value === preferredCopy.value ? 'i-lucide-check' : m.icon,
+      onSelect: () => triggerCopy(m.value, true),
+    })),
+  },
+  {
+    actions: COPY_FORMAT_META.slice(4).map((m) => ({
+      label: `${m.label}${m.value === preferredCopy.value ? ' · 默认' : ''}`,
+      icon: m.value === preferredCopy.value ? 'i-lucide-check' : m.icon,
+      onSelect: () => triggerCopy(m.value, true),
+    })),
+  },
+]);
 
-const MORE_MENU_ITEMS = computed(() => [
-  { label: `排到下周一 (${nextMondayStr.value.slice(5)})`, icon: 'i-lucide-calendar-arrow-up', onSelect: () => emit('planDate', nextMondayStr.value) },
-  { label: '批量挂起（移出活跃）', icon: 'i-lucide-moon-star', onSelect: () => emit('snooze', true) },
-  { label: '批量恢复活跃', icon: 'i-lucide-sun', onSelect: () => emit('snooze', false) },
-  { label: '复制 Key + 标题', icon: 'i-lucide-copy', onSelect: () => emit('copy', 'keys') },
-  { label: '复制为日报格式', icon: 'i-lucide-file-text', onSelect: () => emit('copy', 'report') },
+const logMenuGroups = computed<DropdownGroup[]>(() => [
+  {
+    actions: [
+      { label: '批量记 +0.5h', icon: 'i-lucide-clock', onSelect: () => emit('log', 0.5) },
+      { label: '批量记 +1h', icon: 'i-lucide-clock', onSelect: () => emit('log', 1) },
+      { label: '批量记 +2h', icon: 'i-lucide-clock', onSelect: () => emit('log', 2) },
+    ],
+  },
+]);
+
+const moreMenuGroups = computed<DropdownGroup[]>(() => [
+  {
+    actions: [
+      {
+        label: `排到下周一 (${nextMondayStr.value.slice(5)})`,
+        icon: 'i-lucide-calendar-arrow-up',
+        onSelect: () => emit('planDate', nextMondayStr.value),
+      },
+      { label: '批量挂起（移出活跃）', icon: 'i-lucide-moon-star', onSelect: () => emit('snooze', true) },
+      { label: '批量恢复活跃', icon: 'i-lucide-sun', onSelect: () => emit('snooze', false) },
+    ],
+  },
+  {
+    actions: [
+      {
+        label: '移出排期',
+        icon: 'i-lucide-calendar-x',
+        destructive: true,
+        onSelect: () => emit('unplan'),
+      },
+    ],
+  },
+]);
+
+const selectionMenuGroups = computed<DropdownGroup[]>(() => [
+  {
+    actions: [
+      ...(props.visibleCount && props.visibleCount > 0
+        ? [
+            {
+              label: props.allVisibleSelected
+                ? '已全选当前视图'
+                : `全选当前 (${props.visibleCount})`,
+              icon: 'i-lucide-check-square',
+              disabled: props.allVisibleSelected,
+              onSelect: () => emit('selectAll'),
+            },
+            {
+              label: '反选当前视图',
+              icon: 'i-lucide-repeat-2',
+              onSelect: () => emit('invert'),
+            },
+          ]
+        : []),
+      {
+        label: '清空选中',
+        icon: 'i-lucide-x',
+        destructive: true,
+        onSelect: () => emit('clear'),
+      },
+    ],
+  },
 ]);
 
 function applyCustomDate() {
   if (!customDate.value) return;
   emit('planDate', customDate.value);
-  datePickerOpen.value = false;
 }
 </script>
 
@@ -76,147 +167,191 @@ function applyCustomDate() {
   <Transition name="batch-bar">
     <div
       v-if="count > 0"
-      class="pointer-events-auto fixed bottom-4 left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-wrap items-center gap-1.5 rounded-2xl border border-indigo-400/50 bg-white/95 px-3 py-2 shadow-xl backdrop-blur-md dark:border-indigo-400/35 dark:bg-[#171336]/95"
+      class="pointer-events-auto fixed bottom-4 left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-wrap items-center gap-1.5 rounded-2xl border border-indigo-400/50 bg-white/95 px-2.5 py-2 shadow-xl backdrop-blur-md dark:border-indigo-400/35 dark:bg-[#171336]/95"
     >
-      <div class="flex items-center gap-1.5 pr-1">
-        <Badge variant="indigo" class="font-mono !px-2 !py-0.5 !text-[11px] font-semibold tabular-nums">
-          已选 {{ count }} 项
-        </Badge>
-        <Tooltip content="清空选中 (Esc)">
-          <Button variant="ghost" size="icon-sm" icon="i-lucide-x" class="!h-6 !w-6 opacity-65 hover:opacity-100" @click="emit('clear')" />
+      <!-- Group 1: Selection Summary -->
+      <div class="flex items-center gap-1">
+        <DropdownMenu :groups="selectionMenuGroups" side="top" align="start">
+          <template #trigger>
+            <button
+              type="button"
+              class="inline-flex h-7 items-center gap-1 rounded-lg bg-indigo-500/12 px-2 font-mono text-[11px] font-semibold text-indigo-700 tabular-nums transition-colors hover:bg-indigo-500/20 dark:bg-indigo-400/20 dark:text-indigo-200 dark:hover:bg-indigo-400/30"
+              title="点击展开全选 / 反选 / 清空"
+            >
+              <span>已选 {{ count }}</span>
+              <i class="i-lucide-chevron-up h-3 w-3 opacity-70" />
+            </button>
+          </template>
+        </DropdownMenu>
+        <Tooltip content="清空选中并退出多选 (Esc)">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            icon="i-lucide-x"
+            class="!h-7 !w-7 !rounded-lg opacity-65 hover:opacity-100"
+            @click="emit('clear')"
+          />
         </Tooltip>
       </div>
 
       <span class="h-4 w-px bg-slate-200 dark:bg-white/10" />
 
-      <!-- Schedule actions -->
-      <Button
-        variant="secondary"
-        size="sm"
-        icon="i-lucide-calendar-check"
-        class="!h-7 !rounded-lg !px-2 !text-[11px]"
-        :disabled="running"
-        @click="emit('planDate', selectedDate)"
-      >
-        排{{ selectedDateLabel }}
-      </Button>
-
-      <Button
-        variant="secondary"
-        size="sm"
-        icon="i-lucide-calendar-arrow-up"
-        class="!h-7 !rounded-lg !px-2 !text-[11px]"
-        :disabled="running"
-        @click="emit('planDate', tomorrowStr)"
-      >
-        顺延明天
-      </Button>
-
-      <!-- Custom date inline popover -->
-      <div class="relative flex items-center">
-        <Button
-          variant="ghost"
-          size="sm"
-          icon="i-lucide-calendar"
-          class="!h-7 !rounded-lg border border-slate-200/80 !px-2 !text-[11px] dark:border-white/10"
-          :disabled="running"
-          @click="toggleDatePicker"
-        >
-          改期
-        </Button>
-        <div
-          v-if="datePickerOpen"
-          class="absolute bottom-9 left-0 z-50 flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white p-2 shadow-lg dark:border-white/15 dark:bg-[#1b173d]"
-        >
-          <input
-            v-model="customDate"
-            type="date"
-            class="h-7 rounded-md border border-slate-200 bg-transparent px-1.5 font-mono text-[11px] outline-none focus:border-indigo-500 dark:border-white/15"
-          />
-          <Button variant="primary" size="sm" class="!h-7 !px-2 !text-[11px]" @click="applyCustomDate">
-            确定
+      <!-- Group 2: Primary Copy Split Button -->
+      <div class="flex items-center">
+        <Tooltip :content="`${preferredCopyMeta.description}（点击直接复制，右侧下拉可切换并记住默认格式）`">
+          <Button
+            variant="secondary"
+            size="sm"
+            :icon="justCopied ? 'i-lucide-check' : preferredCopyMeta.icon"
+            class="!h-7 !rounded-l-lg !rounded-r-none !border-r-0 !px-2.5 !text-[11px]"
+            :class="
+              justCopied
+                ? '!border-emerald-400/70 !bg-emerald-50 !text-emerald-700 dark:!border-emerald-500/45 dark:!bg-emerald-500/15 dark:!text-emerald-300'
+                : '!border-indigo-200/90 !bg-indigo-50/70 !text-indigo-700 hover:!bg-indigo-100/80 dark:!border-indigo-400/30 dark:!bg-indigo-500/15 dark:!text-indigo-200'
+            "
+            @click="triggerCopy(preferredCopy, false)"
+          >
+            {{ justCopied ? '已复制' : preferredCopyMeta.shortLabel }}
           </Button>
-        </div>
+        </Tooltip>
+        <DropdownMenu :groups="copyMenuGroups" side="top" align="start">
+          <template #trigger>
+            <Button
+              variant="secondary"
+              size="icon-sm"
+              icon="i-lucide-chevron-down"
+              class="!h-7 !w-6 !rounded-l-none !rounded-r-lg !border-indigo-200/90 !bg-indigo-50/70 !text-indigo-700 hover:!bg-indigo-100/80 dark:!border-indigo-400/30 dark:!bg-indigo-500/15 dark:!text-indigo-200"
+              aria-label="切换复制格式"
+            />
+          </template>
+        </DropdownMenu>
       </div>
-
-      <Button
-        variant="ghost"
-        size="sm"
-        icon="i-lucide-calendar-x"
-        class="!h-7 !rounded-lg border border-slate-200/80 !px-2 !text-[11px] text-rose-600 hover:bg-rose-500/10 dark:border-white/10 dark:text-rose-400"
-        :disabled="running"
-        @click="emit('unplan')"
-      >
-        移出
-      </Button>
 
       <span class="h-4 w-px bg-slate-200 dark:bg-white/10" />
 
-      <!-- Execution & Writeback actions -->
-      <Tooltip
-        :content="
-          (blockedCount ?? 0) > 0
-            ? `将选中的 ${blockedCount} 条「待扭转」事项批量扭转到可登记工时状态（处理中 / 进行中）`
-            : '选中项里暂无待扭转事项'
-        "
-      >
+      <!-- Group 3: Schedule Actions -->
+      <div class="flex items-center gap-1">
         <Button
           variant="secondary"
           size="sm"
-          icon="i-lucide-git-branch"
+          icon="i-lucide-calendar-check"
           class="!h-7 !rounded-lg !px-2 !text-[11px]"
-          :class="
+          :disabled="running"
+          @click="emit('planDate', selectedDate)"
+        >
+          排{{ selectedDateLabel }}
+        </Button>
+
+        <Button
+          variant="secondary"
+          size="sm"
+          icon="i-lucide-calendar-arrow-up"
+          class="!h-7 !rounded-lg !px-2 !text-[11px]"
+          :disabled="running"
+          @click="emit('planDate', tomorrowStr)"
+        >
+          明天
+        </Button>
+
+        <Popover side="top" align="center" class="!w-auto !p-2.5">
+          <template #trigger>
+            <Button
+              variant="ghost"
+              size="sm"
+              icon="i-lucide-calendar"
+              class="!h-7 !rounded-lg border border-slate-200/80 !px-2 !text-[11px] dark:border-white/10"
+              :disabled="running"
+            >
+              改期
+            </Button>
+          </template>
+          <div class="flex items-center gap-1.5">
+            <DatePicker
+              v-model="customDate"
+              class="!w-[144px]"
+              :clearable="false"
+            />
+            <Button variant="primary" size="sm" class="!h-7 !rounded-lg !px-2.5 !text-[11px]" @click="applyCustomDate">
+              确定
+            </Button>
+          </div>
+        </Popover>
+      </div>
+
+      <span class="h-4 w-px bg-slate-200 dark:bg-white/10" />
+
+      <!-- Group 4: Status & Hours -->
+      <div class="flex items-center gap-1">
+        <Tooltip
+          :content="
             (blockedCount ?? 0) > 0
-              ? '!border-amber-300 !bg-amber-50 !text-amber-700 hover:!bg-amber-100 dark:!border-amber-500/35 dark:!bg-amber-500/15 dark:!text-amber-300'
-              : ''
+              ? `将选中的 ${blockedCount} 条「待扭转」事项批量扭转到可登记工时状态`
+              : '选中项里暂无待扭转事项'
           "
-          :disabled="running || (blockedCount ?? 0) === 0"
-          @click="emit('transition')"
         >
-          {{ running ? '处理中…' : `推进状态${(blockedCount ?? 0) > 0 ? ` (${blockedCount})` : ''}` }}
-        </Button>
-      </Tooltip>
+          <Button
+            variant="secondary"
+            size="sm"
+            icon="i-lucide-git-branch"
+            class="!h-7 !rounded-lg !px-2 !text-[11px]"
+            :class="
+              (blockedCount ?? 0) > 0
+                ? '!border-amber-300 !bg-amber-50 !text-amber-700 hover:!bg-amber-100 dark:!border-amber-500/35 dark:!bg-amber-500/15 dark:!text-amber-300'
+                : ''
+            "
+            :disabled="running || (blockedCount ?? 0) === 0"
+            @click="emit('transition')"
+          >
+            {{ running ? '处理中…' : `推进${(blockedCount ?? 0) > 0 ? ` (${blockedCount})` : ''}` }}
+          </Button>
+        </Tooltip>
 
-      <DropdownMenu :items="LOG_MENU_ITEMS" side="top">
-        <Button
-          variant="secondary"
-          size="sm"
-          icon="i-lucide-clock"
-          class="!h-7 !rounded-lg !px-2 !text-[11px]"
-          :disabled="running"
+        <DropdownMenu :groups="logMenuGroups" side="top" align="end">
+          <template #trigger>
+            <Button
+              variant="secondary"
+              size="sm"
+              icon="i-lucide-clock"
+              class="!h-7 !rounded-lg !px-2 !text-[11px]"
+              :disabled="running"
+            >
+              记工时
+            </Button>
+          </template>
+        </DropdownMenu>
+
+        <Tooltip
+          :content="
+            (writableCount ?? 0) > 0
+              ? `将选中项在 ${selectedDateLabel} 的 ${writableCount} 条待写回工时写回 AITOP`
+              : `选中项在 ${selectedDateLabel} 暂无可写回的本地工时`
+          "
         >
-          记工时
-        </Button>
-      </DropdownMenu>
+          <Button
+            variant="primary"
+            size="sm"
+            icon="i-lucide-cloud-upload"
+            class="!h-7 !rounded-lg !px-2 !text-[11px]"
+            :disabled="running || (writableCount ?? 0) === 0"
+            @click="emit('write')"
+          >
+            写回{{ (writableCount ?? 0) > 0 ? ` (${writableCount})` : '' }}
+          </Button>
+        </Tooltip>
 
-      <Tooltip
-        :content="
-          (writableCount ?? 0) > 0
-            ? `将选中项在 ${selectedDateLabel} 的 ${writableCount} 条待写回本地工时写回 AITOP`
-            : `选中项在 ${selectedDateLabel} 暂无可写回的本地工时`
-        "
-      >
-        <Button
-          variant="primary"
-          size="sm"
-          icon="i-lucide-cloud-upload"
-          class="!h-7 !rounded-lg !px-2 !text-[11px]"
-          :disabled="running || (writableCount ?? 0) === 0"
-          @click="emit('write')"
-        >
-          写回{{ (writableCount ?? 0) > 0 ? ` (${writableCount})` : '' }}
-        </Button>
-      </Tooltip>
-
-      <DropdownMenu :items="MORE_MENU_ITEMS" side="top" align="end">
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          icon="i-lucide-more-horizontal"
-          class="!h-7 !w-7 !rounded-lg border border-slate-200/80 dark:border-white/10"
-          :disabled="running"
-        />
-      </DropdownMenu>
+        <DropdownMenu :groups="moreMenuGroups" side="top" align="end">
+          <template #trigger>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              icon="i-lucide-more-horizontal"
+              class="!h-7 !w-7 !rounded-lg border border-slate-200/80 dark:border-white/10"
+              :disabled="running"
+              aria-label="更多批量操作"
+            />
+          </template>
+        </DropdownMenu>
+      </div>
     </div>
   </Transition>
 </template>

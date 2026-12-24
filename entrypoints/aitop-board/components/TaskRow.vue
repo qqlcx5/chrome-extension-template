@@ -1,11 +1,10 @@
 <script lang="ts" setup>
 import { computed, ref } from 'vue';
-import { Badge, Button, Tooltip } from '@/components/ui';
+import { Badge, Button, HoursInput, Tooltip } from '@/components/ui';
 import type { AitopItem, PlanEntry } from '@/types/aitop';
 import { isClosed, isDefect, itemAgeDays } from '@/services/aitop/plan';
 import { remainingHours } from '@/services/aitop/goal';
 import type { WriteCheck } from '@/services/aitop/writable';
-import { useCockedStrips } from '../composables/useCockedStrips';
 
 const props = defineProps<{
   item: AitopItem;
@@ -31,6 +30,7 @@ const emit = defineEmits<{
   (e: 'plan'): void;
   (e: 'postpone'): void;
   (e: 'log', delta: number): void;
+  (e: 'setHours', hours: number): void;
   (e: 'write'): void;
   (e: 'transition'): void;
   (e: 'unplan'): void;
@@ -40,11 +40,14 @@ const emit = defineEmits<{
   (e: 'dragEnd'): void;
 }>();
 
-const { isCocked, toggleCock, getCockedNote } = useCockedStrips();
-const cocked = computed(() => Boolean(props.showCock && isCocked(props.item.objectId)));
-const cockedNextAction = computed(() => getCockedNote(props.item.objectId)?.nextAction || props.entry?.nextStep || '');
-
 const remaining = computed(() => remainingHours(props.item));
+
+function onRowHoursInput(raw: string) {
+  const num = Number(raw);
+  if (!Number.isFinite(num)) return;
+  const clamped = Math.max(0, Math.min(12, Math.round(num * 10) / 10));
+  emit('setHours', clamped);
+}
 const defect = computed(() => isDefect(props.item));
 const totalLogged = computed(() => {
   const sum = (props.item.manHours ?? []).reduce((a, r) => a + (r.hours || 0), 0);
@@ -112,14 +115,11 @@ function onDragEnd() {
     tabindex="0"
     class="group relative flex cursor-pointer flex-col rounded-xl border px-2 py-2 transition-all duration-150 focus:outline-none"
     :class="[
-      cocked ? 'translate-x-1' : '',
       checked
         ? 'border-indigo-500/85 bg-indigo-500/[0.09] shadow-xs dark:border-indigo-400/70 dark:bg-indigo-500/[0.18]'
         : selected
           ? 'border-indigo-500/75 bg-indigo-500/[0.06] shadow-xs dark:border-indigo-400/65 dark:bg-indigo-500/[0.12]'
-          : cocked
-            ? 'border-amber-400/70 bg-amber-50/50 dark:border-amber-400/45 dark:bg-amber-500/[0.08]'
-            : 'border-transparent bg-white/85 hover:border-slate-200/90 hover:bg-white dark:bg-[#171433]/75 dark:hover:border-white/[0.12] dark:hover:bg-[#1b173c]',
+          : 'border-transparent bg-white/85 hover:border-slate-200/90 hover:bg-white dark:bg-[#171433]/75 dark:hover:border-white/[0.12] dark:hover:bg-[#1b173c]',
     ]"
     @click="onRowClick"
     @keydown.enter.self="emit('select')"
@@ -127,54 +127,62 @@ function onDragEnd() {
     @dragend="onDragEnd"
   >
     <span
-      v-if="cocked"
-      class="pointer-events-none absolute bottom-1.5 left-0 top-1.5 w-[3px] rounded-r-full bg-amber-500 dark:bg-amber-400"
-    />
-    <span
-      v-else-if="selected"
+      v-if="selected"
       class="absolute bottom-2 left-0 top-2 w-[3px] rounded-r-full bg-indigo-500 dark:bg-indigo-400"
     />
 
-    <div class="flex items-start gap-2">
-      <!-- On-demand Multi-Select Checkbox (only rendered in selectMode) -->
-      <span
-        v-if="selectMode"
-        class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors"
-        :class="
-          checked
-            ? 'border-indigo-500 bg-indigo-500 text-white'
-            : 'border-slate-300 bg-white text-transparent dark:border-white/30 dark:bg-white/[0.05]'
-        "
-      >
-        <i class="i-lucide-check h-3 w-3" />
-      </span>
-
-      <!-- Status / Type Dot -->
-      <Tooltip :content="`${item.itemType} · ${item.status}${statusBlocked ? '（需先扭转状态才能登工时）' : ''}`">
-        <div class="mt-1 flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+    <div class="flex flex-col gap-1.5">
+      <!-- Row 1: Hover Checkbox/Dot + Full-Width Title (never squeezed by buttons) -->
+      <div class="flex items-start gap-2">
+        <div
+          class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center"
+          draggable="false"
+          @mousedown.stop
+          @click.stop="emit('toggleCheck', $event.shiftKey)"
+        >
           <span
-            class="h-2.5 w-2.5 rounded-full transition-transform group-hover:scale-110"
-            :class="
-              statusBlocked
-                ? 'border-2 border-amber-500 bg-transparent dark:border-amber-400'
-                : defect
-                  ? 'bg-rose-500'
-                  : 'bg-indigo-500'
-            "
-          />
-        </div>
-      </Tooltip>
-
-      <!-- Main Info -->
-      <div class="min-w-0 flex-1">
-        <div class="flex items-center gap-1.5">
-          <span class="truncate text-[12.5px] font-medium leading-tight text-slate-900 dark:text-slate-100">
-            {{ item.name || item.key }}
+            role="checkbox"
+            :aria-checked="Boolean(checked)"
+            :title="checked ? '取消勾选' : '勾选以批量操作（Shift 连选）'"
+            class="flex h-4 w-4 items-center justify-center rounded border transition-all"
+            :class="[
+              checked
+                ? 'border-indigo-500 bg-indigo-500 text-white opacity-100'
+                : selectMode
+                  ? 'border-slate-300 bg-white text-transparent opacity-100 hover:border-indigo-400 dark:border-white/30 dark:bg-white/[0.05]'
+                  : 'hidden border-slate-300 bg-white text-transparent group-hover:flex hover:border-indigo-400 dark:border-white/30 dark:bg-white/[0.05]',
+            ]"
+          >
+            <i class="i-lucide-check h-3 w-3" />
           </span>
+
+          <Tooltip
+            v-if="!selectMode && !checked"
+            :content="`${item.itemType} · ${item.status}${statusBlocked ? '（需先扭转状态才能登工时）' : ''}`"
+          >
+            <div class="flex h-4 w-4 items-center justify-center group-hover:hidden">
+              <span
+                class="h-2.5 w-2.5 rounded-full transition-transform"
+                :class="
+                  statusBlocked
+                    ? 'border-2 border-amber-500 bg-transparent dark:border-amber-400'
+                    : defect
+                      ? 'bg-rose-500'
+                      : 'bg-indigo-500'
+                "
+              />
+            </div>
+          </Tooltip>
         </div>
 
-        <!-- Line 2: Key (click to copy), Status, Severity, Plan Note -->
-        <div class="mt-1 flex flex-wrap items-center gap-1 text-[10.5px] leading-none">
+        <span class="min-w-0 flex-1 line-clamp-2 text-[13.5px] font-medium leading-snug text-slate-900 dark:text-slate-100">
+          {{ item.name || item.key }}
+        </span>
+      </div>
+
+      <!-- Row 2: Metadata (Left) + Compact Controls (Right) -->
+      <div class="flex items-center justify-between gap-2 pl-6">
+        <div class="flex min-w-0 flex-wrap items-center gap-1 text-[10.5px] leading-none">
           <button
             type="button"
             draggable="false"
@@ -201,13 +209,6 @@ function onDragEnd() {
             class="!px-1 !py-0 !text-[9px]"
             title="已登记工时达到预估或已有工时记录，可直接流转收尾"
           >
-            已登 {{ totalLogged }}h · 可收尾
-          </Badge>
-          <Badge
-            v-else-if="totalLogged > 0"
-            variant="indigo"
-            class="font-mono !px-1 !py-0 !text-[9px]"
-          >
             已登 {{ totalLogged }}h
           </Badge>
           <Badge
@@ -217,189 +218,100 @@ function onDragEnd() {
           >
             {{ planNote.text }}
           </Badge>
-        </div>
-
-        <!-- Line 3: Rich Context Metadata (Version / DefectType / Remote Plan / Age / Hours Progress) -->
-        <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10px] leading-none text-slate-500 tabular-nums dark:text-slate-400">
-          <span v-if="item.version" class="max-w-[96px] truncate" :title="`版本：${item.version}`">
+          <span v-if="item.version" class="max-w-[90px] truncate font-mono text-[10px] opacity-45" :title="`版本：${item.version}`">
             {{ item.version }}
           </span>
-          <span v-if="item.defectType" class="max-w-[80px] truncate opacity-80" :title="`类型：${item.defectType}`">
-            {{ item.defectType }}
-          </span>
-          <span v-if="remotePlanLabel" title="AITOP 原单计划起止日期">
-            原排 {{ remotePlanLabel }}
-          </span>
-          <span
-            v-if="ageDays !== null && ageDays > 0"
-            :class="ageDays >= 7 ? 'text-amber-600 dark:text-amber-400' : 'opacity-75'"
-            :title="`已创建 ${ageDays} 天`"
-          >
-            {{ ageDays }}d
-          </span>
-          <span
-            v-if="item.planHours != null || (item.doneHours ?? 0) > 0"
-            class="opacity-80"
-            :title="`已登 ${item.doneHours ?? 0}h / 计划 ${item.planHours ?? '-'}h`"
-          >
-            已{{ item.doneHours ?? 0 }}/{{ item.planHours ?? '-' }}h
-          </span>
-          <span
-            v-if="cockedNextAction"
-            class="max-w-[140px] truncate font-sans text-amber-600 dark:text-amber-400"
-            :title="`回来先做：${cockedNextAction}`"
-          >
-            ↳ {{ cockedNextAction }}
+          <span v-if="remotePlanLabel" class="hidden font-mono text-[10px] opacity-45 sm:inline" title="AITOP 原单计划起止日期">
+            {{ remotePlanLabel }}
           </span>
         </div>
-      </div>
 
-      <!-- Right Actions (draggable=false & mousedown.stop prevent HTML5 drag from hijacking button clicks) -->
-      <div class="flex shrink-0 items-center gap-1" draggable="false" @mousedown.stop @click.stop>
-        <Tooltip
-          v-if="showCock"
-          :content="cocked ? '已标为待续断点（点击取消）' : '标为待续断点（保留现场，切回秒续）'"
-        >
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            :icon="cocked ? 'i-lucide-bookmark-check' : 'i-lucide-corner-up-right'"
-            class="!h-6 !w-6 transition-opacity"
-            :class="
-              cocked
-                ? '!text-amber-600 opacity-100 hover:!bg-amber-500/15 dark:!text-amber-400'
-                : 'opacity-0 group-hover:opacity-65 hover:!opacity-100'
-            "
-            @click="toggleCock(item.objectId, entry?.nextStep)"
-          />
-        </Tooltip>
-        <!-- Backlog Mode -->
-        <template v-if="mode === 'backlog'">
-          <Tooltip v-if="statusBlocked" content="当前状态不可登工时，点击推进状态">
-            <Button
-              variant="secondary"
-              size="sm"
-              class="!h-6 !rounded-md !border-amber-300/80 !bg-amber-50 !px-1.5 !text-[10px] !text-amber-700 hover:!bg-amber-100 dark:!border-amber-500/35 dark:!bg-amber-500/15 dark:!text-amber-300"
-              @click="emit('transition')"
-            >
-              推进状态
-            </Button>
-          </Tooltip>
-
-          <span
-            class="font-mono text-[10.5px] tabular-nums"
-            :class="remaining === null ? 'text-amber-600/85 dark:text-amber-400/85' : 'opacity-65'"
-          >
-            {{ remaining !== null ? `${remaining}h` : '未估时' }}
-          </span>
-
-          <Tooltip :content="`排入${targetDateLabel ?? '选中日'}`">
-            <Button
-              variant="secondary"
-              size="icon-sm"
-              icon="i-lucide-plus"
-              class="!h-6 !w-6 !rounded-md"
-              @click="emit('plan')"
-            />
-          </Tooltip>
-
-          <Tooltip :content="snoozed ? '恢复到活跃待排期' : '挂起（移出活跃列表）'">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              :icon="snoozed ? 'i-lucide-sun' : 'i-lucide-moon-star'"
-              class="!h-6 !w-6 opacity-0 transition-opacity group-hover:opacity-65 hover:!opacity-100"
-              @click="emit('snooze')"
-            />
-          </Tooltip>
-
-          <Tooltip content="在 AITOP 打开原详情页">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              icon="i-lucide-external-link"
-              class="!h-6 !w-6 opacity-0 transition-opacity group-hover:opacity-65 hover:!opacity-100"
-              @click="emit('openExternal')"
-            />
-          </Tooltip>
-        </template>
-
-        <!-- Active Mode -->
-        <template v-else>
-          <Tooltip v-if="statusBlocked" content="当前状态不可登工时，点击推进状态">
-            <Button
-              variant="secondary"
-              size="sm"
-              class="!h-6 !rounded-md !border-amber-300/80 !bg-amber-50 !px-1.5 !text-[10px] !text-amber-700 dark:!border-amber-500/35 dark:!bg-amber-500/15 dark:!text-amber-300"
-              @click="emit('transition')"
-            >
-              推进状态
-            </Button>
-          </Tooltip>
-
-          <!-- Local Hour Stepper -->
-          <div class="flex items-center rounded-md border border-slate-200/80 bg-slate-50/90 dark:border-white/[0.1] dark:bg-white/[0.04]">
-            <button
-              type="button"
-              :disabled="(localHours ?? 0) <= 0"
-              class="px-1 py-0.5 font-mono text-[10px] opacity-65 hover:text-indigo-600 hover:opacity-100 disabled:pointer-events-none disabled:opacity-25"
-              title="减 0.5h"
-              @click="emit('log', -0.5)"
-            >
-              -
-            </button>
+        <!-- Right Compact Actions -->
+        <div class="flex shrink-0 items-center gap-1" draggable="false" @mousedown.stop @click.stop>
+          <template v-if="mode === 'backlog'">
+            <Tooltip v-if="statusBlocked" content="当前状态不可登工时，点击推进状态">
+              <Button
+                variant="secondary"
+                size="sm"
+                class="!h-5 !rounded !border-amber-300/80 !bg-amber-50 !px-1.5 !text-[10px] !text-amber-700 hover:!bg-amber-100 dark:!border-amber-500/35 dark:!bg-amber-500/15 dark:!text-amber-300"
+                @click="emit('transition')"
+              >
+                推进
+              </Button>
+            </Tooltip>
             <span
-              class="min-w-[26px] text-center font-mono text-[10.5px] font-semibold tabular-nums"
-              :class="(localHours ?? 0) > 0 ? 'text-indigo-600 dark:text-indigo-300' : 'opacity-50'"
-              :title="`本地 ${localHours ?? 0}h / AITOP ${remoteHours ?? 0}h`"
+              class="font-mono text-[10px] tabular-nums"
+              :class="remaining === null ? 'text-amber-600/85 dark:text-amber-400/85' : 'opacity-60'"
             >
-              {{ localHours ?? 0 }}h
+              {{ remaining !== null ? `${remaining}h` : '未估' }}
             </span>
-            <button
-              type="button"
-              class="px-1 py-0.5 font-mono text-[10px] opacity-65 hover:text-indigo-600 hover:opacity-100"
-              title="加 0.5h"
-              @click="emit('log', 0.5)"
-            >
-              +
-            </button>
-          </div>
-
-          <Tooltip
-            v-if="hasWriteDiff"
-            :content="writeCheck?.ok ? `写回 ${localHours}h 到 AITOP` : (writeCheck?.reason ?? '当前不可写回')"
-          >
-            <Button
-              variant="primary"
-              size="sm"
-              class="!h-6 !rounded-md !px-1.5 !text-[10px]"
-              :disabled="!writeCheck?.ok || writing"
-              @click="emit('write')"
-            >
-              {{ writing ? '…' : '写回' }}
-            </Button>
-          </Tooltip>
-
-          <Tooltip content="顺延到下一工作日">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              icon="i-lucide-calendar-arrow-up"
-              class="!h-6 !w-6 opacity-0 transition-opacity group-hover:opacity-75 hover:!opacity-100"
-              @click="emit('postpone')"
+            <Tooltip :content="`排入${targetDateLabel ?? '选中日'}`">
+              <Button variant="secondary" size="icon-sm" icon="i-lucide-plus" class="!h-5 !w-5 !rounded" @click="emit('plan')" />
+            </Tooltip>
+            <Tooltip :content="snoozed ? '恢复到活跃待排期' : '挂起'">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                :icon="snoozed ? 'i-lucide-sun' : 'i-lucide-moon-star'"
+                class="!h-5 !w-5 opacity-0 transition-opacity group-hover:opacity-65 hover:!opacity-100"
+                @click="emit('snooze')"
+              />
+            </Tooltip>
+          </template>
+          <template v-else>
+            <Tooltip v-if="statusBlocked" content="当前状态不可登工时，点击推进状态">
+              <Button
+                variant="secondary"
+                size="sm"
+                class="!h-5 !rounded !border-amber-300/80 !bg-amber-50 !px-1.5 !text-[10px] !text-amber-700 dark:!border-amber-500/35 dark:!bg-amber-500/15 dark:!text-amber-300"
+                @click="emit('transition')"
+              >
+                推进
+              </Button>
+            </Tooltip>
+            <HoursInput
+              :model-value="localHours ?? 0"
+              size="xs"
+              :step="0.1"
+              :max="12"
+              :show-steppers="false"
+              aria-label="当日工时"
+              @update:model-value="(h) => emit('setHours', h)"
             />
-          </Tooltip>
-
-          <Tooltip content="移出当日排期">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              icon="i-lucide-x"
-              class="!h-6 !w-6 opacity-0 transition-opacity group-hover:opacity-75 hover:!text-rose-500 hover:!opacity-100"
-              @click="emit('unplan')"
-            />
-          </Tooltip>
-        </template>
+            <Tooltip
+              v-if="hasWriteDiff"
+              :content="writeCheck?.ok ? `写回 ${localHours}h 到 AITOP` : (writeCheck?.reason ?? '当前不可写回')"
+            >
+              <Button
+                variant="primary"
+                size="sm"
+                class="!h-5 !rounded !px-1.5 !text-[10px]"
+                :disabled="!writeCheck?.ok || writing"
+                @click="emit('write')"
+              >
+                {{ writing ? '…' : '写回' }}
+              </Button>
+            </Tooltip>
+            <Tooltip content="顺延到下一工作日">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                icon="i-lucide-calendar-arrow-up"
+                class="!h-5 !w-5 opacity-0 transition-opacity group-hover:opacity-75 hover:!opacity-100"
+                @click="emit('postpone')"
+              />
+            </Tooltip>
+            <Tooltip content="移出当日排期">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                icon="i-lucide-x"
+                class="!h-5 !w-5 opacity-0 transition-opacity group-hover:opacity-75 hover:!text-rose-500 hover:!opacity-100"
+                @click="emit('unplan')"
+              />
+            </Tooltip>
+          </template>
+        </div>
       </div>
     </div>
   </div>

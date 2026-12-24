@@ -6,6 +6,7 @@ import { Button, Toast, TooltipProvider } from '@/components/ui';
 import type { AitopItem, BoardState, Handoff, Priority, TriageAnswers } from '@/types/aitop';
 import { savePinnedIds } from '@/services/aitop/goal';
 import { isDefect, loadState, saveState, setLocalLog } from '@/services/aitop/plan';
+import { effectiveTotalHours } from '@/services/aitop/hours';
 import {
   DEFAULT_WEBDAV_CONFIG,
   loadWebDavConfig,
@@ -31,16 +32,23 @@ import CommandPalette, { type MnemonicCommand } from './components/CommandPalett
 import ReconcileWorkbench, { type WorkbenchCockedItem } from './components/ReconcileWorkbench.vue';
 import BatchTransitionDialog from './components/BatchTransitionDialog.vue';
 import TelemetryBar from './components/TelemetryBar.vue';
-import { formatAiVerifyPrompt, formatDailyReport, formatKeysList } from './utils/exportText';
+import {
+  formatAiVerifyPrompt,
+  formatDailyReport,
+  formatItemsByMode,
+  formatKeysList,
+  getCopyFormatMeta,
+  type CopyFormat,
+} from './utils/exportText';
 import type { InspectorTab } from './components/TaskInspector.vue';
 import SettingsDialog from './components/SettingsDialog.vue';
 import InterruptDialog from './components/InterruptDialog.vue';
-import HandoffDialog from './components/HandoffDialog.vue';
 import TransitionDialog from './components/TransitionDialog.vue';
 import ScheduleReviewDialog from './components/ScheduleReviewDialog.vue';
 import InsertForecastDialog from './components/InsertForecastDialog.vue';
-import WorkspaceView, { type MobilePane } from './views/WorkspaceView.vue';
-import TableWorkspaceView from './views/TableWorkspaceView.vue';
+import UnifiedWorkbenchView from './views/UnifiedWorkbenchView.vue';
+import DeskWorkbenchView from './views/DeskWorkbenchView.vue';
+import type { WorkbenchLayout, WorkbenchPreset } from './composables/useWorkbenchQuery';
 import PlanningBlueprintView from './views/PlanningBlueprintView.vue';
 import PriorityMapView from './views/PriorityMapView.vue';
 import CalendarView from './views/CalendarView.vue';
@@ -159,8 +167,40 @@ const actions = useBoardActions({
 
 const activeTab = ref<MainTab>('workspace');
 const inspectorTab = ref<InspectorTab>('detail');
-const mobilePane = ref<MobilePane>('today');
+const requestedLayout = ref<WorkbenchLayout | undefined>(undefined);
+const requestedPreset = ref<WorkbenchPreset>('today');
 const openDrawerTick = ref(0);
+
+const sidebarPresetCounts = computed<Record<WorkbenchPreset, number>>(() => {
+  const seen = new Set<string>();
+  let allCount = 0;
+  let blockedCount = 0;
+  let readyCount = 0;
+  const todayItems = [...plan.selectedDefects.value, ...plan.selectedTasks.value];
+  const backlogItems = plan.backlogAll.value;
+
+  const inspect = (item: AitopItem) => {
+    if (seen.has(item.objectId)) return;
+    seen.add(item.objectId);
+    allCount++;
+    if (plan.needsTransition(item)) blockedCount++;
+    const sum = (item.manHours ?? []).reduce((a, r) => a + (r.hours || 0), 0);
+    if (Math.max(sum, item.doneHours ?? 0, plan.localHours(item.objectId)) > 0) readyCount++;
+  };
+
+  for (const e of todayItems) inspect(e.item);
+  for (const e of backlogItems) inspect(e.item);
+
+  return {
+    today: todayItems.length,
+    backlog: backlogItems.length,
+    all: allCount,
+    blocked: blockedCount,
+    'ready-close': readyCount,
+    bumped: backlogItems.filter((e) => e.entry?.lane === 'resume').length,
+    snoozed: plan.snoozedItems.value.length,
+  };
+});
 const settingsOpen = ref(false);
 const paletteOpen = ref(false);
 const shutdownOpen = ref(false);
@@ -222,7 +262,6 @@ const ownerBoardUrl = computed(() => {
 });
 
 const interruptTarget = ref<AitopItem | null>(null);
-const handoffTarget = ref<BoardEntry | null>(null);
 const transitionTarget = ref<AitopItem | null>(null);
 const topNavRef = ref<InstanceType<typeof TopNav> | null>(null);
 
@@ -264,7 +303,7 @@ function focusNextUp() {
 
 function filterAndFocus(filter: 'blocked' | 'bumped') {
   activeTab.value = 'workspace';
-  mobilePane.value = 'backlog';
+  requestedPreset.value = filter;
   plan.backlogFilter.value = filter;
   const first = plan.backlogFiltered.value[0];
   if (first) selectItem(first.item.objectId);
@@ -297,11 +336,10 @@ function handleConfirmInterrupt(payload: {
   interruptTarget.value = null;
 }
 
-function handleSaveHandoff(handoff: Handoff) {
-  if (!handoffTarget.value) return;
-  plan.saveHandoff(handoffTarget.value.item.objectId, handoff);
-  handoffTarget.value = null;
-}
+const transitionExternalHours = computed<number>(() => {
+  const item = transitionTarget.value;
+  return item ? effectiveTotalHours(item, state.logs) : 0;
+});
 
 async function handleConfirmTransition(payload: {
   workflowId: string;
@@ -355,22 +393,20 @@ async function copyDayItems(mode: 'keys' | 'ai' | 'report', useToday = false) {
   showToast(`已复制 ${targetItems.length} 条事项的「${label}」`);
 }
 
-async function copySelectedItems(objectIds: string[], mode: 'keys' | 'report') {
+async function copySelectedItems(objectIds: string[], mode: CopyFormat) {
   const targetItems = objectIds
     .map((id) => plan.byId.value.get(id))
     .filter((i): i is AitopItem => Boolean(i));
   if (!targetItems.length) return;
   const targetDate = plan.selected.value;
-  const text =
-    mode === 'keys'
-      ? formatKeysList(targetItems)
-      : formatDailyReport(targetItems, {
-          date: targetDate,
-          workspaceKey: data.settings.value.workspaceKey,
-          localHoursOf: (id: string) => state.logs[targetDate]?.[id] ?? 0,
-        });
+  const text = formatItemsByMode(targetItems, mode, {
+    date: targetDate,
+    workspaceKey: data.settings.value.workspaceKey,
+    localHoursOf: (id: string) => state.logs[targetDate]?.[id] ?? 0,
+  });
   await navigator.clipboard.writeText(text);
-  showToast(`已复制选中的 ${targetItems.length} 条事项（${mode === 'keys' ? 'Key 清单' : '日报格式'}）`);
+  const meta = getCopyFormatMeta(mode);
+  showToast(`已复制 ${targetItems.length} 条事项（${meta.label}）`, 'success');
 }
 
 async function copyItemKey(item: AitopItem, withTitle = false) {
@@ -496,7 +532,6 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
     scheduleReviewOpen.value ||
     insertForecastOpen.value ||
     interruptTarget.value ||
-    handoffTarget.value ||
     transitionTarget.value
   ) {
     return;
@@ -505,7 +540,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
   if (e.altKey && !e.ctrlKey && !e.metaKey) {
     const tabMap: Record<string, MainTab> = props.popup
       ? { '1': 'workspace', '2': 'table', '3': 'calendar', '4': 'insights' }
-      : { '1': 'workspace', '2': 'table', '3': 'blueprint', '4': 'priority', '5': 'calendar', '6': 'insights' };
+      : { '1': 'workspace', '2': 'table', '3': 'blueprint', '4': 'priority', '5': 'calendar', '6': 'insights', '7': 'desk' };
     const nextTab = tabMap[e.key];
     if (nextTab) {
       e.preventDefault();
@@ -612,9 +647,11 @@ onMounted(async () => {
 <template>
   <TooltipProvider :delay-duration="150">
     <div class="qoder-shell flex h-screen overflow-hidden transition-colors duration-200">
-      <!-- Desktop Left Icon Navigation Rail (>=1024px) -->
+      <!-- Desktop Unified Collapsible Sidebar (>=1024px) -->
       <SidebarRail
         :active-tab="activeTab"
+        :active-preset="requestedPreset"
+        :preset-counts="sidebarPresetCounts"
         :reconcile-active="shutdownOpen"
         :gap-count="actions.gapCount.value"
         :loading="data.loading.value"
@@ -622,10 +659,20 @@ onMounted(async () => {
         :is-cache-stale="data.isCacheStale.value"
         :has-error="!!data.error.value"
         :source="data.source.value"
+        :cache-age-label="data.cacheAgeLabel.value"
         @update:active-tab="
           (v) => {
             activeTab = v;
+            if (v === 'table') requestedLayout = 'table';
+            else if (v === 'workspace') requestedLayout = 'split';
             if (v === 'workspace' && inspectorTab === 'reconcile') inspectorTab = 'detail';
+          }
+        "
+        @select-preset="
+          (preset) => {
+            activeTab = 'workspace';
+            requestedPreset = preset;
+            if (inspectorTab === 'reconcile') inspectorTab = 'detail';
           }
         "
         @open-reconcile="openReconcile"
@@ -662,8 +709,9 @@ onMounted(async () => {
           @open-reconcile="openReconcile"
         />
 
-        <!-- Clean Telemetry Bar -->
+        <!-- Clean Telemetry Bar (hidden on workbench views to avoid stacking/duplication) -->
         <TelemetryBar
+          v-if="activeTab !== 'workspace' && activeTab !== 'table'"
           :progress="plan.progress.value"
           :clearance="plan.clearance.value"
           :wip="plan.wip.value"
@@ -686,13 +734,13 @@ onMounted(async () => {
           @filter-kind="
             (kind) => {
               activeTab = 'workspace';
-              mobilePane = 'backlog';
+              requestedPreset = 'backlog';
               plan.backlogKind.value = plan.backlogKind.value === kind ? 'all' : kind;
             }
           "
           @go-today="
             activeTab = 'workspace';
-            mobilePane = 'today';
+            requestedPreset = 'today';
             plan.goToday();
           "
           @open-reconcile="openReconcile"
@@ -723,12 +771,13 @@ onMounted(async () => {
         </div>
 
         <!-- Main Views -->
-        <component
-          :is="activeTab === 'table' ? TableWorkspaceView : WorkspaceView"
+        <UnifiedWorkbenchView
           v-if="activeTab === 'workspace' || activeTab === 'table'"
           :popup="popup"
-          v-model:mobile-pane="mobilePane"
           v-model:search-query="plan.searchQuery.value"
+          :requested-layout="activeTab === 'table' ? 'table' : requestedLayout"
+          :requested-preset="requestedPreset"
+          @update:preset="(p) => (requestedPreset = p)"
           :open-drawer-tick="openDrawerTick"
           :workspace-key="data.settings.value.workspaceKey"
           :loading="data.loading.value"
@@ -744,16 +793,8 @@ onMounted(async () => {
           :rest-today="plan.restToday.value"
           :selected-rest="plan.selectedRest.value"
           :selected-load="plan.selectedLoad.value"
-          :backlog-filter="plan.backlogFilter.value"
-          :backlog-kind="plan.backlogKind.value"
-          :backlog-sort="plan.backlogSort.value"
-          :backlog-counts-by-kind="plan.backlogCountsByKind.value"
-          :backlog-groups="plan.backlogGroups.value"
-          :backlog-filtered-count="plan.backlogFiltered.value.length"
-          :backlog-all-count="plan.backlogAll.value.length"
-          :backlog-kinds="plan.backlogKinds.value"
-          :backlog-hours="plan.backlogHours.value"
-          :backlog-no-estimate="plan.backlogNoEstimate.value"
+          :backlog-all="plan.backlogAll.value"
+          :snoozed-items="plan.snoozedItems.value"
           :backlog-note="plan.backlogNote"
           :selected-entries="plan.selectedEntries.value"
           :selected-defects="plan.selectedDefects.value"
@@ -781,9 +822,6 @@ onMounted(async () => {
           :write-check="actions.writeCheck"
           :is-writing="actions.isWriting"
           :by-id="plan.byId.value"
-          @update:backlog-filter="(v) => (plan.backlogFilter.value = v)"
-          @update:backlog-kind="(v) => (plan.backlogKind.value = v)"
-          @update:backlog-sort="(v) => (plan.backlogSort.value = v)"
           @update:inspector-tab="(v) => (inspectorTab = v)"
           @select-item="selectItem"
           @select-date="(d) => plan.selectDate(d)"
@@ -819,7 +857,6 @@ onMounted(async () => {
           @reason="({ objectId, text }) => plan.setReason(objectId, text)"
           @transition="(item) => (transitionTarget = item)"
           @interrupt="(item) => (interruptTarget = item)"
-          @handoff="(entry) => (handoffTarget = entry)"
           @open-external="openItemDetail"
           @copy-day="(mode) => copyDayItems(mode, false)"
           @open-shutdown="shutdownOpen = true"
@@ -831,6 +868,59 @@ onMounted(async () => {
           @batch-unplan="(ids) => plan.batchUnplan(ids)"
           @batch-snooze="({ objectIds, snooze }) => plan.batchSnooze(objectIds, snooze)"
           @batch-transition="(ids) => actions.batchTransitionToActive(ids)"
+          @batch-log="({ objectIds, delta }) => plan.batchLogHours(objectIds, delta)"
+          @batch-write="(ids) => actions.batchWriteHours(ids, plan.selected.value, plan.localHours)"
+          @batch-copy="({ objectIds, mode }) => copySelectedItems(objectIds, mode)"
+        />
+
+        <DeskWorkbenchView
+          v-else-if="activeTab === 'desk'"
+          :popup="popup"
+          :loading="data.loading.value"
+          :workspace-key="data.settings.value.workspaceKey"
+          :days="plan.days.value"
+          :week-loads="plan.weekLoads.value"
+          :gap-by-date="plan.gapByDate.value"
+          :rest-days="state.restDays"
+          :selected-date="plan.selected.value"
+          :today-str="plan.todayStr"
+          :tomorrow-str="plan.tomorrowStr"
+          :selected-load="plan.selectedLoad.value"
+          :backlog-all="plan.backlogAll.value"
+          :selected-defects="plan.selectedDefects.value"
+          :selected-tasks="plan.selectedTasks.value"
+          :done-items="plan.doneItems.value"
+          :planned-ids="Object.keys(state.plan)"
+          :plan-map="state.plan"
+          :selected-item-id="plan.selectedItemId.value"
+          :writing-all="actions.writingAll.value"
+          :gap-count="actions.gapCount.value"
+          :batch-running="actions.batchRunning.value"
+          :needs-transition="plan.needsTransition"
+          :local-hours="plan.localHours"
+          :local-hours-of-date="(id, date) => state.logs[date]?.[id] ?? 0"
+          :remote-hours="plan.remoteHours"
+          :write-check="actions.writeCheck"
+          :is-writing="actions.isWriting"
+          :by-id="plan.byId.value"
+          @select-item="selectItem"
+          @select-date="(d) => plan.selectDate(d)"
+          @shift-week="(n) => plan.shiftPeriod(n, 'week')"
+          @go-today="plan.goToday"
+          @plan-to="({ objectId, date }) => plan.planTo(objectId, date)"
+          @unplan="plan.unplan"
+          @log="({ objectId, delta }) => plan.logHours(objectId, delta)"
+          @set-local-hours="({ objectId, date, hours }) => setLocalLog(state, date, objectId, hours)"
+          @write="(objectId) => actions.writeHours(objectId, plan.selected.value, plan.localHours(objectId))"
+          @write-date-hours="({ objectId, date, hours }) => actions.writeHours(objectId, date, hours)"
+          @clear-date-hours="({ objectId, date }) => actions.clearHours(objectId, date, () => setLocalLog(state, date, objectId, 0))"
+          @transition="(item) => (transitionTarget = item)"
+          @open-external="openItemDetail"
+          @copy-key="({ item, withTitle }) => copyItemKey(item, withTitle)"
+          @write-all="actions.writeAllPending"
+          @refresh="data.refresh()"
+          @open-batch-transition="(items) => (batchTransitionItems = items)"
+          @batch-plan-date="({ objectIds, date }) => plan.batchPlanTo(objectIds, date)"
           @batch-log="({ objectIds, delta }) => plan.batchLogHours(objectIds, delta)"
           @batch-write="(ids) => actions.batchWriteHours(ids, plan.selected.value, plan.localHours)"
           @batch-copy="({ objectIds, mode }) => copySelectedItems(objectIds, mode)"
@@ -934,7 +1024,7 @@ onMounted(async () => {
             (date, itemId) => {
               plan.selectDate(date);
               activeTab = 'workspace';
-              mobilePane = 'today';
+              requestedPreset = 'today';
               if (itemId) {
                 selectItem(itemId);
                 openDrawerTick++;
@@ -1064,17 +1154,10 @@ onMounted(async () => {
           @confirm="handleConfirmInterrupt"
         />
 
-        <HandoffDialog
-          :open="!!handoffTarget"
-          :item="handoffTarget?.item ?? null"
-          :entry="handoffTarget?.entry ?? null"
-          @update:open="(v) => !v && (handoffTarget = null)"
-          @save="handleSaveHandoff"
-        />
-
         <TransitionDialog
           :open="!!transitionTarget"
           :item="transitionTarget"
+          :external-hours="transitionExternalHours"
           :required-status="transitionTarget ? requiredStatus(transitionTarget) : undefined"
           :running="actions.transitioning.value"
           @update:open="(v) => !v && (transitionTarget = null)"

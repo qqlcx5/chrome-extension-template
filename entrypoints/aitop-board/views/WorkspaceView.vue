@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import dayjs from 'dayjs';
 import { useEventListener } from '@vueuse/core';
-import { Badge, Button, DropdownMenu, Empty, Input, SegmentedControl, Select, Skeleton, Tooltip } from '@/components/ui';
+import { Badge, Button, DropdownMenu, Empty, Input, SegmentedControl, Select, Skeleton, Tooltip, type DropdownGroup } from '@/components/ui';
 import type { AitopItem, DayItem } from '@/types/aitop';
 import type { DayLoad } from '@/services/aitop/plan';
 import { itemLoggedOn } from '@/services/aitop/plan';
@@ -23,6 +23,7 @@ import TaskRow from '../components/TaskRow.vue';
 import TaskInspector, { type InspectorTab } from '../components/TaskInspector.vue';
 import BatchActionBar from '../components/BatchActionBar.vue';
 import CohortBatchDialog, { type CohortBatchRequest } from '../components/CohortBatchDialog.vue';
+import type { CopyFormat } from '../utils/exportText';
 
 export type MobilePane = 'today' | 'backlog';
 
@@ -133,7 +134,7 @@ const emit = defineEmits<{
   (e: 'batchTransition', objectIds: string[]): void;
   (e: 'batchLog', payload: { objectIds: string[]; delta: number }): void;
   (e: 'batchWrite', objectIds: string[]): void;
-  (e: 'batchCopy', payload: { objectIds: string[]; mode: 'keys' | 'report' }): void;
+  (e: 'batchCopy', payload: { objectIds: string[]; mode: CopyFormat }): void;
 }>();
 
 const dropActive = ref(false);
@@ -204,8 +205,16 @@ function handleToggleRowCheck(objectId: string, shiftKey: boolean, orderedIds: r
 }
 
 useEventListener(window, 'keydown', (e: KeyboardEvent) => {
+  const target = e.target as HTMLElement | null;
+  const inInput = target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.isContentEditable;
   if (e.key === 'Escape' && (selectMode.value || batch.count.value > 0)) {
     exitSelectMode();
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && !inInput && activeOrderedIds.value.length > 0) {
+    e.preventDefault();
+    if (!selectMode.value) selectMode.value = true;
+    batch.selectAll(activeOrderedIds.value);
   }
 });
 
@@ -215,8 +224,34 @@ const todayOrderedIds = computed(() => [
 ]);
 
 const backlogOrderedIds = computed(() =>
-  props.backlogGroups.flatMap((g) => g.items.slice(0, 60).map((e) => e.item.objectId)),
+  displayedBacklogGroups.value.flatMap((g) => g.items.slice(0, 60).map((e) => e.item.objectId)),
 );
+
+const activeOrderedIds = computed(() =>
+  railTab.value === 'today'
+    ? [...todayOrderedIds.value, ...props.selectedUnplanned.map((u) => u.objectId)]
+    : backlogOrderedIds.value,
+);
+
+const allActiveSelected = computed(() => batch.isGroupAllSelected(activeOrderedIds.value));
+
+function selectAllActive() {
+  if (!activeOrderedIds.value.length) return;
+  if (!selectMode.value) selectMode.value = true;
+  batch.selectAll(activeOrderedIds.value);
+}
+
+function invertActiveSelection() {
+  if (!activeOrderedIds.value.length) return;
+  if (!selectMode.value) selectMode.value = true;
+  batch.invert(activeOrderedIds.value);
+}
+
+function toggleGroupSelection(ids: readonly string[]) {
+  if (!ids.length) return;
+  if (!selectMode.value) selectMode.value = true;
+  batch.toggleGroup(ids);
+}
 
 const batchBlockedCount = computed(() => {
   let n = 0;
@@ -310,104 +345,134 @@ watch(
   },
 );
 
-function todayGroupMenu(label: string, entries: PlannedBoardEntry[]) {
+function todayGroupMenu(label: string, entries: PlannedBoardEntry[]): DropdownGroup[] {
   const items = entries.map((e) => e.item);
   const blocked = items.filter((i) => props.needsTransition(i));
+  const ids = items.map((i) => i.objectId);
   return [
     {
-      label: `整组顺延到 ${nextWorkdayAfterSelected.value.slice(5)}`,
-      icon: 'i-lucide-calendar-arrow-up',
-      onSelect: () => {
-        cohortRequest.value = {
-          title: `整组顺延「${label}」`,
-          description: `将本组排期顺延至下一工作日（${nextWorkdayAfterSelected.value}）`,
-          actionLabel: '确认顺延',
-          actionType: 'postpone',
-          targetDate: nextWorkdayAfterSelected.value,
-          items,
-        };
-      },
+      actions: [
+        {
+          label: `整组顺延到 ${nextWorkdayAfterSelected.value.slice(5)}`,
+          icon: 'i-lucide-calendar-arrow-up',
+          onSelect: () => {
+            cohortRequest.value = {
+              title: `整组顺延「${label}」`,
+              description: `将本组排期顺延至下一工作日（${nextWorkdayAfterSelected.value}）`,
+              actionLabel: '确认顺延',
+              actionType: 'postpone',
+              targetDate: nextWorkdayAfterSelected.value,
+              items,
+            };
+          },
+        },
+        ...(blocked.length > 0
+          ? [{ label: `整组扭状态 (${blocked.length} 条待扭转)`, icon: 'i-lucide-git-branch', onSelect: () => emit('openBatchTransition', blocked) }]
+          : []),
+        {
+          label: '整组记 +0.5h',
+          icon: 'i-lucide-clock',
+          onSelect: () => {
+            cohortRequest.value = {
+              title: `整组记工时「${label}」`,
+              description: `为本组在 ${props.selectedDate} 统一登记 +0.5h`,
+              actionLabel: '确认记 +0.5h',
+              actionType: 'log',
+              logDelta: 0.5,
+              items,
+            };
+          },
+        },
+        {
+          label: '整组移出排期',
+          icon: 'i-lucide-calendar-x',
+          destructive: true,
+          onSelect: () => {
+            cohortRequest.value = {
+              title: `整组移出「${label}」`,
+              description: '将本组事项从当前排期移回待排期池',
+              actionLabel: '确认移出',
+              actionType: 'unplan',
+              items,
+            };
+          },
+        },
+      ],
     },
-    ...(blocked.length > 0
-      ? [{ label: `整组扭状态 (${blocked.length} 条待扭转)`, icon: 'i-lucide-git-branch', onSelect: () => emit('openBatchTransition', blocked) }]
-      : []),
     {
-      label: '整组记 +0.5h',
-      icon: 'i-lucide-clock',
-      onSelect: () => {
-        cohortRequest.value = {
-          title: `整组记工时「${label}」`,
-          description: `为本组在 ${props.selectedDate} 统一登记 +0.5h`,
-          actionLabel: '确认记 +0.5h',
-          actionType: 'log',
-          logDelta: 0.5,
-          items,
-        };
-      },
-    },
-    {
-      label: '整组移出排期',
-      icon: 'i-lucide-calendar-x',
-      onSelect: () => {
-        cohortRequest.value = {
-          title: `整组移出「${label}」`,
-          description: '将本组事项从当前排期移回待排期池',
-          actionLabel: '确认移出',
-          actionType: 'unplan',
-          items,
-        };
-      },
-    },
-    {
-      label: '复制本组 Key 清单',
-      icon: 'i-lucide-copy',
-      onSelect: () => emit('batchCopy', { objectIds: items.map((i) => i.objectId), mode: 'keys' }),
+      actions: [
+        { label: '复制本组纯 Key', icon: 'i-lucide-copy', onSelect: () => emit('batchCopy', { objectIds: ids, mode: 'keys' }) },
+        { label: '复制本组 Key + 标题', icon: 'i-lucide-align-left', onSelect: () => emit('batchCopy', { objectIds: ids, mode: 'keys-title' }) },
+        { label: '复制本组 AI 核查', icon: 'i-lucide-sparkles', onSelect: () => emit('batchCopy', { objectIds: ids, mode: 'ai' }) },
+      ],
     },
   ];
 }
 
-function backlogGroupMenu(g: BacklogGroup) {
+function backlogGroupMenu(g: BacklogGroup): DropdownGroup[] {
   const items = g.items.slice(0, 60).map((e) => e.item);
   const blocked = items.filter((i) => props.needsTransition(i));
   const isSnoozedGroup = props.backlogFilter === 'snoozed';
+  const ids = items.map((i) => i.objectId);
   return [
     {
-      label: `整组排入${targetDateLabel.value}`,
-      icon: 'i-lucide-calendar-plus',
-      onSelect: () => {
-        cohortRequest.value = {
-          title: `整组排入「${g.label}」`,
-          description: `将本组事项排入 ${targetDateLabel.value}（${props.selectedDate}）`,
-          actionLabel: `确认排入${targetDateLabel.value}`,
-          actionType: 'plan',
-          targetDate: props.selectedDate,
-          items,
-        };
-      },
+      actions: [
+        {
+          label: `整组排入${targetDateLabel.value}`,
+          icon: 'i-lucide-calendar-plus',
+          onSelect: () => {
+            cohortRequest.value = {
+              title: `整组排入「${g.label}」`,
+              description: `将本组事项排入 ${targetDateLabel.value}（${props.selectedDate}）`,
+              actionLabel: `确认排入${targetDateLabel.value}`,
+              actionType: 'plan',
+              targetDate: props.selectedDate,
+              items,
+            };
+          },
+        },
+        ...(blocked.length > 0
+          ? [{ label: `整组扭状态 (${blocked.length} 条待扭转)`, icon: 'i-lucide-git-branch', onSelect: () => emit('openBatchTransition', blocked) }]
+          : []),
+        {
+          label: isSnoozedGroup ? '整组恢复活跃' : '整组本地挂起',
+          icon: isSnoozedGroup ? 'i-lucide-sun' : 'i-lucide-moon-star',
+          onSelect: () => {
+            cohortRequest.value = {
+              title: `${isSnoozedGroup ? '整组恢复' : '整组挂起'}「${g.label}」`,
+              description: isSnoozedGroup ? '将本组事项恢复到活跃待排期' : '将本组事项挂起并移出活跃列表',
+              actionLabel: isSnoozedGroup ? '确认恢复' : '确认挂起',
+              actionType: isSnoozedGroup ? 'unsnooze' : 'snooze',
+              items,
+            };
+          },
+        },
+      ],
     },
-    ...(blocked.length > 0
-      ? [{ label: `整组扭状态 (${blocked.length} 条待扭转)`, icon: 'i-lucide-git-branch', onSelect: () => emit('openBatchTransition', blocked) }]
-      : []),
     {
-      label: isSnoozedGroup ? '整组恢复活跃' : '整组本地挂起',
-      icon: isSnoozedGroup ? 'i-lucide-sun' : 'i-lucide-moon-star',
-      onSelect: () => {
-        cohortRequest.value = {
-          title: `${isSnoozedGroup ? '整组恢复' : '整组挂起'}「${g.label}」`,
-          description: isSnoozedGroup ? '将本组事项恢复到活跃待排期' : '将本组事项挂起并移出活跃列表',
-          actionLabel: isSnoozedGroup ? '确认恢复' : '确认挂起',
-          actionType: isSnoozedGroup ? 'unsnooze' : 'snooze',
-          items,
-        };
-      },
-    },
-    {
-      label: '复制本组 Key 清单',
-      icon: 'i-lucide-copy',
-      onSelect: () => emit('batchCopy', { objectIds: items.map((i) => i.objectId), mode: 'keys' }),
+      actions: [
+        { label: '复制本组纯 Key', icon: 'i-lucide-copy', onSelect: () => emit('batchCopy', { objectIds: ids, mode: 'keys' }) },
+        { label: '复制本组 Key + 标题', icon: 'i-lucide-align-left', onSelect: () => emit('batchCopy', { objectIds: ids, mode: 'keys-title' }) },
+        { label: '复制本组 AI 核查', icon: 'i-lucide-sparkles', onSelect: () => emit('batchCopy', { objectIds: ids, mode: 'ai' }) },
+      ],
     },
   ];
 }
+
+const todayMoreMenuGroups = computed<DropdownGroup[]>(() => [
+  {
+    actions: [
+      { label: '复制当日 Key 清单', icon: 'i-lucide-copy', onSelect: () => emit('copyDay', 'keys') },
+      { label: '复制当日日报', icon: 'i-lucide-file-text', onSelect: () => emit('copyDay', 'report') },
+      { label: '复制 AI 核查 Prompt', icon: 'i-lucide-sparkles', onSelect: () => emit('copyDay', 'ai') },
+    ],
+  },
+  {
+    actions: [
+      { label: '打开工时对账与收工', icon: 'i-lucide-scale', onSelect: () => emit('openShutdown') },
+    ],
+  },
+]);
 
 function handleConfirmCohort(payload: { request: CohortBatchRequest; objectIds: string[] }) {
   const { request, objectIds } = payload;
@@ -500,16 +565,49 @@ function onDropToSelected(e: DragEvent) {
           </Tooltip>
           <DropdownMenu
             v-if="railTab === 'today'"
-            :items="[
-              { label: '复制当日 Key 清单', icon: 'i-lucide-copy', onSelect: () => emit('copyDay', 'keys') },
-              { label: '复制当日日报', icon: 'i-lucide-file-text', onSelect: () => emit('copyDay', 'report') },
-              { label: '复制 AI 核查 Prompt', icon: 'i-lucide-sparkles', onSelect: () => emit('copyDay', 'ai') },
-              { label: '打开工时对账与收工', icon: 'i-lucide-scale', onSelect: () => emit('openShutdown') },
-            ]"
+            :groups="todayMoreMenuGroups"
             align="end"
           >
-            <Button variant="ghost" size="icon-sm" icon="i-lucide-more-horizontal" class="!h-8 !w-8 shrink-0 rounded-lg border border-slate-200/80 dark:border-white/10" />
+            <template #trigger>
+              <Button variant="ghost" size="icon-sm" icon="i-lucide-more-horizontal" class="!h-8 !w-8 shrink-0 rounded-lg border border-slate-200/80 dark:border-white/10" />
+            </template>
           </DropdownMenu>
+        </div>
+
+        <!-- Inline Multi-Select Action Strip (visible in selectMode or when items selected) -->
+        <div
+          v-if="selectMode || batch.count.value > 0"
+          class="flex shrink-0 items-center justify-between gap-2 border-b border-indigo-200/80 bg-indigo-50/75 px-3 py-1.5 text-[11px] dark:border-indigo-500/25 dark:bg-indigo-500/12"
+        >
+          <div class="flex items-center gap-1.5">
+            <button
+              type="button"
+              class="inline-flex h-5 items-center gap-1 rounded px-1.5 font-medium text-indigo-700 transition-colors hover:bg-indigo-500/15 dark:text-indigo-200"
+              @click="allActiveSelected ? batch.setMany(activeOrderedIds, false) : selectAllActive()"
+            >
+              <i :class="allActiveSelected ? 'i-lucide-square' : 'i-lucide-check-square'" class="h-3 w-3" />
+              <span>{{ allActiveSelected ? '取消全选' : `全选 (${activeOrderedIds.length})` }}</span>
+            </button>
+            <button
+              type="button"
+              class="inline-flex h-5 items-center gap-1 rounded px-1.5 text-slate-600 transition-colors hover:bg-slate-200/70 dark:text-slate-300 dark:hover:bg-white/10"
+              @click="invertActiveSelection"
+            >
+              反选
+            </button>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span class="font-mono font-semibold text-indigo-700 tabular-nums dark:text-indigo-300">
+              已选 {{ batch.count.value }}
+            </span>
+            <button
+              type="button"
+              class="rounded px-1.5 py-0.5 text-[10.5px] text-slate-500 hover:bg-slate-200/70 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
+              @click="exitSelectMode"
+            >
+              完成
+            </button>
+          </div>
         </div>
 
         <!-- PANE A: Selected Day Execution Queue -->
@@ -548,18 +646,44 @@ function onDropToSelected(e: DragEvent) {
           >
             <div v-if="selectedEntries.length" class="space-y-3">
               <div v-if="selectedDefects.length">
-                <div class="mb-1.5 flex items-center justify-between px-1">
+                <div class="group/hdr mb-1.5 flex items-center justify-between px-1">
                   <div class="flex items-center gap-1.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                    <button
+                      type="button"
+                      class="flex h-3.5 w-3.5 items-center justify-center rounded border transition-opacity"
+                      :class="
+                        batch.isGroupAllSelected(selectedDefects.map((e) => e.item.objectId))
+                          ? 'border-indigo-500 bg-indigo-500 text-white opacity-100'
+                          : batch.isGroupPartialSelected(selectedDefects.map((e) => e.item.objectId))
+                            ? 'border-indigo-500 bg-indigo-500/20 text-indigo-600 opacity-100 dark:text-indigo-300'
+                            : selectMode
+                              ? 'border-slate-300 text-transparent opacity-100 hover:border-indigo-400 dark:border-white/30'
+                              : 'border-slate-300 text-transparent opacity-0 group-hover/hdr:opacity-100 hover:border-indigo-400 dark:border-white/30'
+                      "
+                      title="全选/取消本组缺陷"
+                      @click="toggleGroupSelection(selectedDefects.map((e) => e.item.objectId))"
+                    >
+                      <i
+                        :class="
+                          batch.isGroupPartialSelected(selectedDefects.map((e) => e.item.objectId))
+                            ? 'i-lucide-minus'
+                            : 'i-lucide-check'
+                        "
+                        class="h-2.5 w-2.5"
+                      />
+                    </button>
                     <i class="i-lucide-bug h-3.5 w-3.5" />
                     <span>缺陷修复</span>
                     <span class="font-mono text-[10px] opacity-75">{{ selectedDefects.length }}</span>
                   </div>
                   <div class="flex items-center gap-1.5">
                     <span class="font-mono text-[10px] opacity-60 tabular-nums">{{ defectHours }}h</span>
-                    <DropdownMenu :items="todayGroupMenu('今日缺陷', selectedDefects)" align="end">
-                      <Button variant="ghost" size="sm" class="!h-5 !rounded !px-1.5 !text-[10px] opacity-70 hover:opacity-100">
-                        整组 ▾
-                      </Button>
+                    <DropdownMenu :groups="todayGroupMenu('今日缺陷', selectedDefects)" align="end">
+                      <template #trigger>
+                        <Button variant="ghost" size="sm" class="!h-5 !rounded !px-1.5 !text-[10px] opacity-70 hover:opacity-100">
+                          整组 ▾
+                        </Button>
+                      </template>
                     </DropdownMenu>
                   </div>
                 </div>
@@ -592,18 +716,44 @@ function onDropToSelected(e: DragEvent) {
               </div>
 
               <div v-if="selectedTasks.length">
-                <div class="mb-1.5 flex items-center justify-between px-1">
+                <div class="group/hdr mb-1.5 flex items-center justify-between px-1">
                   <div class="flex items-center gap-1.5 text-[11px] font-semibold text-indigo-600 dark:text-indigo-300">
+                    <button
+                      type="button"
+                      class="flex h-3.5 w-3.5 items-center justify-center rounded border transition-opacity"
+                      :class="
+                        batch.isGroupAllSelected(selectedTasks.map((e) => e.item.objectId))
+                          ? 'border-indigo-500 bg-indigo-500 text-white opacity-100'
+                          : batch.isGroupPartialSelected(selectedTasks.map((e) => e.item.objectId))
+                            ? 'border-indigo-500 bg-indigo-500/20 text-indigo-600 opacity-100 dark:text-indigo-300'
+                            : selectMode
+                              ? 'border-slate-300 text-transparent opacity-100 hover:border-indigo-400 dark:border-white/30'
+                              : 'border-slate-300 text-transparent opacity-0 group-hover/hdr:opacity-100 hover:border-indigo-400 dark:border-white/30'
+                      "
+                      title="全选/取消本组任务"
+                      @click="toggleGroupSelection(selectedTasks.map((e) => e.item.objectId))"
+                    >
+                      <i
+                        :class="
+                          batch.isGroupPartialSelected(selectedTasks.map((e) => e.item.objectId))
+                            ? 'i-lucide-minus'
+                            : 'i-lucide-check'
+                        "
+                        class="h-2.5 w-2.5"
+                      />
+                    </button>
                     <i class="i-lucide-check-square h-3.5 w-3.5" />
                     <span>研发任务</span>
                     <span class="font-mono text-[10px] opacity-75">{{ selectedTasks.length }}</span>
                   </div>
                   <div class="flex items-center gap-1.5">
                     <span class="font-mono text-[10px] opacity-60 tabular-nums">{{ taskHours }}h</span>
-                    <DropdownMenu :items="todayGroupMenu('今日任务', selectedTasks)" align="end">
-                      <Button variant="ghost" size="sm" class="!h-5 !rounded !px-1.5 !text-[10px] opacity-70 hover:opacity-100">
-                        整组 ▾
-                      </Button>
+                    <DropdownMenu :groups="todayGroupMenu('今日任务', selectedTasks)" align="end">
+                      <template #trigger>
+                        <Button variant="ghost" size="sm" class="!h-5 !rounded !px-1.5 !text-[10px] opacity-70 hover:opacity-100">
+                          整组 ▾
+                        </Button>
+                      </template>
                     </DropdownMenu>
                   </div>
                 </div>
@@ -890,18 +1040,44 @@ function onDropToSelected(e: DragEvent) {
 
             <div v-else-if="displayedBacklogGroups.length" class="space-y-3">
               <div v-for="g in displayedBacklogGroups" :key="g.key">
-                <div class="mb-1 flex items-center justify-between gap-2 px-1.5 py-0.5 text-[11px] font-semibold">
+                <div class="group/hdr mb-1 flex items-center justify-between gap-2 px-1.5 py-0.5 text-[11px] font-semibold">
                   <span class="flex items-center gap-1.5" :class="GROUP_STYLE[g.tone].text">
+                    <button
+                      type="button"
+                      class="flex h-3.5 w-3.5 items-center justify-center rounded border transition-opacity"
+                      :class="
+                        batch.isGroupAllSelected(g.items.slice(0, 60).map((e) => e.item.objectId))
+                          ? 'border-indigo-500 bg-indigo-500 text-white opacity-100'
+                          : batch.isGroupPartialSelected(g.items.slice(0, 60).map((e) => e.item.objectId))
+                            ? 'border-indigo-500 bg-indigo-500/20 text-indigo-600 opacity-100 dark:text-indigo-300'
+                            : selectMode
+                              ? 'border-slate-300 text-transparent opacity-100 hover:border-indigo-400 dark:border-white/30'
+                              : 'border-slate-300 text-transparent opacity-0 group-hover/hdr:opacity-100 hover:border-indigo-400 dark:border-white/30'
+                      "
+                      title="全选/取消本组"
+                      @click="toggleGroupSelection(g.items.slice(0, 60).map((e) => e.item.objectId))"
+                    >
+                      <i
+                        :class="
+                          batch.isGroupPartialSelected(g.items.slice(0, 60).map((e) => e.item.objectId))
+                            ? 'i-lucide-minus'
+                            : 'i-lucide-check'
+                        "
+                        class="h-2.5 w-2.5"
+                      />
+                    </button>
                     <span class="h-1.5 w-1.5 rounded-full" :class="GROUP_STYLE[g.tone].dot" />
                     <span>{{ g.label }}</span>
                     <span class="font-mono text-[10px] opacity-70">{{ g.items.length }}</span>
                   </span>
                   <div class="flex items-center gap-1.5">
                     <span v-if="g.hours > 0" class="font-mono text-[10px] font-normal opacity-55">剩 {{ g.hours }}h</span>
-                    <DropdownMenu :items="backlogGroupMenu(g)" align="end">
-                      <Button variant="ghost" size="sm" class="!h-5 !rounded !px-1.5 !text-[10px] opacity-75 hover:opacity-100">
-                        整组 ▾
-                      </Button>
+                    <DropdownMenu :groups="backlogGroupMenu(g)" align="end">
+                      <template #trigger>
+                        <Button variant="ghost" size="sm" class="!h-5 !rounded !px-1.5 !text-[10px] opacity-75 hover:opacity-100">
+                          整组 ▾
+                        </Button>
+                      </template>
                     </DropdownMenu>
                   </div>
                 </div>
@@ -1080,6 +1256,8 @@ function onDropToSelected(e: DragEvent) {
 
     <BatchActionBar
       :count="batch.count.value"
+      :visible-count="activeOrderedIds.length"
+      :all-visible-selected="allActiveSelected"
       :selected-date="selectedDate"
       :today-str="todayStr"
       :tomorrow-str="tomorrowStr"
@@ -1087,24 +1265,11 @@ function onDropToSelected(e: DragEvent) {
       :writable-count="batchWritableCount"
       :running="batchRunning"
       @clear="exitSelectMode"
-      @plan-date="
-        (date) => {
-          emit('batchPlanDate', { objectIds: batch.idsList.value, date });
-          exitSelectMode();
-        }
-      "
-      @unplan="
-        () => {
-          emit('batchUnplan', batch.idsList.value);
-          exitSelectMode();
-        }
-      "
-      @snooze="
-        (snooze) => {
-          emit('batchSnooze', { objectIds: batch.idsList.value, snooze });
-          exitSelectMode();
-        }
-      "
+      @select-all="selectAllActive"
+      @invert="invertActiveSelection"
+      @plan-date="(date) => emit('batchPlanDate', { objectIds: batch.idsList.value, date })"
+      @unplan="emit('batchUnplan', batch.idsList.value)"
+      @snooze="(snooze) => emit('batchSnooze', { objectIds: batch.idsList.value, snooze })"
       @transition="emit('batchTransition', batch.idsList.value)"
       @log="(delta) => emit('batchLog', { objectIds: batch.idsList.value, delta })"
       @write="emit('batchWrite', batch.idsList.value)"

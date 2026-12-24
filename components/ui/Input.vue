@@ -1,7 +1,10 @@
 <script lang="ts" setup>
-import { computed, type InputHTMLAttributes } from 'vue';
+import { type InputHTMLAttributes } from 'vue';
 import { useVModel } from '@vueuse/core';
-import { cn } from '@/utils/cn';
+
+defineOptions({
+  inheritAttrs: false,
+});
 
 interface Props {
   defaultValue?: string | number;
@@ -46,6 +49,7 @@ function handleClear() {
 
     <!-- 真实输入框 -->
     <input
+      v-bind="$attrs"
       v-model="modelValue"
       :type="type"
       :placeholder="placeholder"

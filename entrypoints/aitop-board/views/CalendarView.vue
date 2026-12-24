@@ -11,6 +11,7 @@ import { fetchCollaboratorLoads, type CollaboratorLoadRow } from '@/services/ait
 import WeekView from '../components/WeekView.vue';
 import MonthView from '../components/MonthView.vue';
 import BatchActionBar from '../components/BatchActionBar.vue';
+import type { CopyFormat } from '../utils/exportText';
 import { useBatchSelection } from '../composables/useBatchSelection';
 import type { WriteCheck } from '@/services/aitop/writable';
 
@@ -70,7 +71,7 @@ const emit = defineEmits<{
   (e: 'batchTransition', objectIds: string[]): void;
   (e: 'batchLog', payload: { objectIds: string[]; delta: number }): void;
   (e: 'batchWrite', objectIds: string[]): void;
-  (e: 'batchCopy', payload: { objectIds: string[]; mode: 'keys' | 'report' }): void;
+  (e: 'batchCopy', payload: { objectIds: string[]; mode: CopyFormat }): void;
 }>();
 
 const batch = useBatchSelection();
@@ -404,7 +405,7 @@ function onSelect(date: string, openDrawer = false) {
 <template>
   <div class="grid min-h-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[minmax(0,1fr)_330px]">
     <!-- Left: Full Calendar Canvas -->
-    <section class="flex min-h-0 flex-col p-3.5">
+    <section class="flex min-h-0 min-w-0 flex-col p-3.5">
       <!-- Unified Calendar Toolbar -->
       <div class="mb-3 flex shrink-0 flex-wrap items-center justify-between gap-2">
         <div class="flex flex-wrap items-center gap-1.5">
@@ -506,7 +507,7 @@ function onSelect(date: string, openDrawer = false) {
         </div>
       </div>
 
-      <!-- 暗舱风险提示条（仅在存在爆仓/临期/未排期隐形炸弹时亮起） -->
+      <!-- 风险预警提示条（仅在存在超载/临期/未排期事项时亮起） -->
       <div
         v-if="hasDarkCockpitAlerts"
         class="mb-2.5 flex shrink-0 flex-wrap items-center gap-2 rounded-xl border border-amber-300/60 bg-amber-50/75 px-3 py-1.5 text-[11px] text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200"
@@ -519,7 +520,7 @@ function onSelect(date: string, openDrawer = false) {
           class="inline-flex cursor-pointer items-center gap-1 rounded-full border-0 bg-rose-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-rose-700 hover:bg-rose-500/25 dark:text-rose-300"
           @click="onSelect(ov.date, true)"
         >
-          {{ dayjs(ov.date).format('M/D') }} 爆仓 {{ ov.planned }}h
+          {{ dayjs(ov.date).format('M/D') }} 超载 {{ ov.planned }}h
         </button>
         <button
           v-if="urgentDueCount > 0"
@@ -687,21 +688,21 @@ function onSelect(date: string, openDrawer = false) {
       @click="agendaDrawerOpen = false"
     />
     <aside
-      class="min-h-0 flex-col border-l border-slate-200/80 bg-white dark:border-white/[0.07] dark:bg-[#120f29] lg:static lg:z-auto lg:flex lg:bg-white/75 lg:dark:bg-[#120f29]/80"
-      :class="agendaDrawerOpen ? 'fixed inset-y-0 right-0 z-40 flex w-[min(360px,90vw)] shadow-2xl' : 'hidden'"
+      class="min-h-0 min-w-0 flex-col overflow-hidden border-l border-slate-200/80 bg-white dark:border-white/[0.07] dark:bg-[#120f29] lg:static lg:z-auto lg:flex lg:w-full lg:bg-white/75 lg:shadow-none lg:dark:bg-[#120f29]/80"
+      :class="agendaDrawerOpen ? 'fixed inset-y-0 right-0 z-40 flex w-[min(360px,90vw)] shadow-2xl lg:w-full lg:shadow-none' : 'hidden'"
     >
-      <div class="shrink-0 border-b border-slate-200/75 p-3.5 dark:border-white/[0.07]">
-        <!-- 右侧双 Tab：当日清单 / 待排期隐形炸弹池 -->
+      <div class="shrink-0 border-b border-slate-200/75 p-3 dark:border-white/[0.07]">
+        <!-- 右侧双 Tab：当日清单 / 待排期 -->
         <SegmentedControl
           :model-value="rightRailTab"
-          class="mb-3"
+          class="mb-2.5"
           :options="rightRailOptions"
           @update:model-value="(v) => { if (v === 'agenda' || v === 'inbox') rightRailTab = v }"
         />
 
         <template v-if="rightRailTab === 'agenda'">
           <div class="flex items-start justify-between gap-2">
-            <div>
+            <div class="min-w-0 flex-1">
               <div class="flex items-center gap-1.5">
                 <h3 class="text-sm font-semibold">
                   {{ dayjs(selected).format('M 月 D 日') }} 周{{ WEEKDAY_OF[dayjs(selected).day()] }}
@@ -1128,7 +1129,7 @@ function onSelect(date: string, openDrawer = false) {
               <span>有工时未排期</span>
               <span class="font-mono opacity-75">{{ agendaUnplanned.length }} 条</span>
             </span>
-            <Tooltip :content="`将这 ${agendaUnplanned.length} 条按当日工时一键补排入 ${dayjs(selected).format('M月D日')}`">
+            <Tooltip :content="`将这 ${agendaUnplanned.length} 条按当日工时批量排入 ${dayjs(selected).format('M月D日')}`">
               <Button
                 variant="secondary"
                 size="sm"
@@ -1136,7 +1137,7 @@ function onSelect(date: string, openDrawer = false) {
                 class="!h-6 !rounded-lg !border-amber-300/80 !bg-amber-50 !px-2 !text-[10px] !text-amber-700 hover:!bg-amber-100 dark:!border-amber-500/40 dark:!bg-amber-500/15 dark:!text-amber-300"
                 @click="emit('batchPlanDate', { objectIds: agendaUnplanned.map((u) => u.objectId), date: selected })"
               >
-                一键补排
+                批量排入
               </Button>
             </Tooltip>
           </div>

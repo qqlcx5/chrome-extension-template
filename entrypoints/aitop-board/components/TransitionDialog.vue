@@ -11,6 +11,7 @@ import {
   DialogRoot,
   DialogTitle,
   Empty,
+  HoursInput,
   Input,
   RadioGroupIndicator,
   RadioGroupItem,
@@ -26,6 +27,8 @@ import { toTransitionOptions, transitionsFrom, type TransitionOption } from '@/s
 const props = defineProps<{
   open: boolean;
   item: AitopItem | null;
+  /** 外部当前已记录的工时（合并本地与远端），优先作为完成用时默认值 */
+  externalHours?: number;
   /** 写回工时要求的状态：能扭到它的流转标成「解锁写回」 */
   requiredStatus?: string;
   running?: boolean;
@@ -61,16 +64,22 @@ const workflowId = ref('');
 const options = ref<TransitionOption[]>([]);
 const picked = ref('');
 const solution = ref('已解决');
-const completionHours = ref('');
+const completionHours = ref<string | number>('');
 
 const pickedOption = computed(() => options.value.find((o) => o.id === picked.value) ?? null);
 const showClosingFields = computed(() => !!pickedOption.value?.isClosing && !!props.item);
 const itemIsDefect = computed(() => !!props.item && isDefect(props.item));
 
 function defaultCompletionHours(item: AitopItem): string {
-  const loggedSum = Math.round(item.manHours.reduce((s, r) => s + r.hours, 0) * 10) / 10;
-  const val = item.doneHours ?? (loggedSum > 0 ? loggedSum : item.planHours ?? '');
-  return val === '' ? '' : String(val);
+  if (props.externalHours != null && Number.isFinite(props.externalHours) && props.externalHours > 0) {
+    return String(Math.round(props.externalHours * 10) / 10);
+  }
+  const loggedSum = Math.round((item.manHours ?? []).reduce((s, r) => s + r.hours, 0) * 10) / 10;
+  if (loggedSum > 0) return String(loggedSum);
+  if (item.doneHours != null && item.doneHours > 0) {
+    return String(Math.round(item.doneHours * 10) / 10);
+  }
+  return '';
 }
 
 async function load() {
@@ -330,7 +339,16 @@ async function copyEfbHandoffNote() {
 
           <div>
             <div class="mb-1 text-[11px] opacity-70">完成用时（小时）</div>
-            <Input v-model="completionHours" type="number" step="0.5" min="0" placeholder="例如 2.5" class="!h-8 !text-xs" />
+            <HoursInput
+              v-model="completionHours"
+              size="md"
+              :step="0.1"
+              :min="0"
+              :max="240"
+              placeholder="例如 2.3"
+              aria-label="完成用时"
+              class="w-full"
+            />
           </div>
         </div>
       </div>

@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import dayjs from 'dayjs';
 import { Button, SegmentedControl, Tooltip } from '@/components/ui';
 
-export type MainTab = 'workspace' | 'table' | 'blueprint' | 'priority' | 'calendar' | 'insights';
+export type MainTab = 'workspace' | 'desk' | 'table' | 'blueprint' | 'priority' | 'calendar' | 'insights';
 
 const props = defineProps<{
   popup?: boolean;
@@ -41,6 +41,7 @@ const NAV_OPTIONS = computed(() =>
       ]
     : [
         { value: 'workspace', label: '工作台', icon: 'i-lucide-columns-3' },
+        { value: 'desk', label: '专注台', icon: 'i-lucide-panel-right' },
         { value: 'table', label: '表格视图', icon: 'i-lucide-table-2' },
         { value: 'blueprint', label: '规划蓝图', icon: 'i-lucide-map' },
         { value: 'priority', label: '排序图', icon: 'i-lucide-arrow-down-wide-narrow' },

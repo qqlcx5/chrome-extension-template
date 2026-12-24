@@ -3,11 +3,13 @@ import { computed, ref, watch } from 'vue';
 import {
   Badge,
   Button,
+  DateRangePicker,
   DialogContent,
   DialogDescription,
   DialogRoot,
   DialogTitle,
   Empty,
+  HoursInput,
   Switch,
   Tooltip,
 } from '@/components/ui';
@@ -364,37 +366,33 @@ function applyAllLocallyOnly() {
 
           <!-- Inline Schedule Editors -->
           <div class="mt-2.5 flex flex-wrap items-center gap-3 border-t border-slate-200/70 pt-2 text-[11px] dark:border-white/[0.06]">
-            <label class="flex items-center gap-1.5">
-              <span class="opacity-65">开始日</span>
-              <input
-                v-model="item.startDate"
-                type="date"
+            <div class="flex items-center gap-1.5">
+              <span class="opacity-65">排期区间</span>
+              <DateRangePicker
+                :model-value="item.startDate && item.endDate ? [item.startDate, item.endDate] : null"
                 :disabled="item.reviewState === 'writing'"
-                class="h-7 rounded-lg border border-slate-200/90 bg-white px-2 font-mono text-[11px] outline-none focus:border-indigo-500 dark:border-white/[0.12] dark:bg-[#171433]"
-                @change="onEditDate(item)"
+                :clearable="false"
+                class="!w-[238px]"
+                @update:model-value="
+                  (v) => {
+                    if (!v) return;
+                    item.startDate = v[0];
+                    item.endDate = v[1];
+                    onEditDate(item);
+                  }
+                "
               />
-            </label>
-            <label class="flex items-center gap-1.5">
-              <span class="opacity-65">结束日</span>
-              <input
-                v-model="item.endDate"
-                type="date"
-                :min="item.startDate"
-                :disabled="item.reviewState === 'writing'"
-                class="h-7 rounded-lg border border-slate-200/90 bg-white px-2 font-mono text-[11px] outline-none focus:border-indigo-500 dark:border-white/[0.12] dark:bg-[#171433]"
-                @change="onEditDate(item)"
-              />
-            </label>
+            </div>
             <label class="flex items-center gap-1.5">
               <span class="opacity-65">计划工时(h)</span>
-              <input
-                v-model.number="item.hours"
-                type="number"
-                step="0.5"
-                min="0.5"
-                max="24"
+              <HoursInput
+                v-model="item.hours"
+                size="sm"
+                :step="0.1"
+                :min="0.1"
+                :max="24"
                 :disabled="item.reviewState === 'writing'"
-                class="h-7 w-20 rounded-lg border border-slate-200/90 bg-white px-2 font-mono text-[11px] outline-none focus:border-indigo-500 dark:border-white/[0.12] dark:bg-[#171433]"
+                aria-label="计划工时"
               />
             </label>
 

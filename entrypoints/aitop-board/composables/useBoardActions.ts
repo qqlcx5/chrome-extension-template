@@ -20,6 +20,7 @@ import {
   type WriteCheck,
 } from '@/services/aitop/writable';
 import { itemLoggedOn, type ReconcileRow } from '@/services/aitop/plan';
+import { sumManHours } from '@/services/aitop/hours';
 import { toTransitionOptions, transitionsFrom, type TransitionOption } from '@/services/aitop/transition';
 
 export function useBoardActions(deps: {
@@ -95,12 +96,28 @@ export function useBoardActions(deps: {
         failedWriteKeys.value = next;
       }
       const { manHours } = await fetchManHours([objectId]);
-      const records = manHours[objectId];
-      if (records) {
-        deps.patchItem(objectId, { manHours: records });
-        await deps.persist();
+      let records = manHours[objectId];
+      if (!records) {
+        // 远端回读失败时先按本次写入结果乐观更新本地明细，避免 UI 显示旧值
+        const others = (item.manHours ?? []).filter((r) => r.workDate !== date);
+        records = hours > 0 ? [...others, { workDate: date, hours: Math.round(hours * 10) / 10 }] : others;
       }
-      if (!opts?.silent) deps.showToast(`已写回 ${item.key} · ${date} · ${hours}h`);
+      const totalHours = sumManHours(records);
+      // 与 AITOP 原生前端完全一致：写完 man-hours/record 后同步更新 Completion_time（总完成用时）
+      const compRes = await updateItemFields({
+        objectId,
+        values: { Completion_time: totalHours },
+      });
+      deps.patchItem(objectId, { manHours: records, doneHours: totalHours });
+      await deps.persist();
+      if (!opts?.silent) {
+        deps.showToast(
+          compRes.ok
+            ? `已写回 ${item.key} · ${date} · ${hours}h（总完成 ${totalHours}h）`
+            : `已写按日工时 ${hours}h，但总完成用时同步失败：${compRes.error}`,
+          compRes.ok ? 'success' : 'warning',
+        );
+      }
     } else {
       const next = new Set(failedWriteKeys.value);
       next.add(key);
@@ -140,10 +157,12 @@ export function useBoardActions(deps: {
       }
       const { manHours } = await fetchManHours([objectId]);
       const records = manHours[objectId] ?? item.manHours.filter((r) => r.workDate !== date);
-      deps.patchItem(objectId, { manHours: records });
+      const totalHours = sumManHours(records);
+      await updateItemFields({ objectId, values: { Completion_time: totalHours } });
+      deps.patchItem(objectId, { manHours: records, doneHours: totalHours });
       onCleared?.();
       await deps.persist();
-      deps.showToast(`已清除 ${item.key} · ${date} 的 AITOP 工时`);
+      deps.showToast(`已清除 ${item.key} · ${date} 的 AITOP 工时（总完成 ${totalHours}h）`);
     } else {
       deps.showToast(`清除失败：${res.error}`, 'error');
     }
@@ -166,17 +185,24 @@ export function useBoardActions(deps: {
     const values: Record<string, number | null> = {};
     const localPatch: Partial<AitopItem> = {};
 
-    if (input.planStart !== undefined && input.planStart !== (item.planStart ?? '')) {
-      values.PlanStartTime = input.planStart ? dayjs(input.planStart).startOf('day').valueOf() : null;
-      localPatch.planStart = input.planStart || undefined;
+    // 计划起止：本地先校验合法性，且任一端变化时成对提交，避免服务端用旧值做区间校验报错
+    const planStartChanged = input.planStart !== undefined && input.planStart !== (item.planStart ?? '');
+    const planEndChanged = input.planEnd !== undefined && input.planEnd !== (item.planEnd ?? '');
+    const nextPlanStart = input.planStart !== undefined ? input.planStart : (item.planStart ?? '');
+    const nextPlanEnd = input.planEnd !== undefined ? input.planEnd : (item.planEnd ?? '');
+    if (nextPlanStart && nextPlanEnd && nextPlanEnd < nextPlanStart) {
+      deps.showToast(`参数错误：计划完成（${nextPlanEnd}）不能早于计划开始（${nextPlanStart}）`, 'warning');
+      return false;
     }
-    if (input.planEnd !== undefined && input.planEnd !== (item.planEnd ?? '')) {
-      values.PlanFinishTime = input.planEnd ? dayjs(input.planEnd).startOf('day').valueOf() : null;
-      localPatch.planEnd = input.planEnd || undefined;
+    if (planStartChanged || planEndChanged) {
+      values.PlanStartTime = nextPlanStart ? dayjs(nextPlanStart).startOf('day').valueOf() : null;
+      values.PlanFinishTime = nextPlanEnd ? dayjs(nextPlanEnd).endOf('day').valueOf() : null;
+      localPatch.planStart = nextPlanStart || undefined;
+      localPatch.planEnd = nextPlanEnd || undefined;
     }
     if (input.planHours !== undefined) {
       if (input.planHours !== null && (!Number.isFinite(input.planHours) || input.planHours < 0 || input.planHours > 240)) {
-        deps.showToast('计划用时需在 0–240h 之间', 'warning');
+        deps.showToast('参数错误：计划用时需在 0–240h 之间', 'warning');
         return false;
       }
       const rounded = input.planHours === null ? null : Math.round(input.planHours * 10) / 10;
@@ -185,13 +211,20 @@ export function useBoardActions(deps: {
         localPatch.planHours = rounded ?? undefined;
       }
     }
-    if (input.actualStart !== undefined && input.actualStart !== (item.actualStart ?? '')) {
-      values.Actual_start_time = input.actualStart ? dayjs(input.actualStart).startOf('day').valueOf() : null;
-      localPatch.actualStart = input.actualStart || undefined;
+    // 实际起止：同样成对提交，且结束时间用 endOf('day') 确保同日区间也满足 AITOP「完成 > 开始」校验
+    const actualStartChanged = input.actualStart !== undefined && input.actualStart !== (item.actualStart ?? '');
+    const actualEndChanged = input.actualEnd !== undefined && input.actualEnd !== (item.actualEnd ?? '');
+    const nextActualStart = input.actualStart !== undefined ? input.actualStart : (item.actualStart ?? '');
+    const nextActualEnd = input.actualEnd !== undefined ? input.actualEnd : (item.actualEnd ?? '');
+    if (nextActualStart && nextActualEnd && nextActualEnd < nextActualStart) {
+      deps.showToast(`参数错误：实际完成（${nextActualEnd}）不能早于实际开始（${nextActualStart}）`, 'warning');
+      return false;
     }
-    if (input.actualEnd !== undefined && input.actualEnd !== (item.actualEnd ?? '')) {
-      values.Actual_end_time = input.actualEnd ? dayjs(input.actualEnd).startOf('day').valueOf() : null;
-      localPatch.actualEnd = input.actualEnd || undefined;
+    if (actualStartChanged || actualEndChanged) {
+      values.Actual_start_time = nextActualStart ? dayjs(nextActualStart).startOf('day').valueOf() : null;
+      values.Actual_end_time = nextActualEnd ? dayjs(nextActualEnd).endOf('day').valueOf() : null;
+      localPatch.actualStart = nextActualStart || undefined;
+      localPatch.actualEnd = nextActualEnd || undefined;
     }
 
     if (Object.keys(values).length === 0) return true;
@@ -227,7 +260,18 @@ export function useBoardActions(deps: {
       return false;
     }
     if (!res.ok) {
-      deps.showToast(`写回时间/计划失败：${res.error}`, 'error');
+      const paramParts: string[] = [];
+      if ('PlanStartTime' in values || 'PlanFinishTime' in values) {
+        paramParts.push(`计划 ${nextPlanStart || '-'}~${nextPlanEnd || '-'}`);
+      }
+      if ('Actual_start_time' in values || 'Actual_end_time' in values) {
+        paramParts.push(`实际 ${nextActualStart || '-'}~${nextActualEnd || '-'}`);
+      }
+      if ('PlanTime' in values) {
+        paramParts.push(`计划用时 ${values.PlanTime ?? '-'}h`);
+      }
+      const paramHint = paramParts.length ? `（参数：${paramParts.join('，')}）` : '';
+      deps.showToast(`写回时间/计划失败：${res.error}${paramHint}`, 'error');
       return false;
     }
     deps.patchItem(objectId, localPatch);

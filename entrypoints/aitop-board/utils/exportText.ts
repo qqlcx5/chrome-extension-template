@@ -10,12 +10,106 @@ export interface ExportContext {
   localHoursOf: (objectId: string) => number;
 }
 
-/** 1. 极简 Key + 标题清单（application-148-1890 xxx），最适合直接丢给 AI 核实 */
+export type CopyFormat = 'keys' | 'keys-csv' | 'keys-title' | 'keys-links' | 'ai' | 'report';
+
+export interface CopyFormatMeta {
+  value: CopyFormat;
+  label: string;
+  shortLabel: string;
+  icon: string;
+  description: string;
+}
+
+export const COPY_FORMAT_META: readonly CopyFormatMeta[] = [
+  {
+    value: 'keys',
+    label: '纯 Key（换行）',
+    shortLabel: '复制 Key',
+    icon: 'i-lucide-copy',
+    description: '每行一个单号，适合搜索或脚本批量处理',
+  },
+  {
+    value: 'keys-csv',
+    label: '纯 Key（逗号分隔）',
+    shortLabel: 'Key 逗号',
+    icon: 'i-lucide-list',
+    description: '如 APP-1, APP-2，适合 IQL 或群聊筛选',
+  },
+  {
+    value: 'keys-title',
+    label: 'Key + 标题',
+    shortLabel: 'Key+标题',
+    icon: 'i-lucide-align-left',
+    description: '每行单号加事项标题',
+  },
+  {
+    value: 'keys-links',
+    label: 'Key + 标题 + 链接',
+    shortLabel: '带链接',
+    icon: 'i-lucide-link',
+    description: '含 AITOP 原单跳转地址',
+  },
+  {
+    value: 'ai',
+    label: 'AI 核查 Prompt',
+    shortLabel: 'AI 核查',
+    icon: 'i-lucide-sparkles',
+    description: '按缺陷/任务分组并附带状态与原单链接',
+  },
+  {
+    value: 'report',
+    label: '日报格式',
+    shortLabel: '日报',
+    icon: 'i-lucide-file-text',
+    description: '结构化站会/日报清单（含工时汇总）',
+  },
+];
+
+const COPY_FORMAT_STORAGE_KEY = 'aitop-board:preferred-copy-format';
+
+export function getCopyFormatMeta(mode: CopyFormat): CopyFormatMeta {
+  return COPY_FORMAT_META.find((m) => m.value === mode) ?? COPY_FORMAT_META[0]!;
+}
+
+export function loadPreferredCopyFormat(): CopyFormat {
+  try {
+    const raw = localStorage.getItem(COPY_FORMAT_STORAGE_KEY);
+    if (raw && COPY_FORMAT_META.some((m) => m.value === raw)) {
+      return raw as CopyFormat;
+    }
+  } catch {}
+  return 'keys';
+}
+
+export function savePreferredCopyFormat(mode: CopyFormat): void {
+  try {
+    localStorage.setItem(COPY_FORMAT_STORAGE_KEY, mode);
+  } catch {}
+}
+
+/** 1. 纯 Key 列表（每行一个） */
+export function formatPureKeys(items: AitopItem[]): string {
+  return items.map((i) => i.key).filter(Boolean).join('\n');
+}
+
+/** 2. 纯 Key 逗号分隔 */
+export function formatKeysCsv(items: AitopItem[]): string {
+  return items.map((i) => i.key).filter(Boolean).join(', ');
+}
+
+/** 3. 极简 Key + 标题清单（application-148-1890 xxx） */
 export function formatKeysList(items: AitopItem[]): string {
   return items.map((i) => `${i.key} ${i.name || ''}`.trim()).join('\n');
 }
 
-/** 2. AI 核查 Prompt（按缺陷/任务分组，附带状态、剩余工时与原单链接，直接粘贴给 AI 排查核实） */
+/** 4. Key + 标题 + 原单链接 */
+export function formatKeysWithLinks(items: AitopItem[], workspaceKey: string): string {
+  return items
+    .map((i) => `${i.key} ${i.name || ''}\n${itemDetailPageUrl(workspaceKey, i)}`.trim())
+    .join('\n\n');
+}
+
+/** 5. AI 核查 Prompt（按缺陷/任务分组，附带状态、剩余工时与原单链接，直接粘贴给 AI 排查核实） */
 export function formatAiVerifyPrompt(items: AitopItem[], ctx: ExportContext): string {
   const defects = items.filter(isDefect);
   const tasks = items.filter((i) => !isDefect(i));
@@ -47,7 +141,7 @@ export function formatAiVerifyPrompt(items: AitopItem[], ctx: ExportContext): st
   return parts.join('\n').trim();
 }
 
-/** 3. 结构化站会/日报导出 */
+/** 6. 结构化站会/日报导出 */
 export function formatDailyReport(items: AitopItem[], ctx: ExportContext): string {
   const defects = items.filter(isDefect);
   const tasks = items.filter((i) => !isDefect(i));
@@ -79,7 +173,25 @@ export function formatDailyReport(items: AitopItem[], ctx: ExportContext): strin
   return lines.join('\n').trim();
 }
 
-/** 4. 单条事项完整 AI 上下文（含已加载的正文纯文本描述与环境信息） */
+/** 统一按 CopyFormat 导出 */
+export function formatItemsByMode(items: AitopItem[], mode: CopyFormat, ctx: ExportContext): string {
+  switch (mode) {
+    case 'keys':
+      return formatPureKeys(items);
+    case 'keys-csv':
+      return formatKeysCsv(items);
+    case 'keys-title':
+      return formatKeysList(items);
+    case 'keys-links':
+      return formatKeysWithLinks(items, ctx.workspaceKey);
+    case 'ai':
+      return formatAiVerifyPrompt(items, ctx);
+    case 'report':
+      return formatDailyReport(items, ctx);
+  }
+}
+
+/** 单条事项完整 AI 上下文（含已加载的正文纯文本描述与环境信息） */
 export function formatSingleItemForAi(
   item: AitopItem,
   workspaceKey: string,

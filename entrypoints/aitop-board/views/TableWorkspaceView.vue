@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import dayjs from 'dayjs';
 import { useEventListener } from '@vueuse/core';
-import { Badge, Button, DropdownMenu, Empty, Input, SegmentedControl, Select, Skeleton, Tooltip } from '@/components/ui';
+import { Badge, Button, DropdownMenu, Empty, HoursInput, Input, SegmentedControl, Select, Skeleton, Tooltip, type DropdownGroup } from '@/components/ui';
 import type { AitopItem, DayItem } from '@/types/aitop';
 import type { DayLoad } from '@/services/aitop/plan';
 import { entryEndDate, isClosed, isDefect, itemAgeDays, itemLoggedOn } from '@/services/aitop/plan';
@@ -24,6 +24,7 @@ import WeekStrip from '../components/WeekStrip.vue';
 import TaskInspector, { type InspectorTab } from '../components/TaskInspector.vue';
 import BatchActionBar from '../components/BatchActionBar.vue';
 import CohortBatchDialog, { type CohortBatchRequest } from '../components/CohortBatchDialog.vue';
+import type { CopyFormat } from '../utils/exportText';
 
 export type MobilePane = 'today' | 'backlog';
 type TableScope = 'today' | 'backlog' | 'all';
@@ -135,7 +136,7 @@ const emit = defineEmits<{
   (e: 'batchTransition', objectIds: string[]): void;
   (e: 'batchLog', payload: { objectIds: string[]; delta: number }): void;
   (e: 'batchWrite', objectIds: string[]): void;
-  (e: 'batchCopy', payload: { objectIds: string[]; mode: 'keys' | 'report' }): void;
+  (e: 'batchCopy', payload: { objectIds: string[]; mode: CopyFormat }): void;
 }>();
 
 const scope = ref<TableScope>('today');
@@ -149,14 +150,18 @@ const nextMondayStr = computed(() => {
   return d.add(offset, 'day').format('YYYY-MM-DD');
 });
 
-function rowScheduleMenu(e: BoardEntry) {
+function rowScheduleMenu(e: BoardEntry): DropdownGroup[] {
   return [
-    { label: '排到今天', icon: 'i-lucide-calendar-check', onSelect: () => emit('planTo', { objectId: e.item.objectId, date: props.todayStr }) },
-    { label: '排到明天', icon: 'i-lucide-calendar-arrow-up', onSelect: () => emit('planTo', { objectId: e.item.objectId, date: props.tomorrowStr }) },
-    { label: `顺延下一工作日 (${nextWorkdayAfterSelected.value.slice(5)})`, icon: 'i-lucide-fast-forward', onSelect: () => emit('planTo', { objectId: e.item.objectId, date: nextWorkdayAfterSelected.value }) },
-    { label: `排到下周一 (${nextMondayStr.value.slice(5)})`, icon: 'i-lucide-calendar', onSelect: () => emit('planTo', { objectId: e.item.objectId, date: nextMondayStr.value }) },
+    {
+      actions: [
+        { label: '排到今天', icon: 'i-lucide-calendar-check', onSelect: () => emit('planTo', { objectId: e.item.objectId, date: props.todayStr }) },
+        { label: '排到明天', icon: 'i-lucide-calendar-arrow-up', onSelect: () => emit('planTo', { objectId: e.item.objectId, date: props.tomorrowStr }) },
+        { label: `顺延下一工作日 (${nextWorkdayAfterSelected.value.slice(5)})`, icon: 'i-lucide-fast-forward', onSelect: () => emit('planTo', { objectId: e.item.objectId, date: nextWorkdayAfterSelected.value }) },
+        { label: `排到下周一 (${nextMondayStr.value.slice(5)})`, icon: 'i-lucide-calendar', onSelect: () => emit('planTo', { objectId: e.item.objectId, date: nextMondayStr.value }) },
+      ],
+    },
     ...(e.entry
-      ? [{ label: '移出排期', icon: 'i-lucide-calendar-x', onSelect: () => emit('unplan', e.item.objectId) }]
+      ? [{ actions: [{ label: '移出排期', icon: 'i-lucide-calendar-x', destructive: true, onSelect: () => emit('unplan', e.item.objectId) }] }]
       : []),
   ];
 }
@@ -386,6 +391,31 @@ function stepPeek(delta: -1 | 1) {
   emit('selectItem', list[next]!);
 }
 
+const allVisibleSelected = computed(() => batch.isGroupAllSelected(visibleOrderedIds.value));
+
+function selectAllVisible() {
+  if (!visibleOrderedIds.value.length) return;
+  if (!selectMode.value) selectMode.value = true;
+  batch.selectAll(visibleOrderedIds.value);
+}
+
+function invertVisibleSelection() {
+  if (!visibleOrderedIds.value.length) return;
+  if (!selectMode.value) selectMode.value = true;
+  batch.invert(visibleOrderedIds.value);
+}
+
+function toggleGroupSelection(ids: readonly string[]) {
+  if (!ids.length) return;
+  if (!selectMode.value) selectMode.value = true;
+  batch.toggleGroup(ids);
+}
+
+function handleToggleCheckbox(objectId: string, shiftKey: boolean) {
+  if (!selectMode.value) selectMode.value = true;
+  batch.toggle(objectId, { shiftKey, orderedIds: visibleOrderedIds.value });
+}
+
 useEventListener(window, 'keydown', (e: KeyboardEvent) => {
   const target = e.target as HTMLElement | null;
   const inInput = target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.isContentEditable;
@@ -397,6 +427,11 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
     if (selectMode.value || batch.count.value > 0) {
       exitSelectMode();
     }
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && !inInput && visibleOrderedIds.value.length > 0) {
+    e.preventDefault();
+    selectAllVisible();
     return;
   }
   if (e.key === ' ' && !inInput && props.selectedEntry) {
@@ -438,103 +473,132 @@ function scheduleLabelOf(e: BoardEntry): { text: string; tone: 'indigo' | 'amber
   };
 }
 
-function groupMenu(g: TableGroup) {
+function groupMenu(g: TableGroup): DropdownGroup[] {
   const items = g.items.map((e) => e.item);
   const blocked = items.filter((i) => props.needsTransition(i));
   const isSnoozedGroup = props.backlogFilter === 'snoozed';
+  const ids = items.map((i) => i.objectId);
 
   if (g.isTodayGroup) {
     return [
       {
-        label: `整组顺延到 ${nextWorkdayAfterSelected.value.slice(5)}`,
-        icon: 'i-lucide-calendar-arrow-up',
-        onSelect: () => {
-          cohortRequest.value = {
-            title: `整组顺延「${g.label}」`,
-            description: `将本组排期顺延至下一工作日（${nextWorkdayAfterSelected.value}）`,
-            actionLabel: '确认顺延',
-            actionType: 'postpone',
-            targetDate: nextWorkdayAfterSelected.value,
-            items,
-          };
-        },
+        actions: [
+          {
+            label: `整组顺延到 ${nextWorkdayAfterSelected.value.slice(5)}`,
+            icon: 'i-lucide-calendar-arrow-up',
+            onSelect: () => {
+              cohortRequest.value = {
+                title: `整组顺延「${g.label}」`,
+                description: `将本组排期顺延至下一工作日（${nextWorkdayAfterSelected.value}）`,
+                actionLabel: '确认顺延',
+                actionType: 'postpone',
+                targetDate: nextWorkdayAfterSelected.value,
+                items,
+              };
+            },
+          },
+          ...(blocked.length > 0
+            ? [{ label: `整组扭状态 (${blocked.length} 条待扭转)`, icon: 'i-lucide-git-branch', onSelect: () => emit('openBatchTransition', blocked) }]
+            : []),
+          {
+            label: '整组记 +0.5h',
+            icon: 'i-lucide-clock',
+            onSelect: () => {
+              cohortRequest.value = {
+                title: `整组记工时「${g.label}」`,
+                description: `为本组在 ${props.selectedDate} 统一登记 +0.5h`,
+                actionLabel: '确认记 +0.5h',
+                actionType: 'log',
+                logDelta: 0.5,
+                items,
+              };
+            },
+          },
+          {
+            label: '整组移出排期',
+            icon: 'i-lucide-calendar-x',
+            destructive: true,
+            onSelect: () => {
+              cohortRequest.value = {
+                title: `整组移出「${g.label}」`,
+                description: '将本组事项移回待排期池',
+                actionLabel: '确认移出',
+                actionType: 'unplan',
+                items,
+              };
+            },
+          },
+        ],
       },
-      ...(blocked.length > 0
-        ? [{ label: `整组扭状态 (${blocked.length} 条待扭转)`, icon: 'i-lucide-git-branch', onSelect: () => emit('openBatchTransition', blocked) }]
-        : []),
       {
-        label: '整组记 +0.5h',
-        icon: 'i-lucide-clock',
-        onSelect: () => {
-          cohortRequest.value = {
-            title: `整组记工时「${g.label}」`,
-            description: `为本组在 ${props.selectedDate} 统一登记 +0.5h`,
-            actionLabel: '确认记 +0.5h',
-            actionType: 'log',
-            logDelta: 0.5,
-            items,
-          };
-        },
-      },
-      {
-        label: '整组移出排期',
-        icon: 'i-lucide-calendar-x',
-        onSelect: () => {
-          cohortRequest.value = {
-            title: `整组移出「${g.label}」`,
-            description: '将本组事项移回待排期池',
-            actionLabel: '确认移出',
-            actionType: 'unplan',
-            items,
-          };
-        },
-      },
-      {
-        label: '复制本组 Key 清单',
-        icon: 'i-lucide-copy',
-        onSelect: () => emit('batchCopy', { objectIds: items.map((i) => i.objectId), mode: 'keys' }),
+        actions: [
+          { label: '复制本组纯 Key', icon: 'i-lucide-copy', onSelect: () => emit('batchCopy', { objectIds: ids, mode: 'keys' }) },
+          { label: '复制本组 Key + 标题', icon: 'i-lucide-align-left', onSelect: () => emit('batchCopy', { objectIds: ids, mode: 'keys-title' }) },
+          { label: '复制本组 AI 核查', icon: 'i-lucide-sparkles', onSelect: () => emit('batchCopy', { objectIds: ids, mode: 'ai' }) },
+        ],
       },
     ];
   }
 
   return [
     {
-      label: `整组排入${targetDateLabel.value}`,
-      icon: 'i-lucide-calendar-plus',
-      onSelect: () => {
-        cohortRequest.value = {
-          title: `整组排入「${g.label}」`,
-          description: `将本组事项排入 ${targetDateLabel.value}（${props.selectedDate}）`,
-          actionLabel: `确认排入${targetDateLabel.value}`,
-          actionType: 'plan',
-          targetDate: props.selectedDate,
-          items,
-        };
-      },
+      actions: [
+        {
+          label: `整组排入${targetDateLabel.value}`,
+          icon: 'i-lucide-calendar-plus',
+          onSelect: () => {
+            cohortRequest.value = {
+              title: `整组排入「${g.label}」`,
+              description: `将本组事项排入 ${targetDateLabel.value}（${props.selectedDate}）`,
+              actionLabel: `确认排入${targetDateLabel.value}`,
+              actionType: 'plan',
+              targetDate: props.selectedDate,
+              items,
+            };
+          },
+        },
+        ...(blocked.length > 0
+          ? [{ label: `整组扭状态 (${blocked.length} 条待扭转)`, icon: 'i-lucide-git-branch', onSelect: () => emit('openBatchTransition', blocked) }]
+          : []),
+        {
+          label: isSnoozedGroup ? '整组恢复活跃' : '整组本地挂起',
+          icon: isSnoozedGroup ? 'i-lucide-sun' : 'i-lucide-moon-star',
+          onSelect: () => {
+            cohortRequest.value = {
+              title: `${isSnoozedGroup ? '整组恢复' : '整组挂起'}「${g.label}」`,
+              description: isSnoozedGroup ? '恢复到活跃待排期' : '移出活跃待排期列表',
+              actionLabel: isSnoozedGroup ? '确认恢复' : '确认挂起',
+              actionType: isSnoozedGroup ? 'unsnooze' : 'snooze',
+              items,
+            };
+          },
+        },
+      ],
     },
-    ...(blocked.length > 0
-      ? [{ label: `整组扭状态 (${blocked.length} 条待扭转)`, icon: 'i-lucide-git-branch', onSelect: () => emit('openBatchTransition', blocked) }]
-      : []),
     {
-      label: isSnoozedGroup ? '整组恢复活跃' : '整组本地挂起',
-      icon: isSnoozedGroup ? 'i-lucide-sun' : 'i-lucide-moon-star',
-      onSelect: () => {
-        cohortRequest.value = {
-          title: `${isSnoozedGroup ? '整组恢复' : '整组挂起'}「${g.label}」`,
-          description: isSnoozedGroup ? '恢复到活跃待排期' : '移出活跃待排期列表',
-          actionLabel: isSnoozedGroup ? '确认恢复' : '确认挂起',
-          actionType: isSnoozedGroup ? 'unsnooze' : 'snooze',
-          items,
-        };
-      },
-    },
-    {
-      label: '复制本组 Key 清单',
-      icon: 'i-lucide-copy',
-      onSelect: () => emit('batchCopy', { objectIds: items.map((i) => i.objectId), mode: 'keys' }),
+      actions: [
+        { label: '复制本组纯 Key', icon: 'i-lucide-copy', onSelect: () => emit('batchCopy', { objectIds: ids, mode: 'keys' }) },
+        { label: '复制本组 Key + 标题', icon: 'i-lucide-align-left', onSelect: () => emit('batchCopy', { objectIds: ids, mode: 'keys-title' }) },
+        { label: '复制本组 AI 核查', icon: 'i-lucide-sparkles', onSelect: () => emit('batchCopy', { objectIds: ids, mode: 'ai' }) },
+      ],
     },
   ];
 }
+
+const topMoreMenuGroups = computed<DropdownGroup[]>(() => [
+  {
+    actions: [
+      { label: '复制当日 Key 清单', icon: 'i-lucide-copy', onSelect: () => emit('copyDay', 'keys') },
+      { label: '复制当日日报', icon: 'i-lucide-file-text', onSelect: () => emit('copyDay', 'report') },
+      { label: '复制 AI 核查 Prompt', icon: 'i-lucide-sparkles', onSelect: () => emit('copyDay', 'ai') },
+    ],
+  },
+  {
+    actions: [
+      { label: '打开对账与收工台', icon: 'i-lucide-scale', onSelect: () => emit('openShutdown') },
+    ],
+  },
+]);
 
 function handleConfirmCohort(payload: { request: CohortBatchRequest; objectIds: string[] }) {
   const { request, objectIds } = payload;
@@ -772,17 +836,48 @@ const activeTimerItem = computed(() =>
           </Button>
         </Tooltip>
 
-        <DropdownMenu
-          :items="[
-            { label: '复制当日 Key 清单', icon: 'i-lucide-copy', onSelect: () => emit('copyDay', 'keys') },
-            { label: '复制当日日报', icon: 'i-lucide-file-text', onSelect: () => emit('copyDay', 'report') },
-            { label: '复制 AI 核查 Prompt', icon: 'i-lucide-sparkles', onSelect: () => emit('copyDay', 'ai') },
-            { label: '打开对账与收工台', icon: 'i-lucide-scale', onSelect: () => emit('openShutdown') },
-          ]"
-          align="end"
-        >
-          <Button variant="ghost" size="icon-sm" icon="i-lucide-more-horizontal" class="!h-7 !w-7 rounded-lg border border-slate-200/80 dark:border-white/10" />
+        <DropdownMenu :groups="topMoreMenuGroups" align="end">
+          <template #trigger>
+            <Button variant="ghost" size="icon-sm" icon="i-lucide-more-horizontal" class="!h-7 !w-7 rounded-lg border border-slate-200/80 dark:border-white/10" />
+          </template>
         </DropdownMenu>
+      </div>
+    </div>
+
+    <!-- Inline Multi-Select Action Strip -->
+    <div
+      v-if="selectMode || batch.count.value > 0"
+      class="flex shrink-0 items-center justify-between gap-2 border-b border-indigo-200/80 bg-indigo-50/75 px-4 py-1.5 text-[11px] dark:border-indigo-500/25 dark:bg-indigo-500/12"
+    >
+      <div class="flex items-center gap-2">
+        <button
+          type="button"
+          class="inline-flex h-5 items-center gap-1 rounded px-1.5 font-medium text-indigo-700 transition-colors hover:bg-indigo-500/15 dark:text-indigo-200"
+          @click="allVisibleSelected ? batch.setMany(visibleOrderedIds, false) : selectAllVisible()"
+        >
+          <i :class="allVisibleSelected ? 'i-lucide-square' : 'i-lucide-check-square'" class="h-3.5 w-3.5" />
+          <span>{{ allVisibleSelected ? '取消全选当前' : `全选当前 (${visibleOrderedIds.length})` }}</span>
+        </button>
+        <button
+          type="button"
+          class="inline-flex h-5 items-center gap-1 rounded px-1.5 text-slate-600 transition-colors hover:bg-slate-200/70 dark:text-slate-300 dark:hover:bg-white/10"
+          @click="invertVisibleSelection"
+        >
+          反选
+        </button>
+        <span class="hidden text-[10.5px] opacity-60 sm:inline">提示：悬停任意行左侧即可勾选，按住 Shift 区间连选，Ctrl/Cmd+A 全选</span>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="font-mono font-semibold text-indigo-700 tabular-nums dark:text-indigo-300">
+          已选 {{ batch.count.value }} 项
+        </span>
+        <button
+          type="button"
+          class="rounded px-2 py-0.5 text-[11px] text-slate-500 hover:bg-slate-200/70 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
+          @click="exitSelectMode"
+        >
+          完成
+        </button>
       </div>
     </div>
 
@@ -793,8 +888,24 @@ const activeTimerItem = computed(() =>
         v-if="visibleGroups.length"
         class="mb-2 hidden items-center gap-3 rounded-lg border border-slate-200/70 bg-white/80 px-3 py-1.5 text-[10.5px] font-semibold tracking-wide text-slate-500 uppercase lg:flex dark:border-white/[0.06] dark:bg-[#14112c]/80 dark:text-slate-400"
       >
-        <span v-if="selectMode" class="w-4 shrink-0" />
-        <span class="w-[144px] shrink-0">单号 / 类型</span>
+        <span class="flex w-[164px] shrink-0 items-center gap-2">
+          <button
+            type="button"
+            class="flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors"
+            :class="
+              allVisibleSelected
+                ? 'border-indigo-500 bg-indigo-500 text-white'
+                : batch.isGroupPartialSelected(visibleOrderedIds)
+                  ? 'border-indigo-500 bg-indigo-500/20 text-indigo-600 dark:text-indigo-300'
+                  : 'border-slate-300 bg-white text-transparent hover:border-indigo-400 dark:border-white/30 dark:bg-white/[0.05]'
+            "
+            title="全选 / 取消全选当前列表 (Ctrl/Cmd+A)"
+            @click="allVisibleSelected ? batch.setMany(visibleOrderedIds, false) : selectAllVisible()"
+          >
+            <i :class="batch.isGroupPartialSelected(visibleOrderedIds) ? 'i-lucide-minus' : 'i-lucide-check'" class="h-3 w-3" />
+          </button>
+          <span>单号 / 类型</span>
+        </span>
         <span class="min-w-0 flex-1">事项标题与关键标签</span>
         <span class="w-[116px] shrink-0">状态（点击扭转）</span>
         <span class="hidden w-[112px] shrink-0 xl:block">版本 / 积压</span>
@@ -810,8 +921,32 @@ const activeTimerItem = computed(() =>
       <div v-else-if="visibleGroups.length" class="space-y-4">
         <section v-for="g in visibleGroups" :key="g.key">
           <!-- Group Header + Cohort Batch Menu -->
-          <div class="mb-1.5 flex items-center justify-between gap-2 px-1">
+          <div class="group/ghdr mb-1.5 flex items-center justify-between gap-2 px-1">
             <div class="flex items-center gap-2 text-xs font-semibold" :class="GROUP_STYLE[g.tone].text">
+              <button
+                type="button"
+                class="flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-opacity"
+                :class="
+                  batch.isGroupAllSelected(g.items.map((e) => e.item.objectId))
+                    ? 'border-indigo-500 bg-indigo-500 text-white opacity-100'
+                    : batch.isGroupPartialSelected(g.items.map((e) => e.item.objectId))
+                      ? 'border-indigo-500 bg-indigo-500/20 text-indigo-600 opacity-100 dark:text-indigo-300'
+                      : selectMode
+                        ? 'border-slate-300 text-transparent opacity-100 hover:border-indigo-400 dark:border-white/30'
+                        : 'border-slate-300 text-transparent opacity-0 group-hover/ghdr:opacity-100 hover:border-indigo-400 dark:border-white/30'
+                "
+                title="全选/取消本组"
+                @click="toggleGroupSelection(g.items.map((e) => e.item.objectId))"
+              >
+                <i
+                  :class="
+                    batch.isGroupPartialSelected(g.items.map((e) => e.item.objectId))
+                      ? 'i-lucide-minus'
+                      : 'i-lucide-check'
+                  "
+                  class="h-3 w-3"
+                />
+              </button>
               <span class="h-2 w-2 rounded-full" :class="GROUP_STYLE[g.tone].dot" />
               <span>{{ g.label }}</span>
               <Badge variant="secondary" class="font-mono !px-1.5 !py-0 !text-[10px]">{{ g.items.length }}</Badge>
@@ -820,19 +955,12 @@ const activeTimerItem = computed(() =>
               </span>
             </div>
             <div class="flex items-center gap-1.5">
-              <Button
-                v-if="selectMode"
-                variant="ghost"
-                size="sm"
-                class="!h-6 !px-2 !text-[10.5px]"
-                @click="batch.toggleGroup(g.items.map((e) => e.item.objectId))"
-              >
-                {{ batch.isGroupAllSelected(g.items.map((e) => e.item.objectId)) ? '取消全选本组' : '全选本组' }}
-              </Button>
-              <DropdownMenu :items="groupMenu(g)" align="end">
-                <Button variant="secondary" size="sm" class="!h-6 !rounded-md !px-2 !text-[10.5px]">
-                  整组批量 ▾
-                </Button>
+              <DropdownMenu :groups="groupMenu(g)" align="end">
+                <template #trigger>
+                  <Button variant="secondary" size="sm" class="!h-6 !rounded-md !px-2 !text-[10.5px]">
+                    整组批量 ▾
+                  </Button>
+                </template>
               </DropdownMenu>
             </div>
           </div>
@@ -864,21 +992,25 @@ const activeTimerItem = computed(() =>
                 class="pointer-events-none absolute bottom-1 left-0 top-1 w-[3px] rounded-r-full bg-indigo-500"
               />
 
-              <!-- On-Demand Checkbox -->
-              <span
-                v-if="selectMode"
-                class="flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded border transition-colors"
-                :class="
-                  batch.isSelected(e.item.objectId)
-                    ? 'border-indigo-500 bg-indigo-500 text-white'
-                    : 'border-slate-300 bg-white text-transparent dark:border-white/30 dark:bg-white/[0.05]'
-                "
-              >
-                <i class="i-lucide-check h-3 w-3" />
-              </span>
-
-              <!-- Col 1: Key (click to copy) & Type -->
-              <div class="flex w-[144px] shrink-0 items-center gap-2" @click.stop>
+              <!-- Col 1: Hover Checkbox + Key (click to copy) & Type -->
+              <div class="flex w-[164px] shrink-0 items-center gap-2" @click.stop>
+                <button
+                  type="button"
+                  role="checkbox"
+                  :aria-checked="batch.isSelected(e.item.objectId)"
+                  class="flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-all"
+                  :class="
+                    batch.isSelected(e.item.objectId)
+                      ? 'border-indigo-500 bg-indigo-500 text-white opacity-100'
+                      : selectMode
+                        ? 'border-slate-300 bg-white text-transparent opacity-100 hover:border-indigo-400 dark:border-white/30 dark:bg-white/[0.05]'
+                        : 'border-slate-300 bg-white text-transparent opacity-0 group-hover:opacity-100 hover:border-indigo-400 dark:border-white/30 dark:bg-white/[0.05]'
+                  "
+                  :title="batch.isSelected(e.item.objectId) ? '取消勾选' : '勾选以批量操作（Shift 连选）'"
+                  @click="handleToggleCheckbox(e.item.objectId, $event.shiftKey)"
+                >
+                  <i class="i-lucide-check h-3 w-3" />
+                </button>
                 <span
                   class="h-2 w-2 shrink-0 rounded-full"
                   :class="
@@ -974,21 +1106,23 @@ const activeTimerItem = computed(() =>
               <!-- Col 5: Schedule (Clickable Inline Reschedule Menu + Remote Plan Dates) -->
               <div class="flex w-[164px] shrink-0 flex-col gap-0.5" @click.stop>
                 <div class="flex items-center gap-1">
-                  <DropdownMenu :items="rowScheduleMenu(e)" align="start">
-                    <button
-                      type="button"
-                      class="truncate rounded-md px-1.5 py-0.5 font-mono text-[10.5px] transition-colors hover:ring-1 hover:ring-indigo-400/50 tabular-nums"
-                      :class="
-                        scheduleLabelOf(e).tone === 'indigo'
-                          ? 'bg-indigo-500/10 font-medium text-indigo-700 dark:text-indigo-300'
-                          : scheduleLabelOf(e).tone === 'amber'
-                            ? 'bg-amber-500/12 font-medium text-amber-700 dark:text-amber-300'
-                            : 'bg-slate-100 text-slate-500 hover:text-slate-800 dark:bg-white/[0.06] dark:text-slate-400'
-                      "
-                      title="点击快速改期（今天/明天/下周一/移出）"
-                    >
-                      {{ scheduleLabelOf(e).text }} ▾
-                    </button>
+                  <DropdownMenu :groups="rowScheduleMenu(e)" align="start">
+                    <template #trigger>
+                      <button
+                        type="button"
+                        class="truncate rounded-md px-1.5 py-0.5 font-mono text-[10.5px] transition-colors hover:ring-1 hover:ring-indigo-400/50 tabular-nums"
+                        :class="
+                          scheduleLabelOf(e).tone === 'indigo'
+                            ? 'bg-indigo-500/10 font-medium text-indigo-700 dark:text-indigo-300'
+                            : scheduleLabelOf(e).tone === 'amber'
+                              ? 'bg-amber-500/12 font-medium text-amber-700 dark:text-amber-300'
+                              : 'bg-slate-100 text-slate-500 hover:text-slate-800 dark:bg-white/[0.06] dark:text-slate-400'
+                        "
+                        title="点击快速改期（今天/明天/下周一/移出）"
+                      >
+                        {{ scheduleLabelOf(e).text }} ▾
+                      </button>
+                    </template>
                   </DropdownMenu>
 
                   <Tooltip v-if="!g.isTodayGroup" :content="`排入${targetDateLabel}`">
@@ -1033,35 +1167,16 @@ const activeTimerItem = computed(() =>
 
               <!-- Col 6: Time Log Direct Input + Stepper + Writeback -->
               <div class="flex w-[184px] shrink-0 items-center gap-1.5" @click.stop>
-                <div class="flex items-center rounded-md border border-slate-200/80 bg-slate-50/90 dark:border-white/[0.1] dark:bg-white/[0.04]">
-                  <button
-                    type="button"
-                    class="px-1.5 py-0.5 font-mono text-[11px] opacity-65 hover:text-indigo-600 hover:opacity-100"
-                    title="减 0.5h"
-                    @click="emit('log', { objectId: e.item.objectId, delta: -0.5 })"
-                  >
-                    -
-                  </button>
-                  <input
-                    :value="localHours(e.item.objectId)"
-                    type="number"
-                    step="0.5"
-                    min="0"
-                    max="12"
-                    class="h-6 w-11 bg-transparent text-center font-mono text-[11px] font-semibold outline-none tabular-nums"
-                    :class="localHours(e.item.objectId) > 0 ? 'text-indigo-600 dark:text-indigo-300' : 'opacity-55'"
-                    :title="`直接输入精确工时（0-12h 一位小数）；AITOP 已登 ${remoteHours(e.item)}h`"
-                    @change="onInlineHoursChange(e.item.objectId, ($event.target as HTMLInputElement).value)"
-                  />
-                  <button
-                    type="button"
-                    class="px-1.5 py-0.5 font-mono text-[11px] opacity-65 hover:text-indigo-600 hover:opacity-100"
-                    title="加 0.5h"
-                    @click="emit('log', { objectId: e.item.objectId, delta: 0.5 })"
-                  >
-                    +
-                  </button>
-                </div>
+                <HoursInput
+                  :model-value="localHours(e.item.objectId)"
+                  size="sm"
+                  :step="0.1"
+                  :max="12"
+                  :show-unit="false"
+                  :title="`直接输入精确工时（0-12h 一位小数，步长 0.1）；AITOP 已登 ${remoteHours(e.item)}h`"
+                  aria-label="当日工时"
+                  @update:model-value="(h) => emit('setLocalHours', { objectId: e.item.objectId, date: selectedDate, hours: h })"
+                />
 
                 <Tooltip
                   v-if="localHours(e.item.objectId) > 0 && localHours(e.item.objectId) !== remoteHours(e.item)"
@@ -1310,6 +1425,8 @@ const activeTimerItem = computed(() =>
     <!-- On-Demand Multi-Select Floating Batch Action Bar -->
     <BatchActionBar
       :count="batch.count.value"
+      :visible-count="visibleOrderedIds.length"
+      :all-visible-selected="allVisibleSelected"
       :selected-date="selectedDate"
       :today-str="todayStr"
       :tomorrow-str="tomorrowStr"
@@ -1317,24 +1434,11 @@ const activeTimerItem = computed(() =>
       :writable-count="batchWritableCount"
       :running="batchRunning"
       @clear="exitSelectMode"
-      @plan-date="
-        (date) => {
-          emit('batchPlanDate', { objectIds: batch.idsList.value, date });
-          exitSelectMode();
-        }
-      "
-      @unplan="
-        () => {
-          emit('batchUnplan', batch.idsList.value);
-          exitSelectMode();
-        }
-      "
-      @snooze="
-        (snooze) => {
-          emit('batchSnooze', { objectIds: batch.idsList.value, snooze });
-          exitSelectMode();
-        }
-      "
+      @select-all="selectAllVisible"
+      @invert="invertVisibleSelection"
+      @plan-date="(date) => emit('batchPlanDate', { objectIds: batch.idsList.value, date })"
+      @unplan="emit('batchUnplan', batch.idsList.value)"
+      @snooze="(snooze) => emit('batchSnooze', { objectIds: batch.idsList.value, snooze })"
       @transition="emit('batchTransition', batch.idsList.value)"
       @log="(delta) => emit('batchLog', { objectIds: batch.idsList.value, delta })"
       @write="emit('batchWrite', batch.idsList.value)"

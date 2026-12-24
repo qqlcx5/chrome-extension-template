@@ -145,7 +145,16 @@ async function send(url: string, method: 'GET' | 'POST' | 'PUT', body?: string):
     try {
       json = JSON.parse(text);
     } catch {
-      return { ok: false, status: res.status, error: `响应不是 JSON（HTTP ${res.status}，登录态可能已过期）` };
+      return {
+        ok: false,
+        status: res.status,
+        error: res.status === 401
+          ? 'AITOP 登录态已过期（HTTP 401），请打开或刷新任意 AITOP 页面后重试'
+          : `响应不是 JSON（HTTP ${res.status}，登录态可能已过期）`,
+      };
+    }
+    if (res.status === 401) {
+      return { ok: false, status: 401, json, error: 'AITOP 登录态已过期（HTTP 401），请打开或刷新任意 AITOP 页面后重试' };
     }
     return { ok: res.ok, status: res.status, json };
   } catch (err) {
@@ -333,6 +342,8 @@ export interface SaveManHoursInput {
 /** 登记工时：接口本身不校验日期与权限，规则由 writable.ts 在调用前拦 */
 export async function saveManHours(input: SaveManHoursInput): Promise<{ ok: boolean; error?: string }> {
   const settings = await loadSettings();
+  const normalizedHours =
+    input.hours === null ? null : Math.round(input.hours * 10) / 10;
   const res = await send(
     MAN_HOURS_RECORD_URL,
     'PUT',
@@ -340,7 +351,7 @@ export async function saveManHours(input: SaveManHoursInput): Promise<{ ok: bool
       itemId: input.objectId,
       itemTypeId: input.itemTypeId,
       workDate: input.workDate,
-      hours: input.hours,
+      hours: normalizedHours,
       workspaceKey: settings.workspaceKey,
     }),
   );
@@ -411,12 +422,15 @@ export interface UpdateItemFieldsInput {
   values: Record<string, number | string | string[]>;
 }
 
-/** 部分更新事项业务字段：与 AITOP 页面保存同一条 PUT，body 是 values（不是 fields） */
+/** 部分更新事项业务字段：与 AITOP 页面保存同一条 PUT，body 含 parseContext（来自 application-148-2051 实抓） */
 export async function updateItemFields(input: UpdateItemFieldsInput): Promise<{ ok: boolean; error?: string }> {
   const res = await send(
     itemUrl(input.objectId),
     'PUT',
-    JSON.stringify({ values: { ...input.values, __screen_type: 'view' } }),
+    JSON.stringify({
+      parseContext: { skipValidateOptionsFields: ['Affiliated_project'] },
+      values: { __screen_type: 'view', ...input.values },
+    }),
   );
   if (!res.ok) return { ok: false, error: errorOf(res) };
   const body = res.json as { code?: number; error?: string; message?: string } | undefined;

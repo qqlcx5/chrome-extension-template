@@ -8,6 +8,32 @@
 
 body {
   margin: 0;
+  font-size: 14px;
+}
+
+/* === 全局字号可读性下限（消除 9px-11px 微缩文字，覆盖所有子视图与弹窗） === */
+.qoder-shell [class*="text-[9px]"],
+.qoder-shell [class*="text-[9.5px]"],
+[role="dialog"] [class*="text-[9px]"],
+[role="dialog"] [class*="text-[9.5px]"] {
+  font-size: 11px !important;
+}
+
+.qoder-shell [class*="text-[10px]"],
+.qoder-shell [class*="text-[10.5px]"],
+[role="dialog"] [class*="text-[10px]"],
+[role="dialog"] [class*="text-[10.5px]"] {
+  font-size: 12px !important;
+}
+
+.qoder-shell [class*="text-[11px]"],
+[role="dialog"] [class*="text-[11px]"] {
+  font-size: 12.5px !important;
+}
+
+.qoder-shell [class*="text-[11.5px]"],
+[role="dialog"] [class*="text-[11.5px]"] {
+  font-size: 12.5px !important;
 }
 
 * {

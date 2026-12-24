@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import dayjs from 'dayjs';
 import DOMPurify from 'dompurify';
-import { Badge, Button, Empty, Input, Kbd, SegmentedControl, Select, Skeleton, Tooltip } from '@/components/ui';
+import { Badge, Button, Empty, HoursInput, Input, Kbd, SegmentedControl, Select, Skeleton, Tooltip } from '@/components/ui';
 import type { AitopItem, PlanEntry } from '@/types/aitop';
 import { entryActiveDays, entryEndDate, isClosed, isDefect, itemAgeDays } from '@/services/aitop/plan';
 import { remainingHours } from '@/services/aitop/goal';
@@ -95,6 +95,13 @@ const TAB_OPTIONS = computed(() => [
     icon: 'i-lucide-scale',
   },
 ]);
+
+function onTopHoursInput(raw: string) {
+  const num = Number(raw);
+  if (!Number.isFinite(num)) return;
+  const clamped = Math.max(0, Math.min(12, Math.round(num * 10) / 10));
+  emit('setLocalHours', { date: props.selectedDate, hours: clamped });
+}
 
 const reasonModel = computed({
   get: () => props.entry?.reason ?? '',
@@ -517,22 +524,15 @@ watch(
 
       <!-- Right: Time Log + Writeback + Utility Actions -->
       <div v-if="item" class="flex flex-wrap items-center gap-1.5">
-        <div class="flex items-center gap-1 rounded-lg border border-slate-200/80 bg-white px-1 py-0.5 dark:border-white/[0.1] dark:bg-white/[0.04]">
-          <span class="pl-1 font-mono text-[10px] opacity-55">{{ selectedDate.slice(5) }}</span>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            icon="i-lucide-minus"
-            class="!h-6 !w-6 !rounded-md"
-            @click="emit('log', -0.5)"
-          />
-          <span class="w-10 text-center font-mono text-xs font-bold tabular-nums">{{ localHours }}h</span>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            icon="i-lucide-plus"
-            class="!h-6 !w-6 !rounded-md"
-            @click="emit('log', 0.5)"
+        <div class="flex items-center gap-1.5">
+          <span class="font-mono text-[10px] opacity-55">{{ selectedDate.slice(5) }}</span>
+          <HoursInput
+            :model-value="localHours"
+            size="sm"
+            :step="0.1"
+            :max="12"
+            aria-label="当日工时（小时）"
+            @update:model-value="(h) => emit('setLocalHours', { date: selectedDate, hours: h })"
           />
         </div>
 
@@ -643,7 +643,7 @@ watch(
                   {{ item.defectType }}
                 </Badge>
               </div>
-              <h2 class="mt-2 text-base font-semibold leading-snug text-slate-900 dark:text-slate-100">
+              <h2 class="mt-2 text-[17px] font-semibold leading-snug text-slate-900 dark:text-slate-100">
                 {{ item.name || item.key }}
               </h2>
 
@@ -717,7 +717,7 @@ watch(
               </p>
               <div
                 v-else-if="safeDescriptionHtml"
-                class="rounded-xl border border-slate-200/80 bg-slate-50/50 px-4 py-3 text-xs leading-relaxed text-slate-700 dark:border-white/[0.08] dark:bg-white/[0.02] dark:text-slate-200 [&_img]:my-2 [&_img]:max-w-full [&_img]:cursor-zoom-in [&_img]:rounded-lg [&_img]:border [&_img]:border-slate-200/80 [&_p]:my-1"
+                class="rounded-xl border border-slate-200/80 bg-slate-50/50 px-4 py-3 text-[13.5px] leading-relaxed text-slate-700 dark:border-white/[0.08] dark:bg-white/[0.02] dark:text-slate-200 [&_img]:my-2 [&_img]:max-w-full [&_img]:cursor-zoom-in [&_img]:rounded-lg [&_img]:border [&_img]:border-slate-200/80 [&_p]:my-1"
                 @click="onDescriptionClick"
                 v-html="safeDescriptionHtml"
               />
@@ -818,52 +818,14 @@ watch(
               />
             </div>
 
-            <!-- Compact Note & Optional Handoff (Only expands SBAR box when content exists) -->
-            <div v-if="entry" class="space-y-2 border-t border-slate-200/70 pt-3.5 dark:border-white/[0.07]">
-              <div
-                v-if="entry.handoff && (entry.handoff.situation || entry.handoff.recommendation || entry.handoff.need)"
-                class="space-y-1 rounded-xl border border-amber-200/80 bg-amber-50/60 px-3.5 py-2.5 text-xs dark:border-amber-500/25 dark:bg-amber-500/10"
-              >
-                <div class="flex items-center justify-between">
-                  <span class="font-semibold text-amber-800 dark:text-amber-200">断点交接</span>
-                  <button
-                    type="button"
-                    class="text-[11px] text-amber-700 hover:underline dark:text-amber-300"
-                    @click="emit('handoff')"
-                  >
-                    编辑
-                  </button>
-                </div>
-                <p v-if="entry.handoff.situation"><span class="font-medium opacity-65">现状：</span>{{ entry.handoff.situation }}</p>
-                <p v-if="entry.handoff.recommendation"><span class="font-medium opacity-65">回来先做：</span>{{ entry.handoff.recommendation }}</p>
-                <p v-if="entry.handoff.need"><span class="font-medium opacity-65">需要协调：</span>{{ entry.handoff.need }}</p>
-              </div>
-              <div
-                v-else-if="entry.nextStep"
-                class="flex items-center justify-between gap-2 rounded-xl border border-amber-200/80 bg-amber-50/60 px-3 py-2 text-xs text-amber-800 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-200"
-              >
-                <span class="truncate">回来先做：{{ entry.nextStep }}</span>
-                <button type="button" class="shrink-0 text-[11px] hover:underline" @click="emit('handoff')">完善交接</button>
-              </div>
-
-              <div class="flex items-center gap-2">
-                <Input
-                  v-model="reasonModel"
-                  class="flex-1 !h-8 !text-xs"
-                  placeholder="记录推进备注或估时理由…"
-                  clearable
-                />
-                <Button
-                  v-if="!entry.handoff && !entry.nextStep"
-                  variant="ghost"
-                  size="sm"
-                  icon="i-lucide-bookmark-plus"
-                  class="shrink-0 !h-8 !px-2 !text-[11px] opacity-70 hover:opacity-100"
-                  @click="emit('handoff')"
-                >
-                  记断点
-                </Button>
-              </div>
+            <!-- Compact Progress Note (breakpoint / handoff removed) -->
+            <div v-if="entry" class="border-t border-slate-200/70 pt-3.5 dark:border-white/[0.07]">
+              <Input
+                v-model="reasonModel"
+                class="w-full !h-8 !text-xs"
+                placeholder="记录推进备注或估时理由…"
+                clearable
+              />
             </div>
 
             <!-- AITOP Comments Timeline (Always Visible) -->
@@ -930,14 +892,15 @@ watch(
                     </Tooltip>
                   </template>
                   <template v-else>
-                    <Input
+                    <HoursInput
                       v-model="planHoursInput"
-                      type="number"
-                      step="0.5"
-                      min="0"
-                      placeholder="小时"
-                      class="!h-6 !w-20 !px-1.5 !text-[11px]"
-                      @keydown.enter="submitPlanHours"
+                      size="sm"
+                      :step="0.1"
+                      :min="0"
+                      :max="240"
+                      :show-steppers="false"
+                      aria-label="计划用时"
+                      @commit="submitPlanHours"
                     />
                     <Button
                       variant="primary"

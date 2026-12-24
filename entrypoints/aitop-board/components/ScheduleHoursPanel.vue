@@ -1,7 +1,7 @@
 <script lang="ts" setup>
 import { computed, ref, watch } from 'vue';
 import dayjs from 'dayjs';
-import { Badge, Button, Progress, Tooltip } from '@/components/ui';
+import { Badge, Button, DatePicker, DateRangePicker, HoursInput, Progress, Tooltip } from '@/components/ui';
 import type { AitopItem } from '@/types/aitop';
 import { isClosed, isDefect } from '@/services/aitop/plan';
 import type { WriteCheck } from '@/services/aitop/writable';
@@ -38,7 +38,7 @@ const emit = defineEmits<{
 // === 1. Plan & Actual Dates Editor ===
 const draftPlanStart = ref('');
 const draftPlanEnd = ref('');
-const draftPlanHours = ref('');
+const draftPlanHours = ref<string | number>('');
 const draftActualStart = ref('');
 const draftActualEnd = ref('');
 const confirmingClearDate = ref<string | null>(null);
@@ -75,47 +75,27 @@ watch(
 );
 
 const datesDirty = computed(() => {
-  const curPlanH = props.item.planHours != null ? String(props.item.planHours) : '';
   return (
-    draftPlanStart.value !== (props.item.planStart ?? '') ||
-    draftPlanEnd.value !== (props.item.planEnd ?? '') ||
-    draftPlanHours.value.trim() !== curPlanH ||
     draftActualStart.value !== (props.item.actualStart ?? '') ||
     draftActualEnd.value !== (props.item.actualEnd ?? '')
   );
 });
 
 function submitDates() {
-  const curPlanH = props.item.planHours != null ? String(props.item.planHours) : '';
   const payload: {
-    planStart?: string;
-    planEnd?: string;
-    planHours?: number | null;
     actualStart?: string;
     actualEnd?: string;
   } = {};
 
-  if (draftPlanStart.value !== (props.item.planStart ?? '')) {
-    payload.planStart = draftPlanStart.value;
-  }
-  const safeEnd =
-    draftPlanEnd.value && draftPlanStart.value && draftPlanEnd.value < draftPlanStart.value
-      ? draftPlanStart.value
-      : draftPlanEnd.value;
-  if (safeEnd !== (props.item.planEnd ?? '')) {
-    payload.planEnd = safeEnd;
-  }
-  if (draftPlanHours.value.trim() !== curPlanH) {
-    const parsedH = draftPlanHours.value.trim() === '' ? null : Number(draftPlanHours.value.trim());
-    if (parsedH === null || Number.isFinite(parsedH)) {
-      payload.planHours = parsedH;
-    }
-  }
+  const safeActualEnd =
+    draftActualEnd.value && draftActualStart.value && draftActualEnd.value < draftActualStart.value
+      ? draftActualStart.value
+      : draftActualEnd.value;
   if (draftActualStart.value !== (props.item.actualStart ?? '')) {
     payload.actualStart = draftActualStart.value;
   }
-  if (draftActualEnd.value !== (props.item.actualEnd ?? '')) {
-    payload.actualEnd = draftActualEnd.value;
+  if (safeActualEnd !== (props.item.actualEnd ?? '')) {
+    payload.actualEnd = safeActualEnd;
   }
 
   if (Object.keys(payload).length === 0) return;
@@ -248,75 +228,56 @@ function submitExtraDate() {
         </div>
       </div>
 
-      <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+      <div class="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <div>
-          <label class="mb-1 block text-[10.5px] opacity-60">计划开始</label>
-          <input
-            v-model="draftPlanStart"
-            type="date"
-            class="h-7 w-full rounded-lg border border-slate-200/90 bg-slate-50/70 px-2 font-mono text-[11px] outline-none focus:border-indigo-500 dark:border-white/15 dark:bg-white/[0.04]"
-          />
+          <label class="mb-1 flex items-center gap-1.5 text-[10.5px] opacity-60">
+            <span>计划起止日期</span>
+            <span class="rounded bg-slate-200/70 px-1 py-0 text-[9.5px] dark:bg-white/10">只读</span>
+          </label>
+          <div class="flex h-7 items-center gap-1.5 rounded-lg border border-slate-200/70 bg-slate-100/70 px-2.5 font-mono text-[11px] text-slate-600 tabular-nums dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-slate-300">
+            <i class="i-lucide-calendar h-3 w-3 shrink-0 opacity-50" />
+            <span class="truncate">
+              {{ item.planStart || item.planEnd ? `${item.planStart || '-'} → ${item.planEnd || '-'}` : '未设置' }}
+            </span>
+          </div>
         </div>
         <div>
-          <label class="mb-1 block text-[10.5px] opacity-60">计划完成</label>
-          <input
-            v-model="draftPlanEnd"
-            type="date"
-            class="h-7 w-full rounded-lg border border-slate-200/90 bg-slate-50/70 px-2 font-mono text-[11px] outline-none focus:border-indigo-500 dark:border-white/15 dark:bg-white/[0.04]"
-          />
-        </div>
-        <div>
-          <label class="mb-1 block text-[10.5px] opacity-60">计划用时 (h)</label>
-          <input
-            v-model="draftPlanHours"
-            type="number"
-            step="0.5"
-            min="0"
-            max="240"
-            :disabled="isDefect(item)"
-            placeholder="小时"
-            class="h-7 w-full rounded-lg border border-slate-200/90 bg-slate-50/70 px-2 font-mono text-[11px] outline-none focus:border-indigo-500 disabled:opacity-50 dark:border-white/15 dark:bg-white/[0.04]"
-          />
+          <label class="mb-1 flex items-center gap-1.5 text-[10.5px] opacity-60">
+            <span>计划用时 (h)</span>
+            <span class="rounded bg-slate-200/70 px-1 py-0 text-[9.5px] dark:bg-white/10">只读</span>
+          </label>
+          <div class="flex h-7 items-center rounded-lg border border-slate-200/70 bg-slate-100/70 px-2.5 font-mono text-[11px] text-slate-600 tabular-nums dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-slate-300">
+            {{ item.planHours != null ? `${item.planHours} h` : '-' }}
+          </div>
         </div>
       </div>
 
-      <div class="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-        <div>
-          <label class="mb-1 flex items-center justify-between text-[10.5px] opacity-60">
-            <span>实际开始时间</span>
-            <button
-              v-if="!draftActualStart"
-              type="button"
-              class="text-[10px] text-indigo-600 hover:underline dark:text-indigo-300"
-              @click="draftActualStart = todayStr"
-            >
-              填今天
-            </button>
-          </label>
-          <input
-            v-model="draftActualStart"
-            type="date"
-            class="h-7 w-full rounded-lg border border-slate-200/90 bg-slate-50/70 px-2 font-mono text-[11px] outline-none focus:border-indigo-500 dark:border-white/15 dark:bg-white/[0.04]"
-          />
-        </div>
-        <div>
-          <label class="mb-1 flex items-center justify-between text-[10.5px] opacity-60">
-            <span>实际完成时间</span>
-            <button
-              v-if="!draftActualEnd"
-              type="button"
-              class="text-[10px] text-indigo-600 hover:underline dark:text-indigo-300"
-              @click="draftActualEnd = todayStr"
-            >
-              填今天
-            </button>
-          </label>
-          <input
-            v-model="draftActualEnd"
-            type="date"
-            class="h-7 w-full rounded-lg border border-slate-200/90 bg-slate-50/70 px-2 font-mono text-[11px] outline-none focus:border-indigo-500 dark:border-white/15 dark:bg-white/[0.04]"
-          />
-        </div>
+      <div class="mt-2">
+        <label class="mb-1 flex items-center justify-between text-[10.5px] opacity-60">
+          <span>实际起止日期</span>
+          <button
+            v-if="!draftActualStart && !draftActualEnd"
+            type="button"
+            class="text-[10px] text-indigo-600 hover:underline dark:text-indigo-300"
+            @click="
+              draftActualStart = todayStr;
+              draftActualEnd = todayStr;
+            "
+          >
+            填今天
+          </button>
+        </label>
+        <DateRangePicker
+          :model-value="draftActualStart || draftActualEnd ? [draftActualStart, draftActualEnd] : null"
+          start-placeholder="实际开始"
+          end-placeholder="实际完成"
+          @update:model-value="
+            (v) => {
+              draftActualStart = v?.[0] ?? '';
+              draftActualEnd = v?.[1] ?? '';
+            }
+          "
+        />
       </div>
     </div>
 
@@ -375,19 +336,20 @@ function submitExtraDate() {
         v-if="showAddRow"
         class="mb-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-indigo-200/80 bg-indigo-50/45 p-2 dark:border-indigo-500/30 dark:bg-indigo-500/10"
       >
-        <input
+        <DatePicker
           v-model="extraDate"
-          type="date"
           :max="todayStr"
-          class="h-7 rounded-md border border-slate-200 bg-white px-2 font-mono text-[11px] outline-none focus:border-indigo-500 dark:border-white/15 dark:bg-[#171336]"
+          :clearable="false"
+          class="!w-[144px]"
         />
-        <input
+        <HoursInput
           v-model="extraHours"
-          type="number"
-          step="0.5"
-          min="0.1"
-          max="12"
-          class="h-7 w-20 rounded-md border border-slate-200 bg-white px-2 font-mono text-[11px] outline-none focus:border-indigo-500 dark:border-white/15 dark:bg-[#171336]"
+          size="sm"
+          :step="0.1"
+          :min="0.1"
+          :max="12"
+          :show-unit="false"
+          aria-label="补录工时"
         />
         <span class="text-[11px] opacity-65">小时</span>
         <Button variant="primary" size="sm" class="ml-auto !h-7 !px-2.5 !text-[11px]" @click="submitExtraDate">
@@ -411,36 +373,37 @@ function submitExtraDate() {
             </span>
           </div>
 
-          <div class="flex items-center gap-1.5">
-            <div class="flex items-center rounded-md border border-slate-200/80 bg-slate-50/90 dark:border-white/[0.1] dark:bg-white/[0.04]">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <!-- Quick Hour Presets -->
+            <div class="hidden items-center gap-0.5 sm:flex">
               <button
+                v-for="preset in [0.5, 1, 2, 4]"
+                :key="preset"
                 type="button"
-                class="px-1.5 py-0.5 font-mono text-[11px] opacity-65 hover:text-indigo-600 hover:opacity-100 disabled:opacity-30"
                 :disabled="row.isFuture"
-                @click="stepHours(row.date, row.effective, -0.5)"
+                class="rounded px-1.5 py-0.5 font-mono text-[10.5px] transition-colors disabled:opacity-30"
+                :class="
+                  row.effective === preset
+                    ? 'bg-indigo-500 font-semibold text-white'
+                    : 'bg-slate-100 text-slate-600 hover:bg-indigo-500/12 hover:text-indigo-700 dark:bg-white/[0.06] dark:text-slate-300'
+                "
+                @click="onHoursInput(row.date, String(preset))"
               >
-                -
-              </button>
-              <input
-                :value="row.effective"
-                type="number"
-                step="0.5"
-                min="0"
-                max="12"
-                :disabled="row.isFuture"
-                class="h-6 w-12 bg-transparent text-center font-mono text-[11.5px] font-semibold outline-none tabular-nums disabled:opacity-50"
-                @change="onHoursInput(row.date, ($event.target as HTMLInputElement).value)"
-              />
-              <button
-                type="button"
-                class="px-1.5 py-0.5 font-mono text-[11px] opacity-65 hover:text-indigo-600 hover:opacity-100 disabled:opacity-30"
-                :disabled="row.isFuture"
-                @click="stepHours(row.date, row.effective, 0.5)"
-              >
-                +
+                {{ preset }}
               </button>
             </div>
-            <span class="text-[10.5px] opacity-55">h</span>
+
+            <!-- Global HoursInput (0.1 precision) -->
+            <HoursInput
+              :model-value="row.effective"
+              size="sm"
+              :step="0.1"
+              :min="0"
+              :max="12"
+              :disabled="row.isFuture"
+              aria-label="当日工时"
+              @update:model-value="(h) => emit('setLocalHours', { date: row.date, hours: h })"
+            />
 
             <Button
               v-if="statusBlocked && row.effective > 0 && row.effective !== row.remote"

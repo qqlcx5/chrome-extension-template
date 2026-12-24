@@ -175,7 +175,7 @@ const wipCap = computed(() => RULES.wipTask + RULES.wipDefect);
         class="shrink-0 whitespace-nowrap !h-6 !rounded-md !bg-amber-500/12 !px-2 !text-[11px] !text-amber-700 tabular-nums hover:!bg-amber-500/20 dark:!text-amber-300"
         @click="emit('filterBlocked')"
       >
-        {{ blockedCount }} 待扭转
+        {{ blockedCount }} 待流转
       </Button>
 
       <Button
@@ -186,7 +186,7 @@ const wipCap = computed(() => RULES.wipTask + RULES.wipDefect);
         class="shrink-0 whitespace-nowrap !h-6 !rounded-md !bg-amber-500/12 !px-2 !text-[11px] !text-amber-700 tabular-nums hover:!bg-amber-500/20 dark:!text-amber-300"
         @click="emit('filterBumped')"
       >
-        {{ bumped.length }} 被顶待恢复
+        {{ bumped.length }} 已抢占待排
       </Button>
 
       <Button
