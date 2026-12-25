@@ -7,7 +7,7 @@ import { remainingHours } from '@/services/aitop/goal';
 import { entryEndDate, isClosed, isDefect } from '@/services/aitop/plan';
 import { isStatusBlocked } from '@/services/aitop/writable';
 
-type BlueprintMode = 'storymap' | 'pipeline';
+type BlueprintMode = 'storymap' | 'pipeline' | 'matrix' | 'roadmap';
 type HorizonKey = 'all' | 'thisWeek' | 'nextWeek' | 'unplanned' | 'done';
 
 interface BlueprintCard {
@@ -61,6 +61,8 @@ const query = ref('');
 const MODE_OPTIONS = [
   { value: 'storymap', label: '主题泳道蓝图', icon: 'i-lucide-map' },
   { value: 'pipeline', label: '四阶推进流水线', icon: 'i-lucide-kanban' },
+  { value: 'matrix', label: '主题矩阵', icon: 'i-lucide-grid-3x3' },
+  { value: 'roadmap', label: '时间轴路线', icon: 'i-lucide-gantt-chart' },
 ];
 
 // 计算本周五/周日与下周一/下周日
@@ -279,6 +281,61 @@ function planLaneUnplanned(lane: ThemeSwimlane, targetDate: string, label: strin
   const ids = lane.unplanned.slice(0, 6).map((c) => c.item.objectId);
   if (!ids.length) return;
   emit('batchPlanTo', { objectIds: ids, date: targetDate, label: `${lane.theme} (${ids.length}条) → ${label}` });
+}
+
+// === 视角 3：主题 × 周期热力矩阵 ===
+function matrixCellClass(count: number, tone: 'indigo' | 'amber' | 'slate' | 'emerald'): string {
+  if (count <= 0) return 'opacity-35';
+  if (tone === 'indigo') {
+    return count >= 4
+      ? 'bg-indigo-500/20 text-indigo-800 dark:bg-indigo-500/25 dark:text-indigo-200 font-semibold'
+      : 'bg-indigo-500/10 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300';
+  }
+  if (tone === 'amber') {
+    return count >= 4
+      ? 'bg-amber-500/20 text-amber-800 dark:bg-amber-500/25 dark:text-amber-200 font-semibold'
+      : 'bg-amber-500/10 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300';
+  }
+  if (tone === 'emerald') {
+    return count >= 4
+      ? 'bg-emerald-500/20 text-emerald-800 dark:bg-emerald-500/25 dark:text-emerald-200 font-semibold'
+      : 'bg-emerald-500/10 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300';
+  }
+  return count >= 4
+    ? 'bg-slate-200/80 text-slate-800 dark:bg-white/[0.12] dark:text-slate-100 font-semibold'
+    : 'bg-slate-100/80 text-slate-700 dark:bg-white/[0.06] dark:text-slate-300';
+}
+
+// === 视角 4：时间轴路线图（按 14 天日程桶映射条形跨度） ===
+const roadmapDays = computed(() => {
+  const start = dayjs(weekBounds.value.thisWeekStart);
+  return Array.from({ length: 14 }, (_, i) => {
+    const d = start.add(i, 'day');
+    return {
+      date: d.format('YYYY-MM-DD'),
+      label: d.format('MM/DD'),
+      weekday: ['日', '一', '二', '三', '四', '五', '六'][d.day()],
+      isWeekend: d.day() === 0 || d.day() === 6,
+      isToday: d.format('YYYY-MM-DD') === props.todayStr,
+    };
+  });
+});
+
+function roadmapBarStyle(card: BlueprintCard): { left: string; width: string } | null {
+  if (!card.entry || card.closed) return null;
+  const start = dayjs(weekBounds.value.thisWeekStart);
+  const end = start.add(13, 'day');
+  const s = dayjs(card.entry.date);
+  const e = dayjs(entryEndDate(card.entry));
+  if (e.isBefore(start, 'day') || s.isAfter(end, 'day')) return null;
+  const clampedStart = s.isBefore(start, 'day') ? start : s;
+  const clampedEnd = e.isAfter(end, 'day') ? end : e;
+  const leftIdx = clampedStart.diff(start, 'day');
+  const span = Math.max(1, clampedEnd.diff(clampedStart, 'day') + 1);
+  return {
+    left: `${(leftIdx / 14) * 100}%`,
+    width: `${(span / 14) * 100}%`,
+  };
 }
 </script>
 
@@ -693,7 +750,7 @@ function planLaneUnplanned(lane: ThemeSwimlane, targetDate: string, label: strin
       </div>
 
       <!-- MODE 2: 4-Stage Pipeline Flow Board -->
-      <div v-else class="grid h-full min-h-[480px] grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+      <div v-else-if="mode === 'pipeline'" class="grid h-full min-h-[480px] grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
         <section
           v-for="col in pipelineColumns"
           :key="col.key"
@@ -760,6 +817,185 @@ function planLaneUnplanned(lane: ThemeSwimlane, targetDate: string, label: strin
             </p>
           </div>
         </section>
+      </div>
+
+      <!-- MODE 3: Theme × Horizon Heat Matrix -->
+      <div
+        v-else-if="mode === 'matrix'"
+        class="overflow-x-auto rounded-2xl border border-slate-200/80 bg-white/95 shadow-xs dark:border-white/[0.08] dark:bg-[#14112d]/95"
+      >
+        <table class="w-full min-w-[760px] border-collapse text-xs">
+          <thead>
+            <tr class="border-b border-slate-200/80 bg-slate-50/90 text-[11px] font-semibold text-slate-600 dark:border-white/[0.07] dark:bg-white/[0.03] dark:text-slate-300">
+              <th class="px-4 py-2.5 text-left">主题工作流</th>
+              <th class="px-3 py-2.5 text-center">待规划</th>
+              <th class="px-3 py-2.5 text-center">本周主攻</th>
+              <th class="px-3 py-2.5 text-center">下周衔接</th>
+              <th class="px-3 py-2.5 text-center">已收尾</th>
+              <th class="px-3 py-2.5 text-right">剩余工时</th>
+              <th class="w-[150px] px-3 py-2.5 text-left">交付进度</th>
+              <th class="px-4 py-2.5 text-right">快捷动作</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-200/60 dark:divide-white/[0.05]">
+            <tr
+              v-for="lane in swimlanes"
+              :key="lane.theme"
+              class="transition-colors hover:bg-slate-50/70 dark:hover:bg-white/[0.02]"
+            >
+              <td class="px-4 py-2.5">
+                <div class="font-semibold text-slate-900 dark:text-slate-100">{{ lane.theme }}</div>
+                <div class="mt-0.5 text-[10px] opacity-55">共 {{ lane.totalCount }} 条</div>
+              </td>
+              <td class="px-2 py-2 text-center">
+                <span class="inline-flex min-w-[72px] flex-col items-center rounded-lg px-2 py-1 font-mono text-[10px] tabular-nums" :class="matrixCellClass(lane.unplanned.length, 'slate')">
+                  <span>{{ lane.unplanned.length }} 条</span>
+                  <span class="opacity-75">{{ sumHours(lane.unplanned) }}h</span>
+                </span>
+              </td>
+              <td class="px-2 py-2 text-center">
+                <span class="inline-flex min-w-[72px] flex-col items-center rounded-lg px-2 py-1 font-mono text-[10px] tabular-nums" :class="matrixCellClass(lane.thisWeek.length, 'indigo')">
+                  <span>{{ lane.thisWeek.length }} 条</span>
+                  <span class="opacity-75">{{ sumHours(lane.thisWeek) }}h</span>
+                </span>
+              </td>
+              <td class="px-2 py-2 text-center">
+                <span class="inline-flex min-w-[72px] flex-col items-center rounded-lg px-2 py-1 font-mono text-[10px] tabular-nums" :class="matrixCellClass(lane.nextWeek.length, 'amber')">
+                  <span>{{ lane.nextWeek.length }} 条</span>
+                  <span class="opacity-75">{{ sumHours(lane.nextWeek) }}h</span>
+                </span>
+              </td>
+              <td class="px-2 py-2 text-center">
+                <span class="inline-flex min-w-[72px] flex-col items-center rounded-lg px-2 py-1 font-mono text-[10px] tabular-nums" :class="matrixCellClass(lane.done.length, 'emerald')">
+                  <span>{{ lane.done.length }} 条</span>
+                  <span class="opacity-75">{{ sumHours(lane.done) }}h</span>
+                </span>
+              </td>
+              <td class="px-3 py-2.5 text-right font-mono font-semibold tabular-nums">
+                {{ lane.openHours }}h
+              </td>
+              <td class="px-3 py-2.5">
+                <div class="flex items-center gap-2">
+                  <Progress :model-value="lane.progressPct" class="!h-1.5 flex-1" />
+                  <span class="w-9 text-right font-mono text-[10px] opacity-65 tabular-nums">{{ lane.progressPct }}%</span>
+                </div>
+              </td>
+              <td class="px-4 py-2.5 text-right">
+                <div class="flex justify-end gap-1">
+                  <Button
+                    v-if="lane.unplanned.length"
+                    variant="secondary"
+                    size="sm"
+                    class="!h-6 !px-2 !text-[10px]"
+                    @click="planLaneUnplanned(lane, todayStr, '本周')"
+                  >
+                    排本周
+                  </Button>
+                  <Button
+                    v-if="lane.unplanned.length"
+                    variant="ghost"
+                    size="sm"
+                    class="!h-6 !px-2 !text-[10px]"
+                    @click="planLaneUnplanned(lane, weekBounds.nextWeekStart, '下周')"
+                  >
+                    排下周
+                  </Button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- MODE 4: 14-Day Timeline Roadmap -->
+      <div
+        v-else
+        class="overflow-x-auto rounded-2xl border border-slate-200/80 bg-white/95 shadow-xs dark:border-white/[0.08] dark:bg-[#14112d]/95"
+      >
+        <div class="min-w-[900px]">
+          <div class="grid grid-cols-[200px_1fr] border-b border-slate-200/80 bg-slate-50/90 dark:border-white/[0.07] dark:bg-white/[0.03]">
+            <div class="px-4 py-2 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+              主题 / 事项（近两周排期跨度）
+            </div>
+            <div class="grid grid-cols-14">
+              <div
+                v-for="d in roadmapDays"
+                :key="d.date"
+                class="border-l border-slate-200/50 py-1.5 text-center font-mono text-[10px] dark:border-white/[0.05]"
+                :class="
+                  d.isToday
+                    ? 'bg-indigo-500/12 font-bold text-indigo-700 dark:text-indigo-300'
+                    : d.isWeekend
+                      ? 'bg-slate-100/70 opacity-50 dark:bg-white/[0.02]'
+                      : 'opacity-70'
+                "
+              >
+                <div>{{ d.label }}</div>
+                <div class="text-[9px]">周{{ d.weekday }}</div>
+              </div>
+            </div>
+          </div>
+
+          <div v-for="lane in swimlanes" :key="lane.theme" class="border-b border-slate-200/60 last:border-b-0 dark:border-white/[0.05]">
+            <div class="flex items-center justify-between bg-slate-50/50 px-4 py-1.5 text-[11px] font-semibold dark:bg-white/[0.02]">
+              <span>{{ lane.theme }}</span>
+              <span class="font-mono text-[10px] opacity-55 tabular-nums">
+                在办 {{ lane.totalCount - lane.doneCount }} 条 · 剩 {{ lane.openHours }}h
+              </span>
+            </div>
+            <div
+              v-for="c in [...lane.thisWeek, ...lane.nextWeek, ...lane.unplanned.slice(0, 3)]"
+              :key="c.item.objectId"
+              class="grid grid-cols-[200px_1fr] items-center border-t border-slate-100/80 hover:bg-slate-50/60 dark:border-white/[0.04] dark:hover:bg-white/[0.02]"
+            >
+              <div class="flex min-w-0 items-center gap-1.5 px-4 py-2">
+                <i
+                  class="h-2 w-2 shrink-0 rounded-full"
+                  :class="c.defect ? 'bg-rose-500' : c.blocked ? 'bg-amber-500' : c.entry ? 'bg-indigo-500' : 'bg-slate-300'"
+                />
+                <button
+                  type="button"
+                  class="truncate text-left text-xs hover:text-indigo-600 dark:hover:text-indigo-300"
+                  @click="emit('openInWorkspace', c.item.objectId)"
+                >
+                  {{ c.item.name || c.item.key }}
+                </button>
+              </div>
+              <div class="relative h-8 border-l border-slate-200/50 dark:border-white/[0.05]">
+                <div class="pointer-events-none absolute inset-0 grid grid-cols-14">
+                  <div
+                    v-for="d in roadmapDays"
+                    :key="d.date"
+                    class="border-l border-slate-100/70 first:border-l-0 dark:border-white/[0.03]"
+                    :class="d.isToday ? 'bg-indigo-500/[0.06]' : d.isWeekend ? 'bg-slate-100/40 dark:bg-white/[0.015]' : ''"
+                  />
+                </div>
+                <Tooltip v-if="roadmapBarStyle(c)" :content="`${c.item.key} · ${c.entry?.date} ~ ${entryEndDate(c.entry!)} · ${c.hours}h`">
+                  <button
+                    type="button"
+                    class="absolute top-1.5 flex h-5 items-center gap-1 overflow-hidden rounded-md px-2 font-mono text-[10px] font-medium text-white shadow-xs transition-opacity hover:opacity-90"
+                    :class="c.defect ? 'bg-rose-500' : c.blocked ? 'bg-amber-500' : 'bg-indigo-500'"
+                    :style="roadmapBarStyle(c)!"
+                    @click="emit('openInWorkspace', c.item.objectId)"
+                  >
+                    <span class="truncate">{{ c.item.key }}</span>
+                    <span class="shrink-0 opacity-85">{{ c.hours }}h</span>
+                  </button>
+                </Tooltip>
+                <div v-else class="flex h-full items-center px-3 text-[10px] text-slate-400">
+                  <span>未排进近两周</span>
+                  <button
+                    type="button"
+                    class="ml-2 rounded bg-indigo-500/12 px-1.5 py-0.5 text-[10px] font-medium text-indigo-600 hover:bg-indigo-500/20 dark:text-indigo-300"
+                    @click="emit('planTo', { objectId: c.item.objectId, date: todayStr })"
+                  >
+                    排今天
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </div>

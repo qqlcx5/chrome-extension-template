@@ -91,9 +91,16 @@ export function useBoardActions(deps: {
     }),
   );
 
-  const gapCount = computed(() => reconcileRows.value.filter((r) => r.gap > 0).length);
+  const activeGapRows = computed(() =>
+    reconcileRows.value.filter((r) => {
+      if (r.gap <= 0) return false;
+      const item = deps.byId.value.get(r.objectId);
+      return !item || !isClosed(item);
+    }),
+  );
+  const gapCount = computed(() => activeGapRows.value.length);
   const totalGapHours = computed(
-    () => Math.round(reconcileRows.value.filter((r) => r.gap > 0).reduce((s, r) => s + r.gap, 0) * 10) / 10,
+    () => Math.round(activeGapRows.value.reduce((s, r) => s + r.gap, 0) * 10) / 10,
   );
 
   const pendingText = computed(() =>

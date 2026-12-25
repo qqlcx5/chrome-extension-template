@@ -14,7 +14,7 @@ import {
   Tooltip,
 } from '@/components/ui';
 import type { AitopItem } from '@/types/aitop';
-import { isDefect, itemLoggedOn, type DayLoad } from '@/services/aitop/plan';
+import { isClosed, isDefect, itemLoggedOn, type DayLoad } from '@/services/aitop/plan';
 import { isStatusBlocked, requiredStatus, type ReconcileItem } from '@/services/aitop/writable';
 import { GIT_TODAY_CMD, parseCommitMatches } from '../utils/exportText';
 
@@ -82,8 +82,20 @@ const TAB_OPTIONS = computed(() => [
 
 const itemById = computed(() => new Map(props.allItems.map((i) => [i.objectId, i])));
 
-// 3 Root-Cause Buckets (Stripe Reconciliation Workbench Pattern)
-const gapRows = computed(() => props.reconcileRows.filter((r) => r.gap > 0));
+// 3 Root-Cause Buckets + Separate Closed-Item Residual Drafts
+const allGapRows = computed(() => props.reconcileRows.filter((r) => r.gap > 0));
+const closedDraftRows = computed(() =>
+  allGapRows.value.filter((r) => {
+    const item = itemById.value.get(r.objectId);
+    return Boolean(item && isClosed(item));
+  }),
+);
+const gapRows = computed(() =>
+  allGapRows.value.filter((r) => {
+    const item = itemById.value.get(r.objectId);
+    return !item || !isClosed(item);
+  }),
+);
 const totalGap = computed(() => Math.round(gapRows.value.reduce((s, r) => s + r.gap, 0) * 10) / 10);
 
 const readyRows = computed(() => gapRows.value.filter((r) => r.check.ok));
@@ -98,6 +110,12 @@ const otherBlockedRows = computed(() => {
   const statusIds = new Set(statusBlockedRows.value.map((r) => `${r.date}-${r.objectId}`));
   return gapRows.value.filter((r) => !r.check.ok && !statusIds.has(`${r.date}-${r.objectId}`));
 });
+
+function clearAllClosedDrafts() {
+  for (const row of closedDraftRows.value) {
+    emit('dismissRow', row);
+  }
+}
 
 const unloggedToday = computed(() =>
   props.todayItems.filter(
@@ -323,6 +341,44 @@ async function copyGitCmd() {
                   </Tooltip>
                   <Button variant="ghost" size="sm" class="!h-6 !px-2 !text-[10px]" @click="emit('dismissRow', row)">
                     忽略差额
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Bucket C2: Closed / Resolved Residual Local Drafts (never reopen automatically) -->
+          <section
+            v-if="closedDraftRows.length > 0"
+            class="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 dark:border-white/[0.08] dark:bg-white/[0.02]"
+          >
+            <div class="mb-2 flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                <i class="i-lucide-archive h-4 w-4 text-slate-400" />
+                <span>已完结事项残留草稿 ({{ closedDraftRows.length }} 条 · 不会自动重开)</span>
+              </div>
+              <Button variant="ghost" size="sm" class="!h-6 !px-2 !text-[10px]" @click="clearAllClosedDrafts">
+                一键清理残留
+              </Button>
+            </div>
+            <div class="space-y-1">
+              <div
+                v-for="row in closedDraftRows"
+                :key="`${row.date}-${row.objectId}`"
+                class="flex items-center justify-between gap-3 rounded-lg border border-slate-200/60 bg-white/80 px-3 py-1.5 text-[11px] dark:border-white/[0.06] dark:bg-[#171336]/70"
+              >
+                <div class="min-w-0 flex-1 truncate">
+                  <span class="mr-2 font-mono text-[10px] text-slate-400">{{ row.date }}</span>
+                  <span class="mr-2 font-mono font-semibold">{{ row.key }}</span>
+                  <span class="mr-2 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-500 dark:bg-white/[0.08] dark:text-slate-300">
+                    {{ itemById.get(row.objectId)?.status }}
+                  </span>
+                  <span class="text-slate-500 dark:text-slate-400">{{ row.name }}</span>
+                </div>
+                <div class="flex shrink-0 items-center gap-1.5">
+                  <span class="font-mono text-[10px] text-slate-400">+{{ row.gap }}h</span>
+                  <Button variant="ghost" size="sm" class="!h-5 !px-1.5 !text-[10px]" @click="emit('dismissRow', row)">
+                    清理
                   </Button>
                 </div>
               </div>

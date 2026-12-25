@@ -94,23 +94,12 @@ export function useAitopData(
   }
 
   /**
-   * 按 workDate 合并单条事项的工时明细：
-   * - 最新拉取到的同日期记录替换旧值；
-   * - 保留旧缓存中已有的历史日期记录，避免偶发空响应或截断导致历史工时丢失。
+   * 远端回读成功时以远端最新工时明细为准（含空数组，避免旧缓存永久残留导致各模块状态漂移）；
+   * 仅在单条请求失败（objectId 不在 manHours map 中）时才保留旧缓存。
    */
-  function mergeManHours(prev: AitopManHour[], fresh: AitopManHour[]): AitopManHour[] {
-    if (!fresh.length) return prev;
-    const byDate = new Map<string, number>();
-    for (const r of prev) {
-      if (r.workDate && r.hours > 0) byDate.set(r.workDate, r.hours);
-    }
-    for (const r of fresh) {
-      if (!r.workDate) continue;
-      if (r.hours > 0) byDate.set(r.workDate, r.hours);
-      else byDate.delete(r.workDate);
-    }
-    return Array.from(byDate.entries())
-      .map(([workDate, hours]) => ({ workDate, hours }))
+  function mergeManHours(_prev: AitopManHour[], fresh: AitopManHour[]): AitopManHour[] {
+    return fresh
+      .filter((r) => r.workDate && r.hours > 0)
       .sort((a, b) => a.workDate.localeCompare(b.workDate));
   }
 
@@ -178,8 +167,10 @@ export function useAitopData(
 
     const ids = hoursTargets(nextItems);
     let hoursOk = nextItems.some((i) => i.manHours.length > 0);
+    let manHours: Record<string, AitopManHour[]> = {};
     if (ids.length > 0) {
-      const { ok, manHours } = await fetchManHours(ids);
+      const fetched = await fetchManHours(ids);
+      manHours = fetched.manHours;
       if (Object.keys(manHours).length) {
         nextItems = nextItems.map((it) => {
           const fresh = manHours[it.objectId];
@@ -187,10 +178,24 @@ export function useAitopData(
           return { ...it, manHours: mergeManHours(it.manHours, fresh) };
         });
       }
-      hoursOk = ok || nextItems.some((i) => i.manHours.length > 0);
+      hoursOk = fetched.ok || nextItems.some((i) => i.manHours.length > 0);
     }
 
     items.value = nextItems;
+    // 自动清理已被远端覆盖/对齐的本地草稿工时（防止已写回或远端已有的记录长期挂着幽灵差异）
+    const freshManHourIds = new Set(Object.keys(manHours));
+    for (const it of nextItems) {
+      if (!freshManHourIds.has(it.objectId)) continue;
+      for (const [d, per] of Object.entries(state.logs)) {
+        const local = per[it.objectId] ?? 0;
+        if (local <= 0) continue;
+        const remote = it.manHours.find((m) => m.workDate === d)?.hours ?? 0;
+        if (remote >= local) {
+          delete per[it.objectId];
+          if (Object.keys(per).length === 0) delete state.logs[d];
+        }
+      }
+    }
     // 自动清理已完结且无未写回本地工时的残留排期，减少手动整理
     for (const it of nextItems) {
       if (!isClosed(it) || !state.plan[it.objectId]) continue;

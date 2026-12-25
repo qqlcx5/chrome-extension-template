@@ -1,6 +1,6 @@
 import dayjs from 'dayjs';
 import type { AitopItem } from '@/types/aitop';
-import { itemLoggedOn, type ReconcileRow } from './plan';
+import { isClosed, itemLoggedOn, type ReconcileRow } from './plan';
 
 export const MAX_DAILY_HOURS = 12;
 
@@ -45,8 +45,9 @@ export function requiredStatus(item: AitopItem): string | undefined {
   return TYPE_RULES.find((r) => item.itemTypeKey && r.typeKeys.includes(item.itemTypeKey))?.status;
 }
 
-/** 只差状态就能写回：这时给一条「扭转状态」的入口 */
+/** 只差状态就能写回：这时给一条「扭转状态」的入口（已完结/已处理的单子绝不诱导重开） */
 export function isStatusBlocked(item: AitopItem): boolean {
+  if (isClosed(item)) return false;
   const need = requiredStatus(item);
   return !!need && item.status !== need;
 }
@@ -62,6 +63,7 @@ export function checkWritable(item: AitopItem, jobNum: string, workDate: string,
 
   const rule = TYPE_RULES.find((r) => item.itemTypeKey && r.typeKeys.includes(item.itemTypeKey));
   if (!rule) return fail(`「${item.itemType}」不支持登记工时`);
+  if (isClosed(item)) return fail(`事项已完结（${item.status}），无需再重开登记工时`);
   if (item.status !== rule.status) return fail(`状态需为「${rule.status}」，当前是「${item.status}」`);
 
   const me = jobNum.trim().toLowerCase();

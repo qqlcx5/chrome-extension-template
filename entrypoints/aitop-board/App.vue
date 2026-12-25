@@ -49,7 +49,6 @@ import TransitionDialog from './components/TransitionDialog.vue';
 import ScheduleReviewDialog from './components/ScheduleReviewDialog.vue';
 import InsertForecastDialog from './components/InsertForecastDialog.vue';
 import UnifiedWorkbenchView from './views/UnifiedWorkbenchView.vue';
-import DeskWorkbenchView from './views/DeskWorkbenchView.vue';
 import type { WorkbenchLayout, WorkbenchPreset } from './composables/useWorkbenchQuery';
 import PlanningBlueprintView from './views/PlanningBlueprintView.vue';
 import PriorityMapView from './views/PriorityMapView.vue';
@@ -460,8 +459,7 @@ function handlePaletteCommand(cmd: string) {
   else if (cmd === 'tab-workspace') {
     activeTab.value = 'workspace';
     inspectorTab.value = 'detail';
-  } else if (cmd === 'tab-table') activeTab.value = 'table';
-  else if (cmd === 'tab-blueprint' && !props.popup) activeTab.value = 'blueprint';
+  } else if (cmd === 'tab-blueprint' && !props.popup) activeTab.value = 'blueprint';
   else if (cmd === 'tab-priority' && !props.popup) activeTab.value = 'priority';
   else if (cmd === 'tab-calendar') activeTab.value = 'calendar';
   else if (cmd === 'tab-insights') activeTab.value = 'insights';
@@ -555,8 +553,8 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
 
   if (e.altKey && !e.ctrlKey && !e.metaKey) {
     const tabMap: Record<string, MainTab> = props.popup
-      ? { '1': 'workspace', '2': 'table', '3': 'calendar', '4': 'insights' }
-      : { '1': 'workspace', '2': 'table', '3': 'blueprint', '4': 'priority', '5': 'calendar', '6': 'insights', '7': 'desk' };
+      ? { '1': 'workspace', '2': 'calendar', '3': 'insights' }
+      : { '1': 'workspace', '2': 'blueprint', '3': 'priority', '4': 'calendar', '5': 'insights' };
     const nextTab = tabMap[e.key];
     if (nextTab) {
       e.preventDefault();
@@ -574,7 +572,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
     return;
   }
 
-  if (activeTab.value !== 'workspace' && activeTab.value !== 'table') return;
+  if (activeTab.value !== 'workspace') return;
 
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     const list = navigableIds.value;
@@ -679,8 +677,7 @@ onMounted(async () => {
         @update:active-tab="
           (v) => {
             activeTab = v;
-            if (v === 'table') requestedLayout = 'table';
-            else if (v === 'workspace') requestedLayout = 'split';
+            if (v === 'workspace') requestedLayout = 'split';
             if (v === 'workspace' && inspectorTab === 'reconcile') inspectorTab = 'detail';
           }
         "
@@ -727,7 +724,7 @@ onMounted(async () => {
 
         <!-- Clean Telemetry Bar (hidden on workbench views to avoid stacking/duplication) -->
         <TelemetryBar
-          v-if="activeTab !== 'workspace' && activeTab !== 'table'"
+          v-if="activeTab !== 'workspace'"
           :progress="plan.progress.value"
           :clearance="plan.clearance.value"
           :wip="plan.wip.value"
@@ -788,10 +785,10 @@ onMounted(async () => {
 
         <!-- Main Views -->
         <UnifiedWorkbenchView
-          v-if="activeTab === 'workspace' || activeTab === 'table'"
+          v-if="activeTab === 'workspace'"
           :popup="popup"
           v-model:search-query="plan.searchQuery.value"
-          :requested-layout="activeTab === 'table' ? 'table' : requestedLayout"
+          :requested-layout="requestedLayout"
           :requested-preset="requestedPreset"
           @update:preset="(p) => (requestedPreset = p)"
           :open-drawer-tick="openDrawerTick"
@@ -893,67 +890,6 @@ onMounted(async () => {
           @batch-snooze="({ objectIds, snooze }) => plan.batchSnooze(objectIds, snooze)"
           @batch-transition="(ids) => actions.batchTransitionToActive(ids)"
           @batch-workflow="({ objectIds, mode }) => openBatchWorkflow(objectIds, mode)"
-          @batch-log="({ objectIds, delta }) => plan.batchLogHours(objectIds, delta)"
-          @batch-write="(ids) => actions.batchWriteHours(ids, plan.selected.value, plan.localHours)"
-          @batch-copy="({ objectIds, mode }) => copySelectedItems(objectIds, mode)"
-        />
-
-        <DeskWorkbenchView
-          v-else-if="activeTab === 'desk'"
-          :popup="popup"
-          :loading="data.loading.value"
-          :workspace-key="data.settings.value.workspaceKey"
-          :days="plan.days.value"
-          :week-loads="plan.weekLoads.value"
-          :gap-by-date="plan.gapByDate.value"
-          :rest-days="state.restDays"
-          :selected-date="plan.selected.value"
-          :today-str="plan.todayStr"
-          :tomorrow-str="plan.tomorrowStr"
-          :selected-load="plan.selectedLoad.value"
-          :backlog-all="plan.backlogAll.value"
-          :selected-defects="plan.selectedDefects.value"
-          :selected-tasks="plan.selectedTasks.value"
-          :done-items="plan.doneItems.value"
-          :planned-ids="Object.keys(state.plan)"
-          :plan-map="state.plan"
-          :selected-item-id="plan.selectedItemId.value"
-          :writing-all="actions.writingAll.value"
-          :gap-count="actions.gapCount.value"
-          :batch-running="actions.batchRunning.value"
-          :needs-transition="plan.needsTransition"
-          :local-hours="plan.localHours"
-          :local-hours-of-date="(id, date) => state.logs[date]?.[id] ?? 0"
-          :remote-hours="plan.remoteHours"
-          :write-check="actions.writeCheck"
-          :is-writing="actions.isWriting"
-          :by-id="plan.byId.value"
-          @select-item="selectItem"
-          @select-date="(d) => plan.selectDate(d)"
-          @shift-week="(n) => plan.shiftPeriod(n, 'week')"
-          @go-today="plan.goToday"
-          @plan-to="({ objectId, date }) => plan.planTo(objectId, date)"
-          @unplan="plan.unplan"
-          @log="({ objectId, delta }) => plan.logHours(objectId, delta)"
-          @set-local-hours="
-            ({ objectId, date, hours }) => {
-              if (date > plan.todayStr) {
-                showToast('不能登记超过今天的工时', 'warning');
-                return;
-              }
-              setLocalLog(state, date, objectId, hours);
-            }
-          "
-          @write="(objectId) => actions.writeHours(objectId, plan.selected.value, plan.localHours(objectId))"
-          @write-date-hours="({ objectId, date, hours }) => actions.writeHours(objectId, date, hours)"
-          @clear-date-hours="({ objectId, date }) => actions.clearHours(objectId, date, () => setLocalLog(state, date, objectId, 0))"
-          @transition="(item) => (transitionTarget = item)"
-          @open-external="openItemDetail"
-          @copy-key="({ item, withTitle }) => copyItemKey(item, withTitle)"
-          @write-all="actions.writeAllPending"
-          @refresh="data.refresh()"
-          @open-batch-transition="(items) => (batchTransitionItems = items)"
-          @batch-plan-date="({ objectIds, date }) => plan.batchPlanTo(objectIds, date)"
           @batch-log="({ objectIds, delta }) => plan.batchLogHours(objectIds, delta)"
           @batch-write="(ids) => actions.batchWriteHours(ids, plan.selected.value, plan.localHours)"
           @batch-copy="({ objectIds, mode }) => copySelectedItems(objectIds, mode)"

@@ -49,8 +49,6 @@ watch(collapsed, (val) => {
 });
 
 const PRIMARY_NAVS: Array<{ key: MainTab; label: string; icon: string }> = [
-  { key: 'desk', label: '专注台', icon: 'i-lucide-panel-right' },
-  { key: 'table', label: '表格视图', icon: 'i-lucide-table-2' },
   { key: 'blueprint', label: '规划蓝图', icon: 'i-lucide-map' },
   { key: 'priority', label: '排序图', icon: 'i-lucide-arrow-down-wide-narrow' },
   { key: 'calendar', label: '日历排期', icon: 'i-lucide-calendar-range' },

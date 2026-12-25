@@ -71,14 +71,6 @@ const COMMANDS: CmdAction[] = [
     keywords: '工作台 workspace 1',
   },
   {
-    id: 'tab-table',
-    label: '切换到「表格视图」',
-    hint: '全宽表格 + 滑出详情抽屉',
-    shortcut: 'Alt+2',
-    icon: 'i-lucide-table-2',
-    keywords: '表格 全宽 linear table 2',
-  },
-  {
     id: 'tab-blueprint',
     label: '切换到「任务规划蓝图」',
     hint: '主题泳道与四阶流水线（全屏）',
