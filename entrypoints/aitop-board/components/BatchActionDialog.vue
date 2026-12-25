@@ -292,15 +292,15 @@ function itemLocalHours(objectId: string): number {
         <!-- 流水线步骤开关 -->
         <div v-if="mode === 'pipeline'" class="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
           <label class="flex cursor-pointer items-center gap-2">
-            <Switch v-model="pipeToActive" :disabled="runningAll" />
+            <Switch v-model="pipeToActive" size="sm" :disabled="runningAll" />
             <span class="font-medium">1. 阻塞项先扭转开工</span>
           </label>
           <label class="flex cursor-pointer items-center gap-2">
-            <Switch v-model="pipeLogHours" :disabled="runningAll" />
+            <Switch v-model="pipeLogHours" size="sm" :disabled="runningAll" />
             <span class="font-medium">2. 记录工时</span>
           </label>
           <label class="flex cursor-pointer items-center gap-2">
-            <Switch v-model="pipeToClosing" :disabled="runningAll" />
+            <Switch v-model="pipeToClosing" size="sm" :disabled="runningAll" />
             <span class="font-medium">3. 切换完成/已解决</span>
           </label>
         </div>
@@ -308,73 +308,84 @@ function itemLocalHours(objectId: string): number {
         <!-- 工时配置面板 -->
         <div
           v-if="showHoursPanel"
-          class="flex flex-wrap items-center gap-2.5 rounded-xl border border-indigo-200/70 bg-white/90 px-3 py-2.5 dark:border-indigo-500/25 dark:bg-[#191538]"
+          class="space-y-2.5 rounded-xl border border-indigo-200/70 bg-white/90 px-3 py-2.5 dark:border-indigo-500/25 dark:bg-[#191538]"
         >
-          <div class="flex items-center gap-1.5">
-            <span class="text-[11px] opacity-65">日期</span>
-            <DatePicker
-              v-model="hoursDate"
-              :max="todayStr"
-              :clearable="false"
-              :disabled="runningAll"
-              class="!w-[138px]"
-            />
+          <!-- 第 1 行：日期 + 工时 + 模式 -->
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <div class="flex items-center gap-1.5">
+              <span class="shrink-0 text-[11px] opacity-65">日期</span>
+              <DatePicker
+                v-model="hoursDate"
+                :max="todayStr"
+                :clearable="false"
+                :disabled="runningAll"
+                class="!w-[134px]"
+              />
+            </div>
+
+            <div class="flex items-center gap-1.5">
+              <span class="shrink-0 text-[11px] opacity-65">工时</span>
+              <HoursInput
+                v-model="hoursValue"
+                size="sm"
+                :step="0.1"
+                :min="0.1"
+                :max="MAX_DAILY_HOURS"
+                :disabled="runningAll"
+                aria-label="批量工时"
+                class="!w-[104px]"
+              />
+            </div>
+
+            <div class="ml-auto flex shrink-0 items-center gap-1.5">
+              <span class="text-[11px] opacity-65">方式</span>
+              <SegmentedControl
+                :model-value="hoursMode"
+                :options="HOURS_MODE_OPTIONS"
+                size="sm"
+                :disabled="runningAll"
+                class="!w-[136px]"
+                @update:model-value="(v) => (hoursMode = v === 'set' ? 'set' : 'add')"
+              />
+            </div>
           </div>
 
-          <div class="flex items-center gap-1.5">
-            <span class="text-[11px] opacity-65">工时</span>
-            <HoursInput
-              v-model="hoursValue"
-              size="sm"
-              :step="0.1"
-              :min="0.1"
-              :max="MAX_DAILY_HOURS"
-              :disabled="runningAll"
-              aria-label="批量工时"
-              class="!w-[108px]"
-            />
-          </div>
+          <!-- 第 2 行：快选预设 + 写回选项 -->
+          <div class="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/60 pt-2 text-[11px] dark:border-white/[0.06]">
+            <div class="flex items-center gap-1.5">
+              <span class="shrink-0 opacity-65">快选</span>
+              <div class="flex items-center gap-1">
+                <button
+                  v-for="preset in QUICK_HOURS"
+                  :key="preset"
+                  type="button"
+                  class="rounded-md px-2 py-0.5 font-mono text-[10.5px] transition-colors"
+                  :class="
+                    hoursValue === preset
+                      ? 'bg-indigo-500 font-semibold text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-white/[0.08] dark:text-slate-300 dark:hover:bg-white/[0.14]'
+                  "
+                  :disabled="runningAll"
+                  @click="hoursValue = preset"
+                >
+                  {{ preset }}h
+                </button>
+              </div>
+            </div>
 
-          <div class="flex items-center gap-1">
-            <button
-              v-for="preset in QUICK_HOURS"
-              :key="preset"
-              type="button"
-              class="rounded-md px-1.5 py-0.5 font-mono text-[10px] transition-colors"
-              :class="
-                hoursValue === preset
-                  ? 'bg-indigo-500 font-semibold text-white'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-white/[0.08] dark:text-slate-300 dark:hover:bg-white/[0.14]'
-              "
-              :disabled="runningAll"
-              @click="hoursValue = preset"
-            >
-              {{ preset }}h
-            </button>
-          </div>
-
-          <div class="ml-auto flex items-center gap-2">
-            <SegmentedControl
-              :model-value="hoursMode"
-              :options="HOURS_MODE_OPTIONS"
-              :disabled="runningAll"
-              class="!h-[28px] !w-[138px]"
-              @update:model-value="(v) => (hoursMode = v === 'set' ? 'set' : 'add')"
-            />
-          </div>
-
-          <div class="flex w-full flex-wrap items-center gap-x-5 gap-y-1.5 border-t border-slate-200/60 pt-2 text-[11px] dark:border-white/[0.06]">
-            <label class="flex cursor-pointer items-center gap-2">
-              <Switch v-model="writeHoursRemote" :disabled="runningAll" />
-              <span>立即写回 AITOP（同步总完成用时）</span>
-            </label>
-            <label
-              v-if="mode === 'log' && writeHoursRemote"
-              class="flex cursor-pointer items-center gap-2"
-            >
-              <Switch v-model="logAutoActivate" :disabled="runningAll" />
-              <span>若状态阻塞，写回前自动扭转到开工状态</span>
-            </label>
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+              <label class="flex cursor-pointer items-center gap-1.5">
+                <Switch v-model="writeHoursRemote" size="sm" :disabled="runningAll" />
+                <span>立即写回 AITOP</span>
+              </label>
+              <label
+                v-if="mode === 'log' && writeHoursRemote"
+                class="flex cursor-pointer items-center gap-1.5"
+              >
+                <Switch v-model="logAutoActivate" size="sm" :disabled="runningAll" />
+                <span>阻塞项先扭转开工</span>
+              </label>
+            </div>
           </div>
         </div>
 
