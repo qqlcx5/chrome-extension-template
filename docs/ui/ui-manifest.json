@@ -182,20 +182,11 @@
         }
       ],
       "exposed": [],
-      "usageCount": 12,
+      "usageCount": 3,
       "usageFiles": [
-        "entrypoints/chat/App.vue",
         "entrypoints/options/App.vue",
-        "entrypoints/reader/App.vue",
-        "entrypoints/sidepanel/App.vue",
-        "features/ai-chat/components/BotsPanel.vue",
-        "features/ai-chat/components/ChatPdfPanel.vue",
-        "features/ai-chat/components/ImageGenPanel.vue",
-        "features/ai-chat/components/ModelArenaPanel.vue",
-        "features/ai-chat/components/tools/DefaultToolCard.vue",
-        "features/ai-chat/components/tools/KnowledgeSearchToolCard.vue",
-        "features/ai-chat/components/tools/PageExtractToolCard.vue",
-        "features/ai-chat/components/tools/SaveMemoToolCard.vue"
+        "entrypoints/popup/App.vue",
+        "entrypoints/sidepanel/App.vue"
       ],
       "testCount": 0
     },
@@ -252,27 +243,12 @@
         }
       ],
       "exposed": [],
-      "usageCount": 19,
+      "usageCount": 4,
       "usageFiles": [
-        "entrypoints/chat/App.vue",
+        "entrypoints/content/ContentApp.vue",
         "entrypoints/options/App.vue",
         "entrypoints/popup/App.vue",
-        "entrypoints/reader/App.vue",
-        "entrypoints/sidepanel/App.vue",
-        "features/ai-chat/components/BotsPanel.vue",
-        "features/ai-chat/components/ChatPdfPanel.vue",
-        "features/ai-chat/components/ComposerRoot.vue",
-        "features/ai-chat/components/ImageGenPanel.vue",
-        "features/ai-chat/components/MessageBranchPicker.vue",
-        "features/ai-chat/components/MessageParts.vue",
-        "features/ai-chat/components/MessageReasoning.vue",
-        "features/ai-chat/components/MessageRoot.vue",
-        "features/ai-chat/components/ModelArenaPanel.vue",
-        "features/ai-chat/components/ThreadScrollToBottom.vue",
-        "features/ai-chat/components/TranslatePanel.vue",
-        "features/ai-chat/components/WritingPanel.vue",
-        "features/ai-chat/components/tools/DefaultToolCard.vue",
-        "features/ai-chat/components/tools/KnowledgeSearchToolCard.vue"
+        "entrypoints/sidepanel/App.vue"
       ],
       "testCount": 1
     },
@@ -339,14 +315,11 @@
         }
       ],
       "exposed": [],
-      "usageCount": 6,
+      "usageCount": 3,
       "usageFiles": [
         "entrypoints/options/App.vue",
         "entrypoints/popup/App.vue",
-        "entrypoints/sidepanel/App.vue",
-        "features/ai-chat/components/ImageGenPanel.vue",
-        "features/ai-chat/components/MessageParts.vue",
-        "features/ai-chat/components/WritingPanel.vue"
+        "entrypoints/sidepanel/App.vue"
       ],
       "testCount": 0
     },
@@ -973,11 +946,9 @@
         }
       ],
       "exposed": [],
-      "usageCount": 3,
+      "usageCount": 1,
       "usageFiles": [
-        "entrypoints/chat/App.vue",
-        "entrypoints/sidepanel/App.vue",
-        "features/ai-chat/components/ChatPdfPanel.vue"
+        "entrypoints/sidepanel/App.vue"
       ],
       "testCount": 0
     },
@@ -1102,18 +1073,8 @@
         }
       ],
       "exposed": [],
-      "usageCount": 9,
-      "usageFiles": [
-        "entrypoints/chat/App.vue",
-        "entrypoints/options/App.vue",
-        "entrypoints/sidepanel/App.vue",
-        "features/ai-chat/components/BotsPanel.vue",
-        "features/ai-chat/components/ComposerRoot.vue",
-        "features/ai-chat/components/ImageGenPanel.vue",
-        "features/ai-chat/components/ModelArenaPanel.vue",
-        "features/ai-chat/components/TranslatePanel.vue",
-        "features/ai-chat/components/WritingPanel.vue"
-      ],
+      "usageCount": 0,
+      "usageFiles": [],
       "testCount": 0
     },
     {
@@ -1133,11 +1094,9 @@
         }
       ],
       "exposed": [],
-      "usageCount": 3,
+      "usageCount": 1,
       "usageFiles": [
-        "entrypoints/options/App.vue",
-        "entrypoints/popup/App.vue",
-        "entrypoints/sidepanel/App.vue"
+        "entrypoints/options/App.vue"
       ],
       "testCount": 0
     },
@@ -1173,13 +1132,8 @@
       ],
       "slots": [],
       "exposed": [],
-      "usageCount": 4,
-      "usageFiles": [
-        "components/reader/DocumentReader.vue",
-        "components/reader/TranslationDualView.vue",
-        "entrypoints/reader/App.vue",
-        "entrypoints/sidepanel/App.vue"
-      ],
+      "usageCount": 0,
+      "usageFiles": [],
       "testCount": 0
     },
     {
@@ -1480,11 +1434,8 @@
         }
       ],
       "exposed": [],
-      "usageCount": 2,
-      "usageFiles": [
-        "components/reader/DocumentReader.vue",
-        "features/ai-chat/components/ComposerRoot.vue"
-      ],
+      "usageCount": 0,
+      "usageFiles": [],
       "testCount": 0
     },
     {
@@ -1779,13 +1730,9 @@
         }
       ],
       "exposed": [],
-      "usageCount": 5,
+      "usageCount": 1,
       "usageFiles": [
-        "entrypoints/chat/App.vue",
-        "entrypoints/options/App.vue",
-        "entrypoints/popup/App.vue",
-        "entrypoints/sidepanel/App.vue",
-        "features/ai-chat/components/WritingPanel.vue"
+        "entrypoints/options/App.vue"
       ],
       "testCount": 0
     },
@@ -1923,15 +1870,8 @@
         }
       ],
       "exposed": [],
-      "usageCount": 6,
-      "usageFiles": [
-        "entrypoints/chat/App.vue",
-        "entrypoints/options/App.vue",
-        "features/ai-chat/components/ImageGenPanel.vue",
-        "features/ai-chat/components/ModelArenaPanel.vue",
-        "features/ai-chat/components/TranslatePanel.vue",
-        "features/ai-chat/components/WritingPanel.vue"
-      ],
+      "usageCount": 0,
+      "usageFiles": [],
       "testCount": 0
     },
     {
@@ -2084,11 +2024,8 @@
       ],
       "slots": [],
       "exposed": [],
-      "usageCount": 2,
-      "usageFiles": [
-        "entrypoints/options/App.vue",
-        "entrypoints/popup/App.vue"
-      ],
+      "usageCount": 0,
+      "usageFiles": [],
       "testCount": 0
     },
     {
@@ -2193,12 +2130,10 @@
       ],
       "slots": [],
       "exposed": [],
-      "usageCount": 4,
+      "usageCount": 2,
       "usageFiles": [
         "entrypoints/options/App.vue",
-        "entrypoints/popup/App.vue",
-        "entrypoints/sidepanel/App.vue",
-        "features/ai-chat/components/WritingPanel.vue"
+        "entrypoints/popup/App.vue"
       ],
       "testCount": 0
     },
@@ -2503,16 +2438,8 @@
       ],
       "slots": [],
       "exposed": [],
-      "usageCount": 7,
-      "usageFiles": [
-        "entrypoints/options/App.vue",
-        "entrypoints/popup/App.vue",
-        "entrypoints/sidepanel/App.vue",
-        "features/ai-chat/components/BotsPanel.vue",
-        "features/ai-chat/components/ImageGenPanel.vue",
-        "features/ai-chat/components/TranslatePanel.vue",
-        "features/ai-chat/components/WritingPanel.vue"
-      ],
+      "usageCount": 0,
+      "usageFiles": [],
       "testCount": 0
     },
     {
@@ -2568,12 +2495,10 @@
       ],
       "slots": [],
       "exposed": [],
-      "usageCount": 5,
+      "usageCount": 3,
       "usageFiles": [
-        "entrypoints/chat/App.vue",
         "entrypoints/options/App.vue",
         "entrypoints/popup/App.vue",
-        "entrypoints/reader/App.vue",
         "entrypoints/sidepanel/App.vue"
       ],
       "testCount": 0
@@ -2622,12 +2547,8 @@
         }
       ],
       "exposed": [],
-      "usageCount": 3,
-      "usageFiles": [
-        "entrypoints/chat/App.vue",
-        "entrypoints/popup/App.vue",
-        "entrypoints/sidepanel/App.vue"
-      ],
+      "usageCount": 0,
+      "usageFiles": [],
       "testCount": 0
     }
   ],

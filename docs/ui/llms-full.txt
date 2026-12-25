@@ -186,14 +186,14 @@
   - `src?: string | undefined`
 
 ### Badge (display)
-- Path: `components/ui/Badge.vue` | Exported: `true` | Score: 99/100 (A) | Refs: 12
+- Path: `components/ui/Badge.vue` | Exported: `true` | Score: 99/100 (A) | Refs: 3
 - **Props**:
   - `icon?: string | undefined`
   - `variant?: "default" | "primary" | "success" | "destructive" | "warning" | "purple" | "indigo" | "secondary" | "outline" | null | undefined` = `"default"`
 - **Slots**: `default`
 
 ### Button (action)
-- Path: `components/ui/Button.vue` | Exported: `true` | Score: 100/100 (A) | Refs: 19
+- Path: `components/ui/Button.vue` | Exported: `true` | Score: 100/100 (A) | Refs: 4
 - **Props**:
   - `as?: string | undefined` = `"button"`
   - `asChild?: boolean | undefined`
@@ -203,7 +203,7 @@
 - **Slots**: `default`
 
 ### Card (display)
-- Path: `components/ui/Card.vue` | Exported: `true` | Score: 99/100 (A) | Refs: 6
+- Path: `components/ui/Card.vue` | Exported: `true` | Score: 99/100 (A) | Refs: 3
 - **Props**:
   - `contentClass?: ClassValue`
   - `description?: string | undefined`
@@ -301,7 +301,7 @@
 - **Slots**: `default`, `trigger`
 
 ### Empty (display)
-- Path: `components/ui/Empty.vue` | Exported: `true` | Score: 99/100 (A) | Refs: 3
+- Path: `components/ui/Empty.vue` | Exported: `true` | Score: 97/100 (A) | Refs: 1
 - **Props**:
   - `description?: string | undefined`
   - `icon?: string | undefined` = `"i-lucide-inbox"`
@@ -317,7 +317,7 @@
 - **Emits**: `update:index` ([value: number]), `update:open` ([value: boolean])
 
 ### Input (form)
-- Path: `components/ui/Input.vue` | Exported: `true` | Score: 91/100 (A) | Refs: 9
+- Path: `components/ui/Input.vue` | Exported: `true` | Score: 86/100 (B) | Refs: 0
 - **Props**:
   - `clearable?: boolean | undefined`
   - `defaultValue?: string | number | undefined`
@@ -330,11 +330,11 @@
 - **Slots**: `icon`
 
 ### Kbd (display)
-- Path: `components/ui/Kbd.vue` | Exported: `true` | Score: 99/100 (A) | Refs: 3
+- Path: `components/ui/Kbd.vue` | Exported: `true` | Score: 97/100 (A) | Refs: 1
 - **Slots**: `default`
 
 ### MarkdownViewer (display)
-- Path: `components/ui/MarkdownViewer.vue` | Exported: `true` | Score: 99/100 (A) | Refs: 4
+- Path: `components/ui/MarkdownViewer.vue` | Exported: `true` | Score: 94/100 (A) | Refs: 0
 - **Props**:
   - `content: string` = `""`
   - `streaming?: boolean | undefined` = `false`
@@ -356,7 +356,7 @@
 - **Emits**: `change` ([page: number]), `update:itemsPerPage` ([val: number]), `update:modelValue` ([val: number]), `update:page` ([val: number])
 
 ### Popover (overlay)
-- Path: `components/ui/Popover.vue` | Exported: `true` | Score: 97/100 (A) | Refs: 2
+- Path: `components/ui/Popover.vue` | Exported: `true` | Score: 94/100 (A) | Refs: 0
 - **Props**:
   - `align?: "start" | "center" | "end" | undefined` = `"center"`
   - `alignFlip?: boolean | undefined`
@@ -413,7 +413,7 @@
 - **Slots**: `default`
 
 ### SegmentedControl (action)
-- Path: `components/ui/SegmentedControl.vue` | Exported: `true` | Score: 99/100 (A) | Refs: 5
+- Path: `components/ui/SegmentedControl.vue` | Exported: `true` | Score: 97/100 (A) | Refs: 1
 - **Props**:
   - `as?: globalThis.Component | AsTag | undefined`
   - `asChild?: boolean | undefined`
@@ -433,7 +433,7 @@
 - **Slots**: `default`
 
 ### Select (form)
-- Path: `components/ui/Select.vue` | Exported: `true` | Score: 99/100 (A) | Refs: 6
+- Path: `components/ui/Select.vue` | Exported: `true` | Score: 94/100 (A) | Refs: 0
 - **Props**:
   - `autocomplete?: string | undefined`
   - `by?: string | ((a: AcceptableValue, b: AcceptableValue) => boolean) | undefined`
@@ -457,7 +457,7 @@
 - Path: `components/ui/Skeleton.vue` | Exported: `true` | Score: 94/100 (A) | Refs: 0
 
 ### Slider (form)
-- Path: `components/ui/Slider.vue` | Exported: `true` | Score: 97/100 (A) | Refs: 2
+- Path: `components/ui/Slider.vue` | Exported: `true` | Score: 94/100 (A) | Refs: 0
 - **Props**:
   - `accent?: "purple" | "blue" | "green" | "orange" | undefined` = `"blue"`
   - `as?: globalThis.Component | AsTag | undefined`
@@ -478,7 +478,7 @@
 - **Emits**: `update:modelValue` ([payload: number[] | undefined]), `valueCommit` ([payload: number[]])
 
 ### Switch (form)
-- Path: `components/ui/Switch.vue` | Exported: `true` | Score: 99/100 (A) | Refs: 4
+- Path: `components/ui/Switch.vue` | Exported: `true` | Score: 97/100 (A) | Refs: 2
 - **Props**:
   - `as?: globalThis.Component | AsTag | undefined`
   - `asChild?: boolean | undefined`
@@ -543,7 +543,7 @@
 - **Slots**: `default`
 
 ### Textarea (form)
-- Path: `components/ui/Textarea.vue` | Exported: `true` | Score: 99/100 (A) | Refs: 7
+- Path: `components/ui/Textarea.vue` | Exported: `true` | Score: 94/100 (A) | Refs: 0
 - **Props**:
   - `defaultValue?: string | number | undefined`
   - `disabled?: boolean | undefined`
@@ -553,7 +553,7 @@
 - **Emits**: `update:modelValue` ([payload: string | number])
 
 ### Toast (overlay)
-- Path: `components/ui/Toast.vue` | Exported: `true` | Score: 91/100 (A) | Refs: 5
+- Path: `components/ui/Toast.vue` | Exported: `true` | Score: 91/100 (A) | Refs: 3
 - **Props**:
   - `actionLabel?: string | undefined`
   - `icon?: string | undefined` = `"i-lucide-check-circle-2"`
@@ -563,7 +563,7 @@
 - **Emits**: `action` ([])
 
 ### Tooltip (overlay)
-- Path: `components/ui/Tooltip.vue` | Exported: `true` | Score: 99/100 (A) | Refs: 3
+- Path: `components/ui/Tooltip.vue` | Exported: `true` | Score: 94/100 (A) | Refs: 0
 - **Props**:
   - `content?: string | undefined`
   - `side?: "bottom" | "top" | "right" | "left" | undefined` = `"top"`
@@ -593,21 +593,18 @@ interface ChatMessage {
   content: string;
 }
 
-const model = ref('gpt-6.1-sol');
+const model = ref('');
 const prompt = ref('');
 const isStreaming = ref(false);
 const messages = ref<ChatMessage[]>([
   {
     id: 'm1',
     role: 'assistant',
-    content: '你好！我可以帮你总结当前网页、解释代码或起草文档。',
+    content: '你好！请先在设置中配置你的 API 网关与模型，然后开始对话。',
   },
 ]);
 
-const modelOptions = [
-  { label: 'gpt-6.1-sol', value: 'gpt-6.1-sol' },
-  { label: 'deepseek-reasoner', value: 'deepseek-reasoner' },
-];
+const modelOptions = ref<Array<{ label: string; value: string }>>([]);
 
 function sendMessage() {
   const text = prompt.value.trim();
@@ -806,8 +803,8 @@ import {
 import { applyUiSkin } from '@/utils/uiTheme';
 
 const skin = ref('system');
-const endpoint = ref('https://api.openai.com/v1');
-const model = ref('gpt-6.1-sol');
+const endpoint = ref('');
+const model = ref('');
 const temperature = ref<number[]>([0.7]);
 const streamEnabled = ref(true);
 const saved = ref(false);
@@ -819,10 +816,7 @@ const skinOptions = [
   { label: '紫罗兰', value: 'violet' },
 ];
 
-const modelOptions = [
-  { label: 'gpt-6.1-sol (通用旗舰)', value: 'gpt-6.1-sol' },
-  { label: 'deepseek-chat (DeepSeek-V3)', value: 'deepseek-chat' },
-];
+const modelOptions = ref<Array<{ label: string; value: string }>>([]);
 
 function handleSkinChange(nextSkin: string) {
   skin.value = nextSkin;
@@ -864,7 +858,7 @@ function saveSettings() {
         <div class="flex flex-col gap-3.5">
           <div class="flex flex-col gap-1.5">
             <label class="text-xs font-medium text-ui-text">API Base URL</label>
-            <Input v-model="endpoint" icon="i-lucide-globe" placeholder="https://api.openai.com/v1" clearable />
+            <Input v-model="endpoint" icon="i-lucide-globe" placeholder="https://your-gateway.example/v1" clearable />
           </div>
 
           <div class="flex flex-col gap-1.5">

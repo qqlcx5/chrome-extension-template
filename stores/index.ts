@@ -15,4 +15,3 @@ pinia.use(({ store, options }) => {
 });
 
 export * from './settings';
-export * from './articles';

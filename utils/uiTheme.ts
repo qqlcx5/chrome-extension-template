@@ -1,3 +1,5 @@
+import { watch, type Ref } from 'vue';
+
 export interface UiThemePreset {
   id: string;
   name: string;
@@ -145,4 +147,17 @@ export function applyUiSkin(skinId: string, isDark = false, target?: HTMLElement
       el.style.removeProperty(key);
     }
   }
+}
+
+/**
+ * 响应式同步皮肤与明暗模式到 document.documentElement，兼容跨页面与 Teleport 弹窗。
+ */
+export function useUiSkinSync(skinGetter: () => string | undefined, isDark: Ref<boolean>): void {
+  watch(
+    [skinGetter, isDark],
+    ([skin, dark]) => {
+      applyUiSkin(skin || 'system', Boolean(dark));
+    },
+    { immediate: true },
+  );
 }

@@ -3,11 +3,11 @@
   "rubric": "7-dimension machine-measured audit (100 pts max; any Blocking violation caps grade at C)",
   "summary": {
     "totalComponents": 36,
-    "averageScore": 95,
+    "averageScore": 93.9,
     "blockingCount": 0,
     "grades": {
-      "A": 33,
-      "B": 3,
+      "A": 32,
+      "B": 4,
       "C": 0,
       "D": 0,
       "F": 0
@@ -216,7 +216,7 @@
       "name": "Empty",
       "group": "display",
       "path": "components/ui/Empty.vue",
-      "score": 99,
+      "score": 97,
       "grade": "A",
       "hasBlocking": false,
       "dimensions": {
@@ -226,7 +226,7 @@
         "darkThemeReadiness": 15,
         "layerBoundary": 10,
         "barrelAndDocs": 10,
-        "reuseAndVerification": 9
+        "reuseAndVerification": 7
       },
       "findings": []
     },
@@ -254,8 +254,8 @@
       "name": "Input",
       "group": "form",
       "path": "components/ui/Input.vue",
-      "score": 91,
-      "grade": "A",
+      "score": 86,
+      "grade": "B",
       "hasBlocking": false,
       "dimensions": {
         "typeContract": 20,
@@ -264,7 +264,7 @@
         "darkThemeReadiness": 15,
         "layerBoundary": 10,
         "barrelAndDocs": 10,
-        "reuseAndVerification": 9
+        "reuseAndVerification": 4
       },
       "findings": [
         "Interactive primitive lacks Reka UI primitive or explicit ARIA/focus-visible cues"
@@ -274,7 +274,7 @@
       "name": "Kbd",
       "group": "display",
       "path": "components/ui/Kbd.vue",
-      "score": 99,
+      "score": 97,
       "grade": "A",
       "hasBlocking": false,
       "dimensions": {
@@ -284,7 +284,7 @@
         "darkThemeReadiness": 15,
         "layerBoundary": 10,
         "barrelAndDocs": 10,
-        "reuseAndVerification": 9
+        "reuseAndVerification": 7
       },
       "findings": []
     },
@@ -292,7 +292,7 @@
       "name": "MarkdownViewer",
       "group": "display",
       "path": "components/ui/MarkdownViewer.vue",
-      "score": 99,
+      "score": 94,
       "grade": "A",
       "hasBlocking": false,
       "dimensions": {
@@ -302,7 +302,7 @@
         "darkThemeReadiness": 15,
         "layerBoundary": 10,
         "barrelAndDocs": 10,
-        "reuseAndVerification": 9
+        "reuseAndVerification": 4
       },
       "findings": []
     },
@@ -328,7 +328,7 @@
       "name": "Popover",
       "group": "overlay",
       "path": "components/ui/Popover.vue",
-      "score": 97,
+      "score": 94,
       "grade": "A",
       "hasBlocking": false,
       "dimensions": {
@@ -338,7 +338,7 @@
         "darkThemeReadiness": 15,
         "layerBoundary": 10,
         "barrelAndDocs": 10,
-        "reuseAndVerification": 7
+        "reuseAndVerification": 4
       },
       "findings": []
     },
@@ -382,7 +382,7 @@
       "name": "SegmentedControl",
       "group": "action",
       "path": "components/ui/SegmentedControl.vue",
-      "score": 99,
+      "score": 97,
       "grade": "A",
       "hasBlocking": false,
       "dimensions": {
@@ -392,7 +392,7 @@
         "darkThemeReadiness": 15,
         "layerBoundary": 10,
         "barrelAndDocs": 10,
-        "reuseAndVerification": 9
+        "reuseAndVerification": 7
       },
       "findings": []
     },
@@ -400,7 +400,7 @@
       "name": "Select",
       "group": "form",
       "path": "components/ui/Select.vue",
-      "score": 99,
+      "score": 94,
       "grade": "A",
       "hasBlocking": false,
       "dimensions": {
@@ -410,7 +410,7 @@
         "darkThemeReadiness": 15,
         "layerBoundary": 10,
         "barrelAndDocs": 10,
-        "reuseAndVerification": 9
+        "reuseAndVerification": 4
       },
       "findings": []
     },
@@ -436,6 +436,24 @@
       "name": "Slider",
       "group": "form",
       "path": "components/ui/Slider.vue",
+      "score": 94,
+      "grade": "A",
+      "hasBlocking": false,
+      "dimensions": {
+        "typeContract": 20,
+        "a11yPrimitives": 20,
+        "tokenCompliance": 15,
+        "darkThemeReadiness": 15,
+        "layerBoundary": 10,
+        "barrelAndDocs": 10,
+        "reuseAndVerification": 4
+      },
+      "findings": []
+    },
+    {
+      "name": "Switch",
+      "group": "form",
+      "path": "components/ui/Switch.vue",
       "score": 97,
       "grade": "A",
       "hasBlocking": false,
@@ -447,24 +465,6 @@
         "layerBoundary": 10,
         "barrelAndDocs": 10,
         "reuseAndVerification": 7
-      },
-      "findings": []
-    },
-    {
-      "name": "Switch",
-      "group": "form",
-      "path": "components/ui/Switch.vue",
-      "score": 99,
-      "grade": "A",
-      "hasBlocking": false,
-      "dimensions": {
-        "typeContract": 20,
-        "a11yPrimitives": 20,
-        "tokenCompliance": 15,
-        "darkThemeReadiness": 15,
-        "layerBoundary": 10,
-        "barrelAndDocs": 10,
-        "reuseAndVerification": 9
       },
       "findings": []
     },
@@ -620,7 +620,7 @@
       "name": "Textarea",
       "group": "form",
       "path": "components/ui/Textarea.vue",
-      "score": 99,
+      "score": 94,
       "grade": "A",
       "hasBlocking": false,
       "dimensions": {
@@ -630,7 +630,7 @@
         "darkThemeReadiness": 15,
         "layerBoundary": 10,
         "barrelAndDocs": 10,
-        "reuseAndVerification": 9
+        "reuseAndVerification": 4
       },
       "findings": []
     },
@@ -658,7 +658,7 @@
       "name": "Tooltip",
       "group": "overlay",
       "path": "components/ui/Tooltip.vue",
-      "score": 99,
+      "score": 94,
       "grade": "A",
       "hasBlocking": false,
       "dimensions": {
@@ -668,7 +668,7 @@
         "darkThemeReadiness": 15,
         "layerBoundary": 10,
         "barrelAndDocs": 10,
-        "reuseAndVerification": 9
+        "reuseAndVerification": 4
       },
       "findings": []
     }

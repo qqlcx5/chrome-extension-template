@@ -18,21 +18,18 @@ interface ChatMessage {
   content: string;
 }
 
-const model = ref('gpt-6.1-sol');
+const model = ref('');
 const prompt = ref('');
 const isStreaming = ref(false);
 const messages = ref<ChatMessage[]>([
   {
     id: 'm1',
     role: 'assistant',
-    content: '你好！我可以帮你总结当前网页、解释代码或起草文档。',
+    content: '你好！请先在设置中配置你的 API 网关与模型，然后开始对话。',
   },
 ]);
 
-const modelOptions = [
-  { label: 'gpt-6.1-sol', value: 'gpt-6.1-sol' },
-  { label: 'deepseek-reasoner', value: 'deepseek-reasoner' },
-];
+const modelOptions = ref<Array<{ label: string; value: string }>>([]);
 
 function sendMessage() {
   const text = prompt.value.trim();

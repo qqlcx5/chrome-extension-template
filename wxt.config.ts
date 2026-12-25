@@ -65,13 +65,6 @@ export default defineConfig({
         },
         description: '打开右侧工作台侧边栏',
       },
-      'quick-extract': {
-        suggested_key: {
-          default: 'Ctrl+Shift+E',
-          mac: 'Command+Shift+E',
-        },
-        description: '快捷提取当前网页正文',
-      },
     },
   },
   webExt: {

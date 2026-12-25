@@ -23,8 +23,8 @@ import {
 import { applyUiSkin } from '@/utils/uiTheme';
 
 const skin = ref('system');
-const endpoint = ref('https://api.openai.com/v1');
-const model = ref('gpt-6.1-sol');
+const endpoint = ref('');
+const model = ref('');
 const temperature = ref<number[]>([0.7]);
 const streamEnabled = ref(true);
 const saved = ref(false);
@@ -36,10 +36,7 @@ const skinOptions = [
   { label: '紫罗兰', value: 'violet' },
 ];
 
-const modelOptions = [
-  { label: 'gpt-6.1-sol (通用旗舰)', value: 'gpt-6.1-sol' },
-  { label: 'deepseek-chat (DeepSeek-V3)', value: 'deepseek-chat' },
-];
+const modelOptions = ref<Array<{ label: string; value: string }>>([]);
 
 function handleSkinChange(nextSkin: string) {
   skin.value = nextSkin;
@@ -81,7 +78,7 @@ function saveSettings() {
         <div class="flex flex-col gap-3.5">
           <div class="flex flex-col gap-1.5">
             <label class="text-xs font-medium text-ui-text">API Base URL</label>
-            <Input v-model="endpoint" icon="i-lucide-globe" placeholder="https://api.openai.com/v1" clearable />
+            <Input v-model="endpoint" icon="i-lucide-globe" placeholder="https://your-gateway.example/v1" clearable />
           </div>
 
           <div class="flex flex-col gap-1.5">

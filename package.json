@@ -18,7 +18,7 @@
     "check": "pnpm compile && pnpm check:arch && pnpm check:ast && pnpm check:lint",
     "check:all": "pnpm check && pnpm test",
     "ui": "node scripts/ui-cli.mjs",
-    "test": "tsx test-core.mjs && tsx test-pipeline.mjs && tsx test-ai-chat.mjs && tsx test-ui-system.mjs",
+    "test": "tsx test-core.mjs && tsx test-pipeline.mjs && tsx test-ui-system.mjs",
     "clean:starter": "node scripts/clean-demo.mjs",
     "postinstall": "wxt prepare"
   },
