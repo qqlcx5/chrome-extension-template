@@ -12,13 +12,18 @@
     "zip": "wxt zip",
     "zip:firefox": "wxt zip -b firefox",
     "compile": "vue-tsc --noEmit",
+    "check:arch": "depcruise entrypoints features services components core stores types utils lib --config .dependency-cruiser.cjs",
+    "check": "pnpm compile && pnpm check:arch",
     "test": "tsx test-core.mjs && tsx test-pipeline.mjs",
     "clean:starter": "node scripts/clean-demo.mjs",
     "postinstall": "wxt prepare"
   },
   "dependencies": {
+    "@internationalized/date": "^3.12.4",
     "@lucide/vue": "^1.21.0",
     "@vueuse/core": "^15.0.0",
+    "@webext-core/job-scheduler": "^3.0.1",
+    "@webext-core/messaging": "^4.0.2",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "dayjs": "^1.11.21",
@@ -37,14 +42,17 @@
     "pinia": "^3.0.4",
     "pinia-plugin-persistedstate": "^4.7.1",
     "tailwind-merge": "^3.7.0",
-    "vue": "^3.5.29"
+    "vue": "^3.5.29",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@iconify-json/lucide": "^1.2.139",
     "@types/katex": "^0.16.8",
     "@unocss/reset": "^66.10.5",
+    "@webext-core/fake-browser": "^2.0.2",
     "@wxt-dev/module-vue": "^1.0.3",
     "@wxt-dev/unocss": "^1.0.1",
+    "dependency-cruiser": "^18.9.1",
     "reka-ui": "^2.10.0",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",

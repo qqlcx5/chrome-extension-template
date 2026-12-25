@@ -22,6 +22,10 @@ export { default as Avatar } from './Avatar.vue';
 export { default as Empty } from './Empty.vue';
 export { default as MarkdownViewer } from './MarkdownViewer.vue';
 export { default as Pagination, type PaginationProps } from './Pagination.vue';
+export { default as DatePicker } from './DatePicker.vue';
+export { default as DateRangePicker } from './DateRangePicker.vue';
+export { default as ImageLightbox, type LightboxItem } from './ImageLightbox.vue';
+export type { DateShortcut, DateRangeShortcut } from './dateUtils';
 export * from './table';
 
 // 常用 Reka UI 原语透传
