@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import dayjs from 'dayjs';
 import DOMPurify from 'dompurify';
-import { Badge, Button, Empty, HoursInput, Input, Kbd, SegmentedControl, Select, Skeleton, Tooltip } from '@/components/ui';
+import { Badge, Button, Empty, HoursInput, ImageLightbox, Input, Kbd, SegmentedControl, Select, Skeleton, Tooltip, type LightboxItem } from '@/components/ui';
 import type { AitopItem, PlanEntry } from '@/types/aitop';
 import { entryActiveDays, entryEndDate, isClosed, isDefect, itemAgeDays } from '@/services/aitop/plan';
 import { remainingHours } from '@/services/aitop/goal';
@@ -401,7 +401,38 @@ const safeComments = computed(() =>
 const attachments = computed(() => detailData.value?.attachments ?? []);
 const imageAttachments = computed(() => attachments.value.filter((a) => a.isImage));
 const fileAttachments = computed(() => attachments.value.filter((a) => !a.isImage));
-const lightboxImage = ref<{ url: string; name: string } | null>(null);
+const lightboxImage = ref<LightboxItem | null>(null);
+const lightboxOpen = computed({
+  get: () => !!lightboxImage.value,
+  set: (v: boolean) => {
+    if (!v) lightboxImage.value = null;
+  },
+});
+const lightboxList = computed<LightboxItem[]>(() => {
+  const list: LightboxItem[] = [];
+  const seen = new Set<string>();
+  for (const att of imageAttachments.value) {
+    if (!seen.has(att.url)) {
+      seen.add(att.url);
+      list.push({ url: att.url, name: att.name });
+    }
+  }
+  if (lightboxImage.value && !seen.has(lightboxImage.value.url)) {
+    list.unshift(lightboxImage.value);
+  }
+  return list;
+});
+const lightboxIndex = computed({
+  get: () => {
+    if (!lightboxImage.value) return 0;
+    const idx = lightboxList.value.findIndex((i) => i.url === lightboxImage.value?.url);
+    return idx >= 0 ? idx : 0;
+  },
+  set: (idx: number) => {
+    const picked = lightboxList.value[idx];
+    if (picked) lightboxImage.value = picked;
+  },
+});
 
 const scheduleSummaryText = computed(() => {
   if (!props.entry) return '未排期';
@@ -1226,38 +1257,11 @@ watch(
       </div>
     </div>
 
-    <!-- Built-in Image Lightbox Preview -->
-    <div
-      v-if="lightboxImage"
-      class="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/80 p-6 backdrop-blur-xs"
-      @click.self="lightboxImage = null"
-    >
-      <div class="mb-3 flex w-full max-w-5xl items-center justify-between gap-3 text-white">
-        <span class="truncate text-sm font-medium">{{ lightboxImage.name }}</span>
-        <div class="flex shrink-0 items-center gap-2">
-          <a
-            :href="lightboxImage.url"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="inline-flex h-7 items-center gap-1 rounded-lg bg-white/15 px-2.5 text-xs text-white transition-colors hover:bg-white/25"
-          >
-            <i class="i-lucide-external-link h-3.5 w-3.5" />
-            新标签打开原图
-          </a>
-          <button
-            type="button"
-            class="flex h-7 w-7 items-center justify-center rounded-lg bg-white/15 text-white hover:bg-white/25"
-            @click="lightboxImage = null"
-          >
-            <i class="i-lucide-x h-4 w-4" />
-          </button>
-        </div>
-      </div>
-      <img
-        :src="lightboxImage.url"
-        :alt="lightboxImage.name"
-        class="max-h-[82vh] max-w-[92vw] rounded-xl object-contain shadow-2xl"
-      />
-    </div>
+    <!-- Global Multi-Image Lightbox Preview -->
+    <ImageLightbox
+      v-model:open="lightboxOpen"
+      v-model:index="lightboxIndex"
+      :images="lightboxList"
+    />
   </section>
 </template>

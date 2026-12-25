@@ -1,4 +1,5 @@
 import { computed, onUnmounted, ref } from 'vue';
+import { roundHours } from '@/services/aitop/hours';
 
 const TIMER_STORAGE_KEY = 'aitop-board-focus-timer-v1';
 
@@ -29,7 +30,8 @@ function writeTimer(state: PersistedTimer | null) {
 
 /**
  * #1 Lightweight persistent Focus Timer for the Now Focus Card.
- * Survives tab refresh/close; converts elapsed focus time cleanly to 0.5h man-hour increments.
+ * Survives tab refresh/close; converts elapsed focus time cleanly to 0.1h man-hour increments
+ * via services/aitop/hours.ts (single source of truth).
  */
 export function useFocusTimer() {
   const timerState = ref<PersistedTimer | null>(readTimer());
@@ -61,11 +63,11 @@ export function useFocusTimer() {
     return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
   });
 
-  /** Rounded to 0.5h step (minimum 0.5h once >= 10 minutes elapsed) */
+  /** Rounded to 0.1h step via roundHours (minimum 0.1h once >= 3 minutes elapsed) */
   const suggestedHours = computed(() => {
     const mins = elapsedSec.value / 60;
-    if (mins < 10) return 0;
-    return Math.max(0.5, Math.round((mins / 60) * 2) / 2);
+    if (mins < 3) return 0;
+    return Math.max(0.1, roundHours(mins / 60));
   });
 
   function start(objectId: string) {
@@ -101,7 +103,7 @@ export function useFocusTimer() {
     const live = s.startedAt ? Math.max(0, Math.floor((nowMs.value - s.startedAt) / 1000)) : 0;
     const totalSec = s.accumulatedSec + live;
     const minutes = Math.round(totalSec / 60);
-    const hours = minutes >= 5 ? Math.max(0.5, Math.round((minutes / 60) * 2) / 2) : 0.5;
+    const hours = Math.max(0.1, roundHours(totalSec / 3600));
     const objectId = s.objectId;
     timerState.value = null;
     writeTimer(null);

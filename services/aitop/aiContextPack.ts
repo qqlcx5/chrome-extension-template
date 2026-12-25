@@ -29,6 +29,8 @@ export async function loadAitmsExportContext(): Promise<AitmsCachedContext | nul
 
 function stripHtml(html: string): string {
   return html
+    .replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<img[^>]*>/gi, '[图片]')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(p|div|li|h[1-6]|tr)>/gi, '\n')
     .replace(/<[^>]+>/g, '')
@@ -36,8 +38,15 @@ function stripHtml(html: string): string {
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+}
+
+function truncateWithNotice(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text;
+  return `${text.slice(0, maxChars).trimEnd()}\n…（已按预算截断，原文 ${text.length} 字符）`;
 }
 
 export function buildAiDevContextPack(params: {
@@ -47,8 +56,10 @@ export function buildAiDevContextPack(params: {
   detail?: AitopItemDetail | null;
   comments?: AitopComment[];
   aitmsContext?: AitmsCachedContext | null;
+  /** 可选总字符预算，默认 6000 字符，避免长 HTML 撑爆上下文窗口 */
+  maxChars?: number;
 }): string {
-  const { item, itemUrl, entry, detail, comments, aitmsContext } = params;
+  const { item, itemUrl, entry, detail, comments, aitmsContext, maxChars = 6000 } = params;
   const lines: string[] = [
     `# AI 开发 / 排查上下文包：${item.key}`,
     '',
@@ -85,7 +96,7 @@ export function buildAiDevContextPack(params: {
   if (detail?.descriptionHtml) {
     const plain = stripHtml(detail.descriptionHtml);
     if (plain) {
-      lines.push('', '## 需求 / 缺陷原文描述', '', plain.slice(0, 3000));
+      lines.push('', '## 需求 / 缺陷原文描述', '', truncateWithNotice(plain, Math.min(2600, Math.floor(maxChars * 0.45))));
     }
   }
 
@@ -94,7 +105,7 @@ export function buildAiDevContextPack(params: {
     for (const c of comments.slice(-5)) {
       const text = stripHtml(c.contentHtml);
       if (text) {
-        lines.push(`- **${c.author}**${c.createdAt ? ` (${c.createdAt.slice(0, 16)})` : ''}：${text.slice(0, 400)}`);
+        lines.push(`- **${c.author}**${c.createdAt ? ` (${c.createdAt.slice(0, 16)})` : ''}：${truncateWithNotice(text, 400)}`);
       }
     }
   }
@@ -104,15 +115,17 @@ export function buildAiDevContextPack(params: {
       '',
       `## 关联 AITMS 测试用例参考（模块：${aitmsContext.moduleName}，共 ${aitmsContext.count} 条）`,
       '',
-      aitmsContext.markdownExcerpt,
+      truncateWithNotice(aitmsContext.markdownExcerpt.trim(), Math.min(1800, Math.floor(maxChars * 0.3))),
     );
   }
 
-  lines.push(
+  const footer = [
     '',
     '---',
     '请基于以上上下文：1) 梳理核心改动点与边界条件；2) 指出潜在回归风险；3) 给出最小可行实现与自测清单。',
-  );
+  ].join('\n');
 
-  return `${lines.join('\n')}\n`;
+  const bodyBudget = Math.max(400, maxChars - footer.length - 1);
+  const body = truncateWithNotice(lines.join('\n'), bodyBudget);
+  return `${body}${footer}\n`;
 }

@@ -419,18 +419,6 @@ export default defineBackground(() => {
     });
 
     browser.contextMenus.create({
-      id: 'open-chat',
-      title: '打开全屏 AI 智能助手 (Studio)',
-      contexts: ['all'],
-    });
-
-    browser.contextMenus.create({
-      id: 'open-reader',
-      title: '打开文稿阅读器实验室 (Reader Studio)',
-      contexts: ['all'],
-    });
-
-    browser.contextMenus.create({
       id: 'open-aitop-board',
       title: '打开 AITOP 工时看板',
       contexts: ['all'],
@@ -469,10 +457,6 @@ export default defineBackground(() => {
   browser.contextMenus.onClicked.addListener(async (info, tab) => {
     if (info.menuItemId === 'open-sidepanel') {
       await openSidePanelSafe(tab?.windowId, tab?.id);
-    } else if (info.menuItemId === 'open-chat') {
-      await browser.tabs.create({ url: browser.runtime.getURL('/chat.html') });
-    } else if (info.menuItemId === 'open-reader') {
-      await browser.tabs.create({ url: browser.runtime.getURL('/reader.html') });
     } else if (info.menuItemId === 'open-aitop-board') {
       await browser.tabs.create({ url: browser.runtime.getURL('/aitop-board.html') });
     } else if (info.menuItemId === 'open-options') {
@@ -789,24 +773,6 @@ export default defineBackground(() => {
       return { success: true, dataUrl };
     } catch (err: any) {
       console.error('[Background] Failed to capture visible tab:', err);
-      return { success: false, error: err.message };
-    }
-  });
-
-  onExtensionMessage('OPEN_CHAT', async () => {
-    try {
-      await browser.tabs.create({ url: browser.runtime.getURL('/chat.html') });
-      return { success: true };
-    } catch (err: any) {
-      return { success: false, error: err.message };
-    }
-  });
-
-  onExtensionMessage('OPEN_READER', async () => {
-    try {
-      await browser.tabs.create({ url: browser.runtime.getURL('/reader.html') });
-      return { success: true };
-    } catch (err: any) {
       return { success: false, error: err.message };
     }
   });

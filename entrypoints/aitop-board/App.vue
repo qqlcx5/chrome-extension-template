@@ -31,6 +31,8 @@ import SidebarRail from './components/SidebarRail.vue';
 import CommandPalette, { type MnemonicCommand } from './components/CommandPalette.vue';
 import ReconcileWorkbench, { type WorkbenchCockedItem } from './components/ReconcileWorkbench.vue';
 import BatchTransitionDialog from './components/BatchTransitionDialog.vue';
+import BatchActionDialog from './components/BatchActionDialog.vue';
+import type { BatchActionMode } from './composables/useBoardActions';
 import TelemetryBar from './components/TelemetryBar.vue';
 import {
   formatAiVerifyPrompt,
@@ -163,6 +165,8 @@ const actions = useBoardActions({
   patchItem: data.patchItem,
   persist: data.persist,
   showToast,
+  getLogs: () => state.logs,
+  setLocalHours: (date, objectId, hours) => setLocalLog(state, date, objectId, hours),
 });
 
 const activeTab = ref<MainTab>('workspace');
@@ -207,6 +211,18 @@ const shutdownOpen = ref(false);
 const scheduleReviewOpen = ref(false);
 const insertForecastOpen = ref(false);
 const batchTransitionItems = ref<AitopItem[] | null>(null);
+const batchWorkflowState = ref<{ items: AitopItem[]; mode: BatchActionMode } | null>(null);
+
+function openBatchWorkflow(objectIds: readonly string[], mode: BatchActionMode) {
+  const items = objectIds
+    .map((id) => plan.byId.value.get(id))
+    .filter((i): i is AitopItem => Boolean(i));
+  if (!items.length) {
+    showToast('没有找到选中的事项', 'info');
+    return;
+  }
+  batchWorkflowState.value = { items, mode };
+}
 
 const calibrationProfile = computed(() =>
   computeCalibrationProfile(data.items.value, plan.todayStr),
@@ -846,7 +862,15 @@ onMounted(async () => {
           @toggle-snooze="plan.toggleItemSnooze"
           @appetite="({ objectId, hours }) => plan.setAppetite(objectId, hours)"
           @log="({ objectId, delta }) => plan.logHours(objectId, delta)"
-          @set-local-hours="({ objectId, date, hours }) => setLocalLog(state, date, objectId, hours)"
+          @set-local-hours="
+            ({ objectId, date, hours }) => {
+              if (date > plan.todayStr) {
+                showToast('不能登记超过今天的工时', 'warning');
+                return;
+              }
+              setLocalLog(state, date, objectId, hours);
+            }
+          "
           @write="(objectId) => actions.writeHours(objectId, plan.selected.value, plan.localHours(objectId))"
           @write-date-hours="({ objectId, date, hours }) => actions.writeHours(objectId, date, hours)"
           @clear-hours="handleClearHours"
@@ -868,6 +892,7 @@ onMounted(async () => {
           @batch-unplan="(ids) => plan.batchUnplan(ids)"
           @batch-snooze="({ objectIds, snooze }) => plan.batchSnooze(objectIds, snooze)"
           @batch-transition="(ids) => actions.batchTransitionToActive(ids)"
+          @batch-workflow="({ objectIds, mode }) => openBatchWorkflow(objectIds, mode)"
           @batch-log="({ objectIds, delta }) => plan.batchLogHours(objectIds, delta)"
           @batch-write="(ids) => actions.batchWriteHours(ids, plan.selected.value, plan.localHours)"
           @batch-copy="({ objectIds, mode }) => copySelectedItems(objectIds, mode)"
@@ -910,7 +935,15 @@ onMounted(async () => {
           @plan-to="({ objectId, date }) => plan.planTo(objectId, date)"
           @unplan="plan.unplan"
           @log="({ objectId, delta }) => plan.logHours(objectId, delta)"
-          @set-local-hours="({ objectId, date, hours }) => setLocalLog(state, date, objectId, hours)"
+          @set-local-hours="
+            ({ objectId, date, hours }) => {
+              if (date > plan.todayStr) {
+                showToast('不能登记超过今天的工时', 'warning');
+                return;
+              }
+              setLocalLog(state, date, objectId, hours);
+            }
+          "
           @write="(objectId) => actions.writeHours(objectId, plan.selected.value, plan.localHours(objectId))"
           @write-date-hours="({ objectId, date, hours }) => actions.writeHours(objectId, date, hours)"
           @clear-date-hours="({ objectId, date }) => actions.clearHours(objectId, date, () => setLocalLog(state, date, objectId, 0))"
@@ -1037,6 +1070,7 @@ onMounted(async () => {
           @batch-unplan="(ids) => plan.batchUnplan(ids)"
           @batch-snooze="({ objectIds, snooze }) => plan.batchSnooze(objectIds, snooze)"
           @batch-transition="(ids) => actions.batchTransitionToActive(ids)"
+          @batch-workflow="({ objectIds, mode }) => openBatchWorkflow(objectIds, mode)"
           @batch-log="({ objectIds, delta }) => plan.batchLogHours(objectIds, delta)"
           @batch-write="(ids) => actions.batchWriteHours(ids, plan.selected.value, plan.localHours)"
           @batch-copy="({ objectIds, mode }) => copySelectedItems(objectIds, mode)"
@@ -1122,6 +1156,26 @@ onMounted(async () => {
           :items="batchTransitionItems ?? []"
           :run-transition="actions.transitionSingleToActive"
           @update:open="(v) => !v && (batchTransitionItems = null)"
+          @open-external="openItemDetail"
+          @select-item="
+            (id) => {
+              activeTab = 'workspace';
+              selectItem(id);
+              openDrawerTick++;
+            }
+          "
+          @notify="(msg, type) => showToast(msg, type)"
+        />
+
+        <BatchActionDialog
+          :open="batchWorkflowState !== null"
+          :initial-mode="batchWorkflowState?.mode ?? 'pipeline'"
+          :items="batchWorkflowState?.items ?? []"
+          :default-date="plan.selected.value"
+          :today-str="plan.todayStr"
+          :local-hours-of="(id, date) => state.logs[date]?.[id] ?? 0"
+          :run-item="actions.runBatchWorkflowItem"
+          @update:open="(v) => !v && (batchWorkflowState = null)"
           @open-external="openItemDetail"
           @select-item="
             (id) => {

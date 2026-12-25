@@ -4,6 +4,7 @@ import { Badge, Button, HoursInput, Tooltip } from '@/components/ui';
 import type { AitopItem, PlanEntry } from '@/types/aitop';
 import { isClosed, isDefect, itemAgeDays } from '@/services/aitop/plan';
 import { remainingHours } from '@/services/aitop/goal';
+import { roundHours, sumManHours } from '@/services/aitop/hours';
 import type { WriteCheck } from '@/services/aitop/writable';
 
 const props = defineProps<{
@@ -49,10 +50,9 @@ function onRowHoursInput(raw: string) {
   emit('setHours', clamped);
 }
 const defect = computed(() => isDefect(props.item));
-const totalLogged = computed(() => {
-  const sum = (props.item.manHours ?? []).reduce((a, r) => a + (r.hours || 0), 0);
-  return Math.round(Math.max(sum, props.item.doneHours ?? 0, props.localHours ?? 0) * 10) / 10;
-});
+const totalLogged = computed(() =>
+  roundHours(Math.max(sumManHours(props.item.manHours), props.item.doneHours ?? 0, props.localHours ?? 0)),
+);
 const looksDone = computed(() => {
   if (isClosed(props.item) || totalLogged.value <= 0) return false;
   const est = props.item.planHours ?? props.item.aiHours ?? 0;

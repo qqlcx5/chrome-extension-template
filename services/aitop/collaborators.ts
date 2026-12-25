@@ -1,10 +1,7 @@
-import { browser } from 'wxt/browser';
 import { loadSettings } from './source';
-import type { AitopSession } from '@/types/aitop';
+import { sendAitopRequest } from './bridge';
 
-const SESSION_KEY = 'aitop_session';
 const AITOP_ORIGIN = 'https://aitop.anta.com';
-const AITOP_TAB_PATTERN = `${AITOP_ORIGIN}/*`;
 const SEARCH_URL = `${AITOP_ORIGIN}/api/team/parse/api/search`;
 
 export interface CollaboratorLoadRow {
@@ -26,42 +23,7 @@ interface FetchResult {
 }
 
 async function aitopSend(url: string, method: 'GET' | 'POST', body?: string): Promise<FetchResult> {
-  const tabs = await browser.tabs.query({ url: AITOP_TAB_PATTERN });
-  const tab = tabs.find((t) => t.id != null);
-  if (tab?.id != null) {
-    try {
-      const res = await browser.tabs.sendMessage(tab.id, { type: 'AITOP_FETCH', url, method, body });
-      if (res && typeof res === 'object' && 'ok' in res) return res as FetchResult;
-    } catch {
-      /* fallback to saved token */
-    }
-  }
-
-  const raw = await browser.storage.local.get(SESSION_KEY);
-  const session = raw[SESSION_KEY] as AitopSession | undefined;
-  if (!session?.token) return { ok: false, status: 0, error: '未检测到 AITOP 登录态' };
-
-  try {
-    const res = await fetch(url, {
-      method,
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Parse-Application-Id': 'ANTA',
-        'X-Parse-Session-Token': session.token,
-        'X-PROXIMA-IN-SETTINGS': 'false',
-        lang: 'zh-CN',
-      },
-      body: method === 'GET' ? undefined : body,
-    });
-    const text = await res.text();
-    try {
-      return { ok: res.ok, status: res.status, json: JSON.parse(text) };
-    } catch {
-      return { ok: false, status: res.status, error: `HTTP ${res.status}` };
-    }
-  } catch (err) {
-    return { ok: false, status: 0, error: err instanceof Error ? err.message : String(err) };
-  }
+  return sendAitopRequest(url, method, body);
 }
 
 function cleanName(raw: string): string {

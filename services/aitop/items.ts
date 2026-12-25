@@ -65,7 +65,7 @@ export function normalizeItem(row: Row, role: AitopRole): AitopItem {
     planStart: day(v.PlanStartTime),
     planEnd: day(v.Planned_completion_time ?? v.PlanFinishTime),
     actualStart: day(v.Actual_start_time),
-    actualEnd: day(v.Actual_end_time),
+    actualEnd: day(v.Actual_completion_time ?? v.Actual_end_time),
     severity: firstLabel(v.Orderofeverity),
     defectType: firstLabel(v.Defect_type),
     version: firstLabel(v.CustomVersion),

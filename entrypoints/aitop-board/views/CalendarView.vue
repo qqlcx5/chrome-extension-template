@@ -69,6 +69,7 @@ const emit = defineEmits<{
   (e: 'batchUnplan', objectIds: string[]): void;
   (e: 'batchSnooze', payload: { objectIds: string[]; snooze: boolean }): void;
   (e: 'batchTransition', objectIds: string[]): void;
+  (e: 'batchWorkflow', payload: { objectIds: string[]; mode: 'active' | 'log' | 'complete' | 'pipeline' }): void;
   (e: 'batchLog', payload: { objectIds: string[]; delta: number }): void;
   (e: 'batchWrite', objectIds: string[]): void;
   (e: 'batchCopy', payload: { objectIds: string[]; mode: CopyFormat }): void;
@@ -1237,7 +1238,10 @@ function onSelect(date: string, openDrawer = false) {
           batch.clear();
         }
       "
-      @transition="emit('batchTransition', batch.idsList.value)"
+      @transition="emit('batchWorkflow', { objectIds: batch.idsList.value, mode: 'active' })"
+      @complete="emit('batchWorkflow', { objectIds: batch.idsList.value, mode: 'complete' })"
+      @log-custom="emit('batchWorkflow', { objectIds: batch.idsList.value, mode: 'log' })"
+      @workflow="emit('batchWorkflow', { objectIds: batch.idsList.value, mode: 'pipeline' })"
       @log="(delta) => emit('batchLog', { objectIds: batch.idsList.value, delta })"
       @write="emit('batchWrite', batch.idsList.value)"
       @copy="(mode) => emit('batchCopy', { objectIds: batch.idsList.value, mode })"

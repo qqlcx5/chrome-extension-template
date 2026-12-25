@@ -7,6 +7,7 @@ import type { AitopItem, DayItem } from '@/types/aitop';
 import type { DayLoad } from '@/services/aitop/plan';
 import { entryEndDate, isClosed, isDefect, itemAgeDays, itemLoggedOn } from '@/services/aitop/plan';
 import { remainingHours } from '@/services/aitop/goal';
+import { roundHours, sumManHours } from '@/services/aitop/hours';
 import type { ReconcileItem, WriteCheck } from '@/services/aitop/writable';
 import { requiredStatus } from '@/services/aitop/writable';
 import { useFocusTimer } from '../composables/useFocusTimer';
@@ -122,6 +123,7 @@ const emit = defineEmits<{
   (e: 'batchUnplan', objectIds: string[]): void;
   (e: 'batchSnooze', payload: { objectIds: string[]; snooze: boolean }): void;
   (e: 'batchTransition', objectIds: string[]): void;
+  (e: 'batchWorkflow', payload: { objectIds: string[]; mode: 'active' | 'log' | 'complete' | 'pipeline' }): void;
   (e: 'batchLog', payload: { objectIds: string[]; delta: number }): void;
   (e: 'batchWrite', objectIds: string[]): void;
   (e: 'batchCopy', payload: { objectIds: string[]; mode: CopyFormat }): void;
@@ -339,8 +341,7 @@ const GROUP_STYLE: Record<UnifiedGroup['tone'], { text: string; dot: string }> =
 };
 
 function totalLoggedOf(item: AitopItem): number {
-  const sum = (item.manHours ?? []).reduce((a, r) => a + (r.hours || 0), 0);
-  return Math.round(Math.max(sum, item.doneHours ?? 0, props.localHours(item.objectId)) * 10) / 10;
+  return roundHours(Math.max(sumManHours(item.manHours), item.doneHours ?? 0, props.localHours(item.objectId)));
 }
 
 function isLooksDone(item: AitopItem): boolean {
@@ -1240,7 +1241,10 @@ function onDropToSelected(e: DragEvent) {
       @plan-date="(date) => emit('batchPlanDate', { objectIds: batch.idsList.value, date })"
       @unplan="emit('batchUnplan', batch.idsList.value)"
       @snooze="(snooze) => emit('batchSnooze', { objectIds: batch.idsList.value, snooze })"
-      @transition="emit('batchTransition', batch.idsList.value)"
+      @transition="emit('batchWorkflow', { objectIds: batch.idsList.value, mode: 'active' })"
+      @complete="emit('batchWorkflow', { objectIds: batch.idsList.value, mode: 'complete' })"
+      @log-custom="emit('batchWorkflow', { objectIds: batch.idsList.value, mode: 'log' })"
+      @workflow="emit('batchWorkflow', { objectIds: batch.idsList.value, mode: 'pipeline' })"
       @log="(delta) => emit('batchLog', { objectIds: batch.idsList.value, delta })"
       @write="emit('batchWrite', batch.idsList.value)"
       @copy="(mode) => emit('batchCopy', { objectIds: batch.idsList.value, mode })"

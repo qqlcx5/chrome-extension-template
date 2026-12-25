@@ -30,7 +30,10 @@ const emit = defineEmits<{
   (e: 'unplan'): void;
   (e: 'snooze', snooze: boolean): void;
   (e: 'transition'): void;
+  (e: 'complete'): void;
   (e: 'log', delta: number): void;
+  (e: 'logCustom'): void;
+  (e: 'workflow'): void;
   (e: 'write'): void;
   (e: 'copy', mode: CopyFormat): void;
 }>();
@@ -96,9 +99,18 @@ const copyMenuGroups = computed<DropdownGroup[]>(() => [
 const logMenuGroups = computed<DropdownGroup[]>(() => [
   {
     actions: [
-      { label: '批量记 +0.5h', icon: 'i-lucide-clock', onSelect: () => emit('log', 0.5) },
-      { label: '批量记 +1h', icon: 'i-lucide-clock', onSelect: () => emit('log', 1) },
-      { label: '批量记 +2h', icon: 'i-lucide-clock', onSelect: () => emit('log', 2) },
+      { label: '批量记 +0.5h（本地）', icon: 'i-lucide-clock', onSelect: () => emit('log', 0.5) },
+      { label: '批量记 +1h（本地）', icon: 'i-lucide-clock', onSelect: () => emit('log', 1) },
+      { label: '批量记 +2h（本地）', icon: 'i-lucide-clock', onSelect: () => emit('log', 2) },
+    ],
+  },
+  {
+    actions: [
+      {
+        label: '自定义 / 记录并写回…',
+        icon: 'i-lucide-sliders-horizontal',
+        onSelect: () => emit('logCustom'),
+      },
     ],
   },
 ]);
@@ -282,11 +294,24 @@ function applyCustomDate() {
 
       <!-- Group 4: Status & Hours -->
       <div class="flex items-center gap-1">
+        <Tooltip content="一键组合：自动扭转开工 → 记录/写回工时 → 切换完成">
+          <Button
+            variant="primary"
+            size="sm"
+            icon="i-lucide-zap"
+            class="!h-7 !rounded-lg !px-2 !text-[11px]"
+            :disabled="running"
+            @click="emit('workflow')"
+          >
+            一键处理
+          </Button>
+        </Tooltip>
+
         <Tooltip
           :content="
             (blockedCount ?? 0) > 0
-              ? `将选中的 ${blockedCount} 条「待扭转」事项批量扭转到可登记工时状态`
-              : '选中项里暂无待扭转事项'
+              ? `批量扭转选中的 ${blockedCount} 条待开工事项（可预览排除）`
+              : '打开批量扭转弹窗（支持开工 / 完成）'
           "
         >
           <Button
@@ -299,10 +324,23 @@ function applyCustomDate() {
                 ? '!border-amber-300 !bg-amber-50 !text-amber-700 hover:!bg-amber-100 dark:!border-amber-500/35 dark:!bg-amber-500/15 dark:!text-amber-300'
                 : ''
             "
-            :disabled="running || (blockedCount ?? 0) === 0"
+            :disabled="running"
             @click="emit('transition')"
           >
             {{ running ? '处理中…' : `推进${(blockedCount ?? 0) > 0 ? ` (${blockedCount})` : ''}` }}
+          </Button>
+        </Tooltip>
+
+        <Tooltip content="批量切换为「已处理 / 已解决 / 已完成」（缺陷可选解决方案）">
+          <Button
+            variant="secondary"
+            size="sm"
+            icon="i-lucide-check-circle-2"
+            class="!h-7 !rounded-lg !px-2 !text-[11px] !border-emerald-200/90 !bg-emerald-50/70 !text-emerald-700 hover:!bg-emerald-100/80 dark:!border-emerald-500/30 dark:!bg-emerald-500/15 dark:!text-emerald-300"
+            :disabled="running"
+            @click="emit('complete')"
+          >
+            完成
           </Button>
         </Tooltip>
 
@@ -328,7 +366,7 @@ function applyCustomDate() {
           "
         >
           <Button
-            variant="primary"
+            variant="secondary"
             size="sm"
             icon="i-lucide-cloud-upload"
             class="!h-7 !rounded-lg !px-2 !text-[11px]"

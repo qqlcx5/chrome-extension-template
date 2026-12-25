@@ -626,3 +626,6 @@ HTTP 400，一次只报一个字段，补完再试会报下一个。缺陷工作
 | `14-parse-classes.json` | Parse 类查询（_User / Item / Status / Sprint / 不存在的类） |
 | `15-errors.json` | 各类错误响应体 |
 | `16-workspace.json` | 空间详情 + 类型层级 |
+| `09-man-hours-2051-live.json` | `application-148-2051` 实抓：`0.1 → 0.2 → 0.1` 双请求（`man-hours/record` + `v2/items` 含 `parseContext` 与 `Completion_time`） |
+| `10-actual-dates-489-live.json` | `application-148-489` 实抓：`Actual_start_time` / `Actual_end_time` 服务端 `code:142` 校验行为与恢复记录 |
+| `11-task-date-fields-489-live.json` | `application-148-489` 实抓：任务(`rewu`)时间字段对照（`Planned_completion_time` / `Actual_completion_time` 与缺陷字段差异） |

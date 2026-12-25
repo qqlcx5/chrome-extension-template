@@ -22,7 +22,12 @@ import {
 import type { AitopItem } from '@/types/aitop';
 import { isDefect } from '@/services/aitop/plan';
 import { checkTransitions, fetchItemWorkflow } from '@/services/aitop/source';
-import { toTransitionOptions, transitionsFrom, type TransitionOption } from '@/services/aitop/transition';
+import {
+  SOLUTION_OPTIONS,
+  toTransitionOptions,
+  transitionsFrom,
+  type TransitionOption,
+} from '@/services/aitop/transition';
 
 const props = defineProps<{
   open: boolean;
@@ -46,17 +51,6 @@ const emit = defineEmits<{
   ): void;
   (e: 'open-aitop'): void;
 }>();
-
-const SOLUTION_OPTIONS = [
-  { value: '已解决', label: '已解决' },
-  { value: '重复缺陷', label: '重复缺陷' },
-  { value: '设计如此', label: '设计如此' },
-  { value: '无法复现', label: '无法复现' },
-  { value: '外部原因', label: '外部原因' },
-  { value: '不予解决', label: '不予解决' },
-  { value: '延期处理', label: '延期处理' },
-  { value: '转需求', label: '转需求' },
-];
 
 const loading = ref(false);
 const error = ref('');

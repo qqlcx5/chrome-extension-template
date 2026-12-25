@@ -1,0 +1,24 @@
+{
+  "objectId": "vliUHi7AhT",
+  "hasToken": true,
+  "origStart": 1797523200000,
+  "origEnd": 1798300799999,
+  "origStartISO": "2026-12-17T16:00:00.000Z",
+  "origEndISO": "2026-12-26T15:59:59.999Z",
+  "origPlanStart": 1782057600000,
+  "origPlanEnd": 1784736000000,
+  "put1": {
+    "status": 400,
+    "body": "{\"code\":142,\"error\":\"实际完成时间应该大于实际开始时间\",\"trace\":\"4e03ea75ba839e2f875695db24448244\"}"
+  },
+  "put2": {
+    "status": 400,
+    "body": "{\"code\":142,\"error\":\"实际完成时间应该大于实际开始时间\",\"trace\":\"25e1bb648a5962b39c466c6884975ef8\"}"
+  },
+  "afterStart": 1797523200000,
+  "afterEnd": 1798300799999,
+  "restore": {
+    "status": 200,
+    "body": "{\"item\":{\"createdAt\":\"2026-06-25T06:30:23.169Z\",\"updatedAt\":\"2026-12-24T08:45:09.134Z\",\"key\":\"application-148-489\",\"name\":\"QCM 迁移新框架方案 - 前端基础框架搭建\",\"status\":{\"createdAt\":\"2021-09-17T18:50:33.194Z\",\"updatedAt\":\"2021-09-17T18:50:33.331Z\",\"name\":\"进行中\",\"type\":\"InProgress\",\"isDefault\":true,\"description\":\""
+  }
+}

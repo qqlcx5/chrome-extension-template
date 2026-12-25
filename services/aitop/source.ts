@@ -1,6 +1,7 @@
 import { browser } from 'wxt/browser';
 import type { AitopBlock, AitopItem, AitopManHour, AitopSession, AitopWorkflow } from '@/types/aitop';
 import { normalizeItem } from './items';
+import { sendAitopRequest } from './bridge';
 
 const SESSION_KEY = 'aitop_session';
 const SETTINGS_KEY = 'aitop_board_settings';
@@ -45,6 +46,7 @@ const ITEM_FIELDS = [
   'Planned_completion_time',
   'Actual_start_time',
   'Actual_end_time',
+  'Actual_completion_time',
   'Orderofeverity',
   'Defect_type',
   'CustomVersion',
@@ -111,55 +113,10 @@ interface FetchResult {
 }
 
 /**
- * 优先让已登录的 AITOP 标签页同源代发；没有标签页时用扩展里存的登录态直连。
- * 两条路都只用当前用户的 session token，不依赖任何本地服务。
+ * 统一委托给 services/aitop/bridge.ts（强类型 @webext-core/messaging RPC + 直连兜底）
  */
 async function send(url: string, method: 'GET' | 'POST' | 'PUT', body?: string): Promise<FetchResult> {
-  const tabs = await browser.tabs.query({ url: AITOP_TAB_PATTERN });
-  const tab = tabs.find((t) => t.id != null);
-  if (tab?.id != null) {
-    try {
-      const res = await browser.tabs.sendMessage(tab.id, { type: 'AITOP_FETCH', url, method, body });
-      if (res && typeof res === 'object' && 'ok' in res) return res as FetchResult;
-    } catch {
-      /* 内容脚本未就绪，退回直连 */
-    }
-  }
-
-  const session = await loadSession();
-  if (!session?.token) return { ok: false, status: 0, error: '没有 AITOP 登录态' };
-  try {
-    const res = await fetch(url, {
-      method,
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Parse-Application-Id': 'ANTA',
-        'X-Parse-Session-Token': session.token,
-        'X-PROXIMA-IN-SETTINGS': 'false',
-        lang: 'zh-CN',
-      },
-      body,
-    });
-    const text = await res.text();
-    let json: unknown;
-    try {
-      json = JSON.parse(text);
-    } catch {
-      return {
-        ok: false,
-        status: res.status,
-        error: res.status === 401
-          ? 'AITOP 登录态已过期（HTTP 401），请打开或刷新任意 AITOP 页面后重试'
-          : `响应不是 JSON（HTTP ${res.status}，登录态可能已过期）`,
-      };
-    }
-    if (res.status === 401) {
-      return { ok: false, status: 401, json, error: 'AITOP 登录态已过期（HTTP 401），请打开或刷新任意 AITOP 页面后重试' };
-    }
-    return { ok: res.ok, status: res.status, json };
-  } catch (err) {
-    return { ok: false, status: 0, error: err instanceof Error ? err.message : String(err) };
-  }
+  return sendAitopRequest(url, method, body);
 }
 
 interface SearchResult {

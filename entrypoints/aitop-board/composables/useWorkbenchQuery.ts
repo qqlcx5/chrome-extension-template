@@ -2,6 +2,7 @@ import { computed, reactive, watch } from 'vue';
 import type { AitopItem } from '@/types/aitop';
 import { isDefect, itemAgeDays } from '@/services/aitop/plan';
 import { remainingHours } from '@/services/aitop/goal';
+import { roundHours, sumManHours } from '@/services/aitop/hours';
 import type { BoardEntry } from './useBoardPlan';
 
 export type WorkbenchPreset =
@@ -178,8 +179,7 @@ export interface UseWorkbenchQueryDeps {
 }
 
 function totalLoggedOf(item: AitopItem, localHours: number): number {
-  const sum = (item.manHours ?? []).reduce((a, r) => a + (r.hours || 0), 0);
-  return Math.round(Math.max(sum, item.doneHours ?? 0, localHours) * 10) / 10;
+  return roundHours(Math.max(sumManHours(item.manHours), item.doneHours ?? 0, localHours));
 }
 
 function dedupeEntries(entries: BoardEntry[]): BoardEntry[] {

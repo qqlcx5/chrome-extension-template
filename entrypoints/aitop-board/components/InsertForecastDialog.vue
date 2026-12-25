@@ -7,6 +7,7 @@ import {
   DialogDescription,
   DialogRoot,
   DialogTitle,
+  HoursInput,
 } from '@/components/ui';
 import type { AitopItem } from '@/types/aitop';
 import { runInsertForecast } from '@/services/aitop/flowMetrics';
@@ -85,13 +86,15 @@ async function copyReply() {
               >
                 {{ p }}h
               </button>
-              <input
-                v-model.number="insertHours"
-                type="number"
-                min="0.5"
-                max="200"
-                step="1"
-                class="ml-1 h-7 w-18 rounded-lg border border-slate-200/90 bg-white px-2 font-mono text-xs outline-none focus:border-indigo-500 dark:border-white/[0.12] dark:bg-[#171433]"
+              <HoursInput
+                v-model="insertHours"
+                size="sm"
+                :step="0.1"
+                :min="0.1"
+                :max="200"
+                :show-steppers="false"
+                aria-label="预估插单工时"
+                class="ml-1"
               />
             </div>
           </div>

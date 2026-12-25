@@ -19,9 +19,38 @@ import {
   type ReconcileItem,
   type WriteCheck,
 } from '@/services/aitop/writable';
-import { itemLoggedOn, type ReconcileRow } from '@/services/aitop/plan';
-import { sumManHours } from '@/services/aitop/hours';
-import { toTransitionOptions, transitionsFrom, type TransitionOption } from '@/services/aitop/transition';
+import { isClosed, isDefect, itemLoggedOn, type ReconcileRow } from '@/services/aitop/plan';
+import { effectiveTotalHours, roundHours, sumManHours } from '@/services/aitop/hours';
+import {
+  pickPreferredClosingOption,
+  toTransitionOptions,
+  transitionsFrom,
+  type TransitionOption,
+} from '@/services/aitop/transition';
+
+export type BatchActionMode = 'active' | 'log' | 'complete' | 'pipeline';
+
+export interface BatchWorkflowConfig {
+  /** 步骤 1：如果状态阻塞无法登记工时，自动先扭转到「处理中 / 进行中」 */
+  toActive: boolean;
+  /** 步骤 2：批量记录工时 */
+  logHours: boolean;
+  hoursDate: string;
+  hoursValue: number;
+  hoursMode: 'add' | 'set';
+  /** 记录工时后是否同步写回 AITOP */
+  writeHoursRemote: boolean;
+  /** 步骤 3：切换为完成/已处理/已解决等收尾状态 */
+  toClosing: boolean;
+  /** 缺陷收尾时的解决方案 */
+  solution: string;
+}
+
+export interface BatchWorkflowItemResult {
+  ok: boolean;
+  steps: Array<{ label: string; ok: boolean; detail?: string }>;
+  reason?: string;
+}
 
 export function useBoardActions(deps: {
   items: Ref<AitopItem[]>;
@@ -31,6 +60,8 @@ export function useBoardActions(deps: {
   patchItem: (objectId: string, patch: Partial<AitopItem>) => void;
   persist: () => Promise<void>;
   showToast: (msg: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
+  getLogs?: () => Record<string, Record<string, number>>;
+  setLocalHours?: (date: string, objectId: string, hours: number) => void;
 }) {
   const writingKey = ref('');
   const writingAll = ref(false);
@@ -221,8 +252,15 @@ export function useBoardActions(deps: {
       return false;
     }
     if (actualStartChanged || actualEndChanged) {
+      const endMs = nextActualEnd ? dayjs(nextActualEnd).endOf('day').valueOf() : null;
       values.Actual_start_time = nextActualStart ? dayjs(nextActualStart).startOf('day').valueOf() : null;
-      values.Actual_end_time = nextActualEnd ? dayjs(nextActualEnd).endOf('day').valueOf() : null;
+      if (isDefect(item)) {
+        values.Actual_end_time = endMs;
+      } else {
+        // 任务(rewu)实际完成时间字段为 Actual_completion_time，同时兼容写入 Actual_end_time（样本 11-task-date-fields-489-live.json）
+        values.Actual_completion_time = nextActualEnd ? dayjs(nextActualEnd).startOf('day').valueOf() : null;
+        values.Actual_end_time = endMs;
+      }
       localPatch.actualStart = nextActualStart || undefined;
       localPatch.actualEnd = nextActualEnd || undefined;
     }
@@ -234,12 +272,54 @@ export function useBoardActions(deps: {
       { apiKey: 'PlanFinishTime', patchKey: 'planEnd', label: '计划完成时间', re: /计划完成|PlanFinishTime/i },
       { apiKey: 'PlanTime', patchKey: 'planHours', label: '计划用时', re: /计划用时|计划工时|PlanTime/i },
       { apiKey: 'Actual_start_time', patchKey: 'actualStart', label: '实际开始时间', re: /实际开始|Actual_start_time/i },
+      { apiKey: 'Actual_completion_time', patchKey: 'actualEnd', label: '实际完成时间', re: /实际完成|Actual_completion_time/i },
       { apiKey: 'Actual_end_time', patchKey: 'actualEnd', label: '实际完成时间', re: /实际完成|Actual_end_time/i },
     ];
 
     savingPlanHours.value = true;
     const skippedLabels: string[] = [];
     let res = await updateItemFields({ objectId, values: values as Record<string, number> });
+
+    // 若服务端校验脚本报「完成时间应大于开始时间」，自动分两步独立写入（已实测 AITOP 会用内部旧值校验 Actual_start_time）
+    if (
+      !res.ok &&
+      /大于.*开始|开始.*大于|完成时间.*开始时间/i.test(res.error ?? '') &&
+      'Actual_start_time' in values &&
+      'Actual_end_time' in values
+    ) {
+      const endRes = await updateItemFields({
+        objectId,
+        values: { Actual_end_time: values.Actual_end_time as number },
+      });
+      const startRes = await updateItemFields({
+        objectId,
+        values: { Actual_start_time: values.Actual_start_time as number },
+      });
+      if (endRes.ok && startRes.ok) {
+        res = startRes;
+      } else if (endRes.ok && !startRes.ok) {
+        // 结束时间已成功落库，先同步本地 end，再明确提示 start 被服务端拦截
+        savingPlanHours.value = false;
+        deps.patchItem(objectId, { actualEnd: localPatch.actualEnd });
+        await deps.persist();
+        deps.showToast(
+          `实际完成时间已更新为 ${nextActualEnd}；但实际开始时间（${nextActualStart}）被 AITOP 服务端校验拦截：${startRes.error}（请先刷新或在 AITOP 原页面核对完成时间）`,
+          'warning',
+        );
+        return false;
+      } else if (!endRes.ok && startRes.ok) {
+        savingPlanHours.value = false;
+        deps.patchItem(objectId, { actualStart: localPatch.actualStart });
+        await deps.persist();
+        deps.showToast(
+          `实际开始时间已更新为 ${nextActualStart}；但实际完成时间（${nextActualEnd}）被 AITOP 服务端校验拦截：${endRes.error}`,
+          'warning',
+        );
+        return false;
+      } else {
+        res = startRes;
+      }
+    }
 
     // 若 AITOP 提示某些字段只读，自动剔除只读字段并重试写入其余可写字段
     for (let attempt = 0; !res.ok && attempt < 4; attempt++) {
@@ -348,6 +428,14 @@ export function useBoardActions(deps: {
     transitioning.value = true;
 
     const fieldsToPatch: Record<string, number | string | string[]> = { ...(payload.extraFields ?? {}) };
+    // 任务(rewu)的实际完成时间字段为 Actual_completion_time，收尾时同步补齐避免服务端校验拿到旧值报 code:142
+    if (
+      fieldsToPatch.Actual_end_time != null &&
+      fieldsToPatch.Actual_completion_time == null &&
+      !isDefect(item)
+    ) {
+      fieldsToPatch.Actual_completion_time = dayjs(Number(fieldsToPatch.Actual_end_time)).startOf('day').valueOf();
+    }
     const todayStartMs = dayjs().startOf('day').valueOf();
     if (!item.actualStart) {
       fieldsToPatch.Actual_start_time = Date.now();
@@ -560,6 +648,147 @@ export function useBoardActions(deps: {
       : { ok: false, reason: '平台流转接口执行失败' };
   }
 
+  async function transitionSingleToClosing(
+    item: AitopItem,
+    opts?: { solution?: string; completionHours?: number },
+  ): Promise<{ ok: boolean; statusName?: string; reason?: string }> {
+    const latest = deps.byId.value.get(item.objectId) ?? item;
+    if (isClosed(latest)) {
+      return { ok: true, statusName: latest.status };
+    }
+    if (!latest.statusId) return { ok: false, reason: '缺少当前状态 ID' };
+    const wfRes = await fetchItemWorkflow(latest.objectId);
+    if (!wfRes.ok || !wfRes.workflow) {
+      return { ok: false, reason: wfRes.error ?? '获取工作流失败' };
+    }
+    const workflow = wfRes.workflow;
+    const fromList = transitionsFrom(workflow, latest.statusId);
+    const checkRes = await checkTransitions(
+      fromList.map((t) => ({ itemId: latest.objectId, workflowId: workflow.objectId, transitionId: t.id })),
+    );
+    const options = toTransitionOptions(workflow, latest.statusId, checkRes.results ?? {}, latest.objectId);
+    const match = pickPreferredClosingOption(options, isDefect(latest));
+
+    if (!match) {
+      const blockedClosing = options.find((o) => o.isClosing);
+      return {
+        ok: false,
+        reason: blockedClosing?.reason ?? '当前状态无可用的完成/收尾流转，请先扭转到处理中或在 AITOP 原页处理',
+      };
+    }
+
+    const extraFields: Record<string, number | string | string[]> = {
+      Actual_end_time: Date.now(),
+    };
+    if (isDefect(latest) && opts?.solution) {
+      extraFields.solution = [opts.solution];
+    }
+    const mergedTotal =
+      opts?.completionHours != null && Number.isFinite(opts.completionHours)
+        ? roundHours(opts.completionHours)
+        : effectiveTotalHours(latest, deps.getLogs?.());
+    if (mergedTotal > 0) {
+      extraFields.Completion_time = mergedTotal;
+    }
+
+    const ok = await confirmTransition(
+      latest,
+      { workflowId: workflow.objectId, option: match, extraFields },
+      { silent: true },
+    );
+    return ok
+      ? { ok: true, statusName: match.targetName }
+      : { ok: false, reason: '平台收尾流转接口执行失败' };
+  }
+
+  async function runBatchWorkflowItem(
+    rawItem: AitopItem,
+    config: BatchWorkflowConfig,
+  ): Promise<BatchWorkflowItemResult> {
+    const steps: Array<{ label: string; ok: boolean; detail?: string }> = [];
+    const getCurrent = () => deps.byId.value.get(rawItem.objectId) ?? rawItem;
+
+    // 校验未来日期硬规则
+    const todayStr = dayjs().format('YYYY-MM-DD');
+    if (config.logHours && (!config.hoursDate || config.hoursDate > todayStr)) {
+      return {
+        ok: false,
+        steps: [{ label: '校验日期', ok: false, detail: '不能登记超过今天的工时' }],
+        reason: '不能登记超过今天的工时',
+      };
+    }
+
+    // 步骤 1：自动扭转到开工状态（处理中 / 进行中）
+    if (config.toActive) {
+      const cur = getCurrent();
+      if (isClosed(cur)) {
+        steps.push({ label: '跳过开工', ok: true, detail: `当前已是「${cur.status}」` });
+      } else if (isStatusBlocked(cur)) {
+        const tr = await transitionSingleToActive(cur);
+        if (!tr.ok) {
+          steps.push({ label: '开工失败', ok: false, detail: tr.reason });
+          return { ok: false, steps, reason: tr.reason ?? '扭转到处理中/进行中失败' };
+        }
+        steps.push({ label: `→ ${tr.statusName ?? requiredStatus(cur) ?? '进行中'}`, ok: true });
+      } else {
+        steps.push({ label: `已在「${cur.status}」`, ok: true });
+      }
+    }
+
+    // 步骤 2：记录工时（本地草稿 + 可选写回 AITOP）
+    if (config.logHours) {
+      const cur = getCurrent();
+      const delta = roundHours(Number(config.hoursValue) || 0);
+      if (delta <= 0) {
+        steps.push({ label: '跳过工时', ok: true, detail: '工时为 0' });
+      } else {
+        const logs = deps.getLogs?.() ?? {};
+        const prevLocal = logs[config.hoursDate]?.[cur.objectId] ?? 0;
+        const targetHours =
+          config.hoursMode === 'set' ? delta : roundHours(prevLocal + delta);
+
+        if (config.writeHoursRemote) {
+          const check = writeCheck(cur, config.hoursDate, targetHours);
+          if (!check.ok) {
+            steps.push({ label: '写回工时失败', ok: false, detail: check.reason });
+            return { ok: false, steps, reason: check.reason ?? '不满足工时写回校验规则' };
+          }
+          const wrote = await writeHours(cur.objectId, config.hoursDate, targetHours, { silent: true });
+          if (!wrote) {
+            steps.push({ label: '写回工时失败', ok: false, detail: 'AITOP 接口写回失败' });
+            return { ok: false, steps, reason: '写回 AITOP 工时失败，请检查登录态或原单状态' };
+          }
+          deps.setLocalHours?.(config.hoursDate, cur.objectId, targetHours);
+          steps.push({ label: `已写回 ${targetHours}h`, ok: true });
+        } else {
+          deps.setLocalHours?.(config.hoursDate, cur.objectId, targetHours);
+          steps.push({ label: `本地已记 ${targetHours}h`, ok: true });
+        }
+      }
+    }
+
+    // 步骤 3：切换完成 / 收尾流转
+    if (config.toClosing) {
+      const cur = getCurrent();
+      if (isClosed(cur)) {
+        steps.push({ label: `已是「${cur.status}」`, ok: true });
+      } else {
+        const mergedTotal = effectiveTotalHours(cur, deps.getLogs?.());
+        const tr = await transitionSingleToClosing(cur, {
+          solution: config.solution,
+          completionHours: mergedTotal > 0 ? mergedTotal : undefined,
+        });
+        if (!tr.ok) {
+          steps.push({ label: '完成失败', ok: false, detail: tr.reason });
+          return { ok: false, steps, reason: tr.reason ?? '收尾流转失败' };
+        }
+        steps.push({ label: `→ ${tr.statusName ?? '已完成'}`, ok: true });
+      }
+    }
+
+    return { ok: true, steps };
+  }
+
   async function batchTransitionToActive(objectIds: readonly string[]): Promise<{ done: number; skipped: number; failed: number }> {
     const targets = objectIds
       .map((id) => deps.byId.value.get(id))
@@ -691,6 +920,8 @@ export function useBoardActions(deps: {
     writeItemSchedule,
     writeAllPending,
     transitionSingleToActive,
+    transitionSingleToClosing,
+    runBatchWorkflowItem,
     batchTransitionToActive,
     transitionAndWriteRow,
     batchTransitionAndWrite,

@@ -1200,6 +1200,10 @@ export function useBoardPlan(
   }
 
   function logHours(objectId: string, delta: number) {
+    if (selected.value > todayStrRef.value) {
+      showToast('不能登记超过今天的工时', 'warning');
+      return;
+    }
     setLocalLog(state, selected.value, objectId, Math.max(0, localHours(objectId) + delta));
   }
 

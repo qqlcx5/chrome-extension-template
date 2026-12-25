@@ -7,8 +7,7 @@
 export * as AiFeature from '@/services/ai';
 export type * from '@/types/ai';
 
-// 2. 深度沉浸式文稿阅读器模块
-export { default as DocumentReader } from '@/components/reader/DocumentReader.vue';
+// 2. Markdown 渲染管线（供 AITOP 详情/上下文包按需使用）
 export * from '@/utils/markdown/pipeline';
 export * from '@/utils/markdown/highlighter';
 

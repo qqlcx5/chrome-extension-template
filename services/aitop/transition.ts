@@ -1,5 +1,16 @@
 import type { AitopWorkflow, AitopWorkflowTransition } from '@/types/aitop';
 
+export const SOLUTION_OPTIONS = [
+  { value: '已解决', label: '已解决' },
+  { value: '重复缺陷', label: '重复缺陷' },
+  { value: '设计如此', label: '设计如此' },
+  { value: '无法复现', label: '无法复现' },
+  { value: '外部原因', label: '外部原因' },
+  { value: '不予解决', label: '不予解决' },
+  { value: '延期处理', label: '延期处理' },
+  { value: '转需求', label: '转需求' },
+];
+
 export interface TransitionOption {
   id: string;
   name: string;
@@ -91,4 +102,21 @@ export function toTransitionOptions(
       hint,
     };
   });
+}
+
+/** 从流转列表中挑选最合适的收尾/完成目标（缺陷优先已处理/已解决/修复完成，任务优先已完成/处理完成） */
+export function pickPreferredClosingOption(
+  options: readonly TransitionOption[],
+  isDefectItem: boolean,
+): TransitionOption | undefined {
+  const runnableClosing = options.filter((o) => o.runnable && o.isClosing);
+  if (!runnableClosing.length) return undefined;
+  const preferredOrder = isDefectItem
+    ? [/已处理/, /已解决/, /修复完成/, /处理完成/, /已完成/, /待验证/, /提交测试/, /已关闭/]
+    : [/已完成/, /处理完成/, /已处理/, /已解决/, /待验证/, /提交测试/, /已关闭/];
+  for (const re of preferredOrder) {
+    const found = runnableClosing.find((o) => re.test(o.targetName) || re.test(o.name));
+    if (found) return found;
+  }
+  return runnableClosing[0];
 }

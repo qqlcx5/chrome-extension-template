@@ -783,10 +783,11 @@ const metadataFields = computed(() => {
                           <i class="i-lucide-copy h-3 w-3" />
                         </button>
                       </Tooltip>
-                      <Tooltip content="今日记 +0.5h (E)">
+                      <Tooltip :content="selectedDate > todayStr ? '不能登记超过今天的工时' : '今日记 +0.5h (E)'">
                         <button
                           type="button"
-                          class="flex h-6 items-center rounded-md px-1.5 font-mono text-[10.5px] font-semibold text-neutral-600 hover:bg-black/[0.05] hover:text-[#007aff] dark:text-neutral-300 dark:hover:bg-white/[0.08]"
+                          :disabled="selectedDate > todayStr"
+                          class="flex h-6 items-center rounded-md px-1.5 font-mono text-[10.5px] font-semibold text-neutral-600 hover:bg-black/[0.05] hover:text-[#007aff] disabled:cursor-not-allowed disabled:opacity-35 dark:text-neutral-300 dark:hover:bg-white/[0.08]"
                           @click.stop="emit('log', { objectId: it.objectId, delta: 0.5 })"
                         >
                           +0.5
@@ -957,12 +958,14 @@ const metadataFields = computed(() => {
                 <i class="i-lucide-arrow-right-left h-3 w-3 opacity-70" />
               </button>
 
-              <!-- Global HoursInput (0.1 precision) -->
+              <!-- Global HoursInput (0.1 precision, blocked for future dates) -->
               <HoursInput
                 :model-value="localHours(selectedItem.objectId) || itemLoggedOn(selectedItem, selectedDate)"
                 size="sm"
                 :step="0.1"
                 :max="12"
+                :disabled="selectedDate > todayStr"
+                :title="selectedDate > todayStr ? '不能登记超过今天的工时' : undefined"
                 aria-label="当日工时"
                 class="!h-7"
                 @update:model-value="(h) => emit('setLocalHours', { objectId: selectedItem!.objectId, date: selectedDate, hours: h })"

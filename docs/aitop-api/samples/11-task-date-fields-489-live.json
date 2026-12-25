@@ -1,0 +1,16 @@
+{
+  "_note": "ego-browser 实抓 application-148-489 (objectId: vliUHi7AhT, 类型: 任务/rewu) 时间字段对照样本",
+  "itemKey": "application-148-489",
+  "objectId": "vliUHi7AhT",
+  "itemTypeKey": "rewu",
+  "capturedAt": "2026-12-24T09:08:23Z",
+  "values": {
+    "PlanStartTime": { "raw": 1782057600000, "bj": "2026-06-22T00:00:00.000+08:00" },
+    "PlanFinishTime": { "raw": 1784736000000, "bj": "2026-07-23T00:00:00.000+08:00", "_note": "旧/缺陷字段，任务界面不展示" },
+    "Planned_completion_time": { "raw": 1782144000000, "bj": "2026-06-23T00:00:00.000+08:00", "_note": "任务实际展示的计划完成时间" },
+    "Actual_start_time": { "raw": 1798041600000, "bj": "2026-12-24T00:00:00.000+08:00" },
+    "Actual_end_time": { "raw": 1798214399999, "bj": "2026-12-25T23:59:59.999+08:00", "_note": "缺陷字段，任务写此字段不会同步更新 Actual_completion_time" },
+    "Actual_completion_time": { "raw": 1798128000000, "bj": "2026-12-25T00:00:00.000+08:00", "_note": "任务实际展示和服务端校验的实际完成时间" }
+  },
+  "conclusion": "任务(rewu)读写实际完成时间必须使用 Actual_completion_time（与 Actual_end_time 区分），计划完成时间必须使用 Planned_completion_time。"
+}
