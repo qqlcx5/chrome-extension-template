@@ -169,7 +169,7 @@ const rootClasses = computed(() =>
 const btnClasses = computed(() =>
   cn(
     'flex h-full shrink-0 items-center justify-center border-0 bg-transparent text-neutral-500 transition-colors cursor-pointer',
-    'hover:bg-black/[0.05] hover:text-apple-blue disabled:cursor-not-allowed disabled:opacity-30 dark:text-neutral-400 dark:hover:bg-white/[0.08] dark:hover:text-[#5ac8fa]',
+    'hover:bg-black/[0.05] hover:text-ui-accent disabled:cursor-not-allowed disabled:opacity-30 dark:text-neutral-400 dark:hover:bg-white/[0.08] dark:hover:text-ui-info',
     props.size === 'xs' && 'w-4.5',
     props.size === 'sm' && 'w-5.5',
     props.size === 'md' && 'w-7',
@@ -182,7 +182,7 @@ const fieldClasses = computed(() =>
     props.size === 'xs' && 'w-8 px-0.5 text-[10.5px]',
     props.size === 'sm' && 'w-10 px-1 text-[11.5px]',
     props.size === 'md' && 'w-12 px-1.5 text-[12.5px]',
-    isNonZero.value ? 'text-apple-blue dark:text-[#5ac8fa]' : 'text-neutral-700 dark:text-neutral-300',
+    isNonZero.value ? 'text-ui-accent dark:text-ui-info' : 'text-neutral-700 dark:text-neutral-300',
     props.inputClass,
   ),
 );

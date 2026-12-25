@@ -82,6 +82,8 @@ export interface SettingsState {
   theme: 'light' | 'dark' | 'auto';
   autoSync: boolean;
   extractorEnabled: boolean;
+  searchEnhanceEnabled: boolean;
+  defaultTargetLang: string;
   notificationEnabled: boolean;
   showBadge: boolean;
   selectedModel: string;
@@ -104,6 +106,8 @@ export const useSettingsStore = defineStore('settings', {
     theme: 'light',
     autoSync: true,
     extractorEnabled: true,
+    searchEnhanceEnabled: true,
+    defaultTargetLang: '中文',
     notificationEnabled: false,
     showBadge: true,
     selectedModel: 'gpt-6.1-sol',
@@ -285,10 +289,12 @@ export const useSettingsStore = defineStore('settings', {
       this.theme = 'light';
       this.autoSync = true;
       this.extractorEnabled = true;
+      this.searchEnhanceEnabled = true;
+      this.defaultTargetLang = '中文';
       this.notificationEnabled = false;
       this.showBadge = true;
       this.selectedModel = 'gpt-6.1-sol';
-      this.openaiKey = 'sk-gI9BZBbEjHozLBOzBtYKLPJBv7X4oaYJQYXg90rERAgvTM12';
+      this.openaiKey = '';
       this.deepseekKey = '';
       this.customEndpoint = 'https://api.openai.com/v1';
       this.temperature = 0.7;

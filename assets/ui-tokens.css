@@ -1,0 +1,60 @@
+/* 统一语义 UI 设计令牌（兼容普通页面与 WXT ShadowRoot 内容脚本） */
+:root,
+:host {
+  --ui-accent: #007AFF;
+  --ui-accent-hover: #0071E3;
+  --ui-accent-active: #0062CC;
+  --ui-accent-soft: color-mix(in srgb, var(--ui-accent) 10%, transparent);
+  --ui-accent-subtle: color-mix(in srgb, var(--ui-accent) 5%, transparent);
+  --ui-accent-strong-soft: color-mix(in srgb, var(--ui-accent) 12%, transparent);
+  --ui-accent-border: color-mix(in srgb, var(--ui-accent) 30%, transparent);
+  --ui-accent-ring: color-mix(in srgb, var(--ui-accent) 40%, transparent);
+  --ui-accent-ring-soft: color-mix(in srgb, var(--ui-accent) 20%, transparent);
+
+  --ui-surface: #FFFFFF;
+  --ui-surface-elevated: #FFFFFF;
+  --ui-surface-subtle: #FBFBFB;
+  --ui-surface-hover: #F9FAFB;
+  --ui-surface-muted: #F5F5F7;
+  --ui-surface-popover: rgba(255, 255, 255, 0.98);
+
+  --ui-text: #1D1D1F;
+  --ui-text-secondary: #6C6C70;
+  --ui-text-muted: #8E8E93;
+
+  --ui-success: #34C759;
+  --ui-success-hover: #28A745;
+  --ui-success-active: #218838;
+
+  --ui-danger: #FF3B30;
+  --ui-danger-soft: color-mix(in srgb, var(--ui-danger) 12%, transparent);
+  --ui-danger-hover-soft: color-mix(in srgb, var(--ui-danger) 20%, transparent);
+
+  --ui-info: #5AC8FA;
+  --ui-switch-off: #E9E9EA;
+
+  --ui-duration-fast: 150ms;
+  --ui-duration-normal: 200ms;
+  --ui-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+}
+
+.dark,
+:host(.dark) {
+  --ui-accent: #0A84FF;
+  --ui-accent-hover: #2E96FF;
+  --ui-accent-active: #0071E3;
+
+  --ui-surface: #1C1C1E;
+  --ui-surface-elevated: #252528;
+  --ui-surface-subtle: #202023;
+  --ui-surface-hover: #252528;
+  --ui-surface-muted: #141416;
+  --ui-surface-popover: rgba(23, 20, 51, 0.98);
+
+  --ui-text: #F5F5F7;
+  --ui-text-secondary: #A1A1A6;
+  --ui-text-muted: #8E8E93;
+
+  --ui-danger: #FF453A;
+  --ui-switch-off: #39393D;
+}

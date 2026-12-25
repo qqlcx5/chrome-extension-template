@@ -118,7 +118,7 @@ export default defineBackground(() => {
     } else if (info.menuItemId === 'open-reader') {
       await browser.tabs.create({ url: browser.runtime.getURL('/reader.html') });
     } else if (info.menuItemId === 'open-options') {
-      await browser.runtime.openOptionsPage();
+      await openOptionsTab();
     } else if (info.menuItemId === 'extract-page') {
       if (tab?.id && tab.url) {
         try {
@@ -199,9 +199,22 @@ export default defineBackground(() => {
     };
   });
 
+  async function openOptionsTab() {
+    const url = browser.runtime.getURL('/options.html');
+    const existingTabs = await browser.tabs.query({ url });
+    if (existingTabs[0]?.id) {
+      await browser.tabs.update(existingTabs[0].id, { active: true });
+      if (existingTabs[0].windowId !== undefined) {
+        await browser.windows.update(existingTabs[0].windowId, { focused: true });
+      }
+      return;
+    }
+    await browser.tabs.create({ url });
+  }
+
   onExtensionMessage('OPEN_OPTIONS', async () => {
     try {
-      await browser.runtime.openOptionsPage();
+      await openOptionsTab();
       return { success: true };
     } catch (err: any) {
       return { success: false, error: err.message };

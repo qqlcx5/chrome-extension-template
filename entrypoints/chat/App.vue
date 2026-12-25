@@ -1,81 +1,79 @@
 <script lang="ts" setup>
-import { ref, computed, nextTick } from 'vue';
+import { ref, computed, onMounted, watch } from 'vue';
 import { useDark, useToggle } from '@vueuse/core';
 import {
   Button,
   Badge,
+  Input,
+  SegmentedControl,
   Toast,
   Tooltip,
   TooltipProvider,
-  MarkdownViewer,
   Select,
+  Empty,
 } from '@/components/ui';
+import {
+  createChatRuntime,
+  createExtensionAiTransport,
+  ThreadRoot,
+  ThreadViewport,
+  ThreadMessages,
+  ThreadScrollToBottom,
+  ComposerRoot,
+  WritingPanel,
+  TranslatePanel,
+  ModelArenaPanel,
+  ChatPdfPanel,
+  ImageGenPanel,
+  BotsPanel,
+  type PromptTemplateItem,
+} from '@/features/ai-chat';
 import { useSettingsStore } from '@/stores';
-import { streamChat, type StreamChatHandle } from '@/services/ai';
 import { sendToBackground } from '@/utils/messaging';
-import dayjs from 'dayjs';
 
 const isDark = useDark({ initialValue: 'light' });
 const toggleDark = useToggle(isDark);
 
 const settingsStore = useSettingsStore();
 
-const currentChatModel = ref(settingsStore.featureRouting.chatStudioModel || settingsStore.selectedModel || 'gpt-6.1-sol');
+const studioView = ref<'chat' | 'arena' | 'bots' | 'pdf' | 'write' | 'translate' | 'art'>('chat');
+const currentChatModel = ref(
+  settingsStore.featureRouting.chatStudioModel || settingsStore.selectedModel || 'gpt-6.1-sol',
+);
+const enableExtensionTools = ref(false);
+const sessionSearch = ref('');
+const editingThreadId = ref<string | null>(null);
+const editingTitleDraft = ref('');
 
 const promptRoleOptions = computed(() =>
   settingsStore.systemPromptPresets.map((p) => ({
     label: p.title,
     value: p.id,
-  }))
+  })),
 );
 
-interface Message {
-  id: string;
-  role: 'user' | 'assistant';
-  content: string;
-  timestamp: number;
-}
+const composerPromptTemplates = computed<PromptTemplateItem[]>(() =>
+  settingsStore.systemPromptPresets.map((p) => ({
+    id: p.id,
+    title: p.title,
+    description: p.description,
+    prompt: `${p.prompt}\n\n`,
+    category: '预设',
+  })),
+);
 
-interface Session {
-  id: string;
-  title: string;
-  createdAt: number;
-  messages: Message[];
-}
-
-const sessions = ref<Session[]>([
-  {
-    id: 'default',
-    title: '日常答疑与代码优化',
-    createdAt: Date.now(),
-    messages: [
-      {
-        id: 'msg-welcome',
-        role: 'assistant',
-        content: `### 欢迎使用 AI 智能对话工作台 (Studio)\n\n当前已接入 **${settingsStore.selectedModel || 'gpt-6.1-sol'}** 通用推理通道。\n\n本工作台完全遵循 Apple Human Interface Guidelines 设计，具备：\n- **SSE 打字机流式响应**：毫秒级首字出词体验\n- **macOS 高保真代码视窗**：自动识别语法高亮与一键复制代码\n- **多轮会话管理**：支持多会话隔离、随时中断与导出 Markdown`,
-        timestamp: Date.now(),
-      },
-    ],
-  },
-]);
-
-const currentSessionId = ref('default');
-const currentSession = computed<Session>(() => {
-  return (
-    sessions.value.find((s) => s.id === currentSessionId.value) ||
-    sessions.value[0] || {
-      id: 'default',
-      title: '新会话',
-      createdAt: Date.now(),
-      messages: [],
-    }
-  );
+const runtime = createChatRuntime({
+  transport: createExtensionAiTransport(),
+  defaultModel: currentChatModel.value,
+  defaultSystemPrompt: settingsStore.currentSystemPrompt,
+  feature: 'chatStudio',
 });
 
-const inputQuery = ref('');
-const isStreaming = ref(false);
-let activeStreamHandle: StreamChatHandle | null = null;
-const messagesContainer = ref<HTMLDivElement | null>(null);
+const filteredThreads = computed(() => {
+  const kw = sessionSearch.value.trim().toLowerCase();
+  if (!kw) return runtime.threads.value;
+  return runtime.threads.value.filter((t) => t.title.toLowerCase().includes(kw));
+});
 
 // Toast
 const toastVisible = ref(false);
@@ -91,123 +89,72 @@ function triggerToast(msg: string, type: 'success' | 'info' | 'warning' | 'error
   }, 2200);
 }
 
-function scrollToBottom() {
-  nextTick(() => {
-    if (messagesContainer.value) {
-      messagesContainer.value.scrollTop = messagesContainer.value.scrollHeight;
-    }
+watch(currentChatModel, (model) => {
+  void runtime.updateThreadMeta(runtime.currentThread.value.id, { model });
+});
+
+async function handleCreateSession() {
+  await runtime.createThread({
+    model: currentChatModel.value,
+    systemPrompt: settingsStore.currentSystemPrompt,
   });
+  triggerToast('已新建会话');
 }
 
-function createNewSession() {
-  const newId = 'session-' + Date.now();
-  const newSession: Session = {
-    id: newId,
-    title: '新对话 ' + (sessions.value.length + 1),
-    createdAt: Date.now(),
-    messages: [
-      {
-        id: 'msg-' + Date.now(),
-        role: 'assistant',
-        content: `已开启新会话。当前使用推理模型: **${settingsStore.selectedModel}**。\n\n请直接输入问题，或点击下方预设 Prompt 开始探索。`,
-        timestamp: Date.now(),
-      },
-    ],
-  };
-  sessions.value.unshift(newSession);
-  currentSessionId.value = newId;
-  triggerToast('已创建新会话');
-}
-
-function deleteSession(id: string, e: Event) {
+function startRenameSession(id: string, currentTitle: string, e: Event) {
   e.stopPropagation();
-  if (sessions.value.length <= 1) {
+  editingThreadId.value = id;
+  editingTitleDraft.value = currentTitle;
+}
+
+async function commitRenameSession(id: string) {
+  const next = editingTitleDraft.value.trim();
+  editingThreadId.value = null;
+  if (!next) return;
+  await runtime.updateThreadMeta(id, { title: next });
+}
+
+async function handleDeleteSession(id: string, e: Event) {
+  e.stopPropagation();
+  const ok = await runtime.deleteThread(id);
+  if (!ok) {
     triggerToast('至少保留一个会话', 'warning');
     return;
-  }
-  sessions.value = sessions.value.filter((s) => s.id !== id);
-  if (currentSessionId.value === id && sessions.value[0]) {
-    currentSessionId.value = sessions.value[0].id;
   }
   triggerToast('会话已删除');
 }
 
-async function handleSendMessage(customPrompt?: string) {
-  const text = (customPrompt || inputQuery.value).trim();
-  if (!text || isStreaming.value) return;
-
-  inputQuery.value = '';
-  const session = currentSession.value;
-
-  // 更新会话标题（若是第一条用户消息）
-  if (session.messages.filter((m) => m.role === 'user').length === 0) {
-    session.title = text.slice(0, 16) + (text.length > 16 ? '...' : '');
-  }
-
-  // 添加用户消息
-  session.messages.push({
-    id: 'user-' + Date.now(),
-    role: 'user',
-    content: text,
-    timestamp: Date.now(),
-  });
-
-  // 创建助手占位消息
-  const assistantMsg: Message = {
-    id: 'assistant-' + Date.now(),
-    role: 'assistant',
-    content: '',
-    timestamp: Date.now(),
-  };
-  session.messages.push(assistantMsg);
-  isStreaming.value = true;
-  scrollToBottom();
-
-  const apiMessages = [
-    { role: 'system' as const, content: settingsStore.currentSystemPrompt },
-    ...session.messages.slice(0, -1).map((m) => ({ role: m.role, content: m.content })),
-  ];
-
-  activeStreamHandle = streamChat({
-    model: currentChatModel.value,
-    feature: 'chatStudio',
-    messages: apiMessages,
-    onChunk: (_delta, acc) => {
-      assistantMsg.content = acc;
-      scrollToBottom();
-    },
-    onFinish: (full) => {
-      assistantMsg.content = full;
-      isStreaming.value = false;
-      scrollToBottom();
-    },
-    onError: (err) => {
-      assistantMsg.content = `❌ 出错: ${err.message}`;
-      isStreaming.value = false;
-      scrollToBottom();
-    },
-  });
-}
-
-function handleStopStream() {
-  activeStreamHandle?.abort();
-  isStreaming.value = false;
-  triggerToast('已停止生成', 'info');
-}
-
-function handleClearCurrentSession() {
-  const session = currentSession.value;
-  session.messages = [];
-  triggerToast('会话记录已清空');
+async function handleClearCurrentSession() {
+  await runtime.clearThread();
+  triggerToast('当前会话记录已清空');
 }
 
 function handleExportMarkdown() {
-  const session = currentSession.value;
-  const md = `# ${session.title}\n\n` + session.messages
-    .map((m) => `### ${m.role === 'user' ? '👤 提问' : '🤖 AI 回复'} (${dayjs(m.timestamp).format('YYYY-MM-DD HH:mm:ss')})\n\n${m.content}`)
-    .join('\n\n---\n\n');
-  navigator.clipboard.writeText(md);
-  triggerToast('当前会话已全部复制为 Markdown', 'success');
+  const md = runtime.exportThreadMarkdown();
+  void navigator.clipboard.writeText(md);
+  triggerToast('当前会话已复制为 Markdown', 'success');
+}
+
+async function handleLaunchBot(botId: string) {
+  settingsStore.setActivePromptPreset(botId);
+  const bot = settingsStore.systemPromptPresets.find((p) => p.id === botId);
+  studioView.value = 'chat';
+  await runtime.createThread({
+    title: bot ? bot.title : '新对话',
+    model: currentChatModel.value,
+    systemPrompt: settingsStore.currentSystemPrompt,
+  });
+  triggerToast(`已切换智能体：${bot?.title || '自定义 Bot'}`);
+}
+
+function handleCreateBot(payload: { title: string; icon: string; description: string; prompt: string }) {
+  settingsStore.addCustomPromptPreset(payload);
+  triggerToast(`已创建自定义 Bot：${payload.title}`);
+}
+
+function handleDeleteBot(botId: string) {
+  settingsStore.deletePromptPreset(botId);
+  triggerToast('自定义 Bot 已删除', 'info');
 }
 
 async function openOptionsPage() {
@@ -215,11 +162,15 @@ async function openOptionsPage() {
 }
 
 const promptShortcuts = [
-  { label: '💡 3点核心要点提炼', prompt: '请提炼总结核心内容，并分列出 3 个最重要的洞察点：' },
-  { label: '💻 代码审查与优化', prompt: '请审查分析以下代码，指出潜在隐患并提供重构优化后的版本：\n\n```ts\n\n```' },
-  { label: '✍️ 学术论文双语润色', prompt: '请以 Nature / IEEE 顶级期刊的严谨标准，将以下文本进行学术润色与专业中英双语对齐：' },
-  { label: '📊 架构方案设计', prompt: '请帮我设计一个高可用、轻量级的前端架构设计方案：' },
+  { label: '核心要点提炼', icon: 'i-lucide-sparkles', prompt: '请提炼总结以下内容的核心观点，并分点列出 3 个关键结论：' },
+  { label: '代码审查重构', icon: 'i-lucide-code', prompt: '请审查分析以下代码，指出潜在隐患并提供重构后的版本：\n\n```ts\n\n```' },
+  { label: '双语专业润色', icon: 'i-lucide-languages', prompt: '请将以下文本进行专业润色与中英双语对照整理：' },
+  { label: '检索本地文库', icon: 'i-lucide-library', prompt: '请在我的离线知识库中检索相关资料并汇总核心要点：' },
 ];
+
+onMounted(() => {
+  void runtime.hydrate();
+});
 </script>
 
 <template>
@@ -230,12 +181,12 @@ const promptShortcuts = [
     >
       <Toast :show="toastVisible" :message="toastMessage" :type="toastType" />
 
-      <!-- 左侧边栏 (macOS 风格列表) -->
+      <!-- 左侧会话管理栏 -->
       <aside
         class="w-72 border-r border-black/[0.06] dark:border-white/[0.08] p-3.5 flex flex-col justify-between shrink-0"
         :class="isDark ? 'bg-[#1c1c1e]/70' : 'bg-white/70'"
       >
-        <div class="flex flex-col gap-3 min-h-0">
+        <div class="flex flex-col gap-3 min-h-0 flex-1">
           <!-- 顶栏：品牌图标 + 标题 -->
           <div class="flex items-center justify-between px-1 py-1">
             <div class="flex items-center gap-2">
@@ -247,46 +198,90 @@ const promptShortcuts = [
               <span class="text-xs font-semibold tracking-tight text-neutral-900 dark:text-white">AI Studio</span>
             </div>
 
-            <Badge variant="primary" class="scale-85 origin-right font-mono">{{ settingsStore.selectedModel }}</Badge>
+            <Badge variant="primary" class="scale-85 origin-right font-mono max-w-[140px] truncate">
+              {{ currentChatModel }}
+            </Badge>
           </div>
 
           <!-- 新建对话按钮 -->
           <button
             type="button"
             class="flex items-center justify-center gap-2 w-full py-2 rounded-xl text-xs font-medium bg-[#007AFF] text-white hover:bg-[#007AFF]/90 shadow-[0_2px_8px_rgba(0,122,255,0.25)] transition-all cursor-pointer border-0 active:scale-98"
-            @click="createNewSession"
+            @click="handleCreateSession"
           >
             <i class="i-lucide-plus text-sm" />
             <span>新建对话</span>
           </button>
 
-          <!-- 会话历史列表 -->
-          <div class="flex flex-col gap-1 mt-1 overflow-y-auto flex-1 pr-1">
-            <span class="text-[11px] font-medium text-neutral-400 px-2 py-0.5">历史会话</span>
+          <!-- 会话搜索框 -->
+          <Input
+            v-model="sessionSearch"
+            placeholder="搜索历史会话..."
+            icon="i-lucide-search"
+            clearable
+            class="text-xs"
+          />
+
+          <!-- 会话历史列表 (支持并发后台状态与内联重命名) -->
+          <div class="flex flex-col gap-1 overflow-y-auto flex-1 pr-1">
+            <span class="text-[11px] font-medium text-neutral-400 px-2 py-0.5">
+              历史会话 ({{ filteredThreads.length }})
+            </span>
             <div
-              v-for="s in sessions"
+              v-for="s in filteredThreads"
               :key="s.id"
-              class="group flex items-center justify-between px-2.5 py-2 rounded-xl text-xs transition-all cursor-pointer"
+              class="group flex items-center justify-between gap-1.5 px-2.5 py-2 rounded-xl text-xs transition-all cursor-pointer"
               :class="
-                currentSessionId === s.id
+                runtime.currentThreadId.value === s.id
                   ? 'bg-black/[0.08] dark:bg-white/[0.12] font-semibold text-neutral-900 dark:text-white'
                   : 'text-neutral-600 dark:text-neutral-400 hover:bg-black/[0.04] dark:hover:bg-white/[0.06]'
               "
-              @click="currentSessionId = s.id"
+              @click="runtime.selectThread(s.id)"
+              @dblclick="startRenameSession(s.id, s.title, $event)"
             >
-              <div class="flex items-center gap-2 min-w-0">
-                <i class="i-lucide-message-square text-xs shrink-0 text-[#007AFF]" />
-                <span class="truncate">{{ s.title }}</span>
+              <div class="flex items-center gap-2 min-w-0 flex-1">
+                <i
+                  v-if="runtime.getThreadStatus(s.id) === 'streaming' || runtime.getThreadStatus(s.id) === 'submitted'"
+                  class="i-lucide-loader-2 text-xs shrink-0 text-[#007AFF] animate-spin"
+                  title="后台正在流式生成中"
+                />
+                <i
+                  v-else-if="runtime.getThreadStatus(s.id) === 'error'"
+                  class="i-lucide-alert-circle text-xs shrink-0 text-red-500"
+                />
+                <i v-else class="i-lucide-message-square text-xs shrink-0 text-[#007AFF]" />
+
+                <input
+                  v-if="editingThreadId === s.id"
+                  v-model="editingTitleDraft"
+                  type="text"
+                  class="w-full min-w-0 bg-white dark:bg-black/40 border border-[#007AFF] rounded px-1.5 py-0.5 text-xs text-neutral-900 dark:text-white focus:outline-none"
+                  @click.stop
+                  @keydown.enter.prevent="commitRenameSession(s.id)"
+                  @keydown.esc.prevent="editingThreadId = null"
+                  @blur="commitRenameSession(s.id)"
+                />
+                <span v-else class="truncate">{{ s.title }}</span>
               </div>
 
-              <button
-                type="button"
-                class="opacity-0 group-hover:opacity-100 text-neutral-400 hover:text-red-500 transition-opacity p-0.5 border-0 bg-transparent cursor-pointer"
-                title="删除会话"
-                @click="deleteSession(s.id, $event)"
-              >
-                <i class="i-lucide-trash-2 text-xs" />
-              </button>
+              <div v-if="editingThreadId !== s.id" class="flex items-center gap-0.5 shrink-0">
+                <button
+                  type="button"
+                  class="opacity-0 group-hover:opacity-100 text-neutral-400 hover:text-[#007AFF] transition-opacity p-0.5 border-0 bg-transparent cursor-pointer"
+                  title="重命名会话"
+                  @click="startRenameSession(s.id, s.title, $event)"
+                >
+                  <i class="i-lucide-pencil text-[11px]" />
+                </button>
+                <button
+                  type="button"
+                  class="opacity-0 group-hover:opacity-100 text-neutral-400 hover:text-red-500 transition-opacity p-0.5 border-0 bg-transparent cursor-pointer"
+                  title="删除会话"
+                  @click="handleDeleteSession(s.id, $event)"
+                >
+                  <i class="i-lucide-trash-2 text-xs" />
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -317,32 +312,59 @@ const promptShortcuts = [
       <main class="flex-1 flex flex-col h-screen min-w-0">
         <!-- 顶栏操作区 -->
         <header
-          class="flex items-center justify-between px-6 py-3 border-b border-black/[0.06] dark:border-white/[0.08] backdrop-blur-2xl"
+          class="flex items-center justify-between gap-2 px-6 py-3 border-b border-black/[0.06] dark:border-white/[0.08] backdrop-blur-2xl shrink-0"
           :class="isDark ? 'bg-[#1c1c1e]/70' : 'bg-white/70'"
         >
-          <div class="flex items-center gap-2.5">
-            <h1 class="text-sm font-semibold tracking-tight">{{ currentSession.title }}</h1>
-            <span class="flex h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+          <div class="flex items-center gap-3 min-w-0">
+            <SegmentedControl
+              v-model="studioView"
+              :options="[
+                { value: 'chat', label: '对话', icon: 'i-lucide-message-square' },
+                { value: 'arena', label: '对比', icon: 'i-lucide-columns-2' },
+                { value: 'bots', label: '智能体', icon: 'i-lucide-bot' },
+                { value: 'pdf', label: 'ChatPDF', icon: 'i-lucide-file-text' },
+                { value: 'write', label: '写作', icon: 'i-lucide-pen-line' },
+                { value: 'translate', label: '翻译', icon: 'i-lucide-languages' },
+                { value: 'art', label: '绘图', icon: 'i-lucide-palette' },
+              ]"
+            />
+            <span
+              v-if="studioView === 'chat'"
+              class="flex h-2 w-2 rounded-full shrink-0"
+              :class="runtime.isRunning.value ? 'bg-[#007AFF] animate-ping' : 'bg-emerald-500'"
+            />
           </div>
 
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-2 flex-wrap justify-end">
+            <!-- 扩展工具调用开关（本地知识库检索 / 网页提取 / 写入便笺） -->
+            <Tooltip content="开启后允许模型自主调用本地知识库检索、当前网页提取与写入便笺（需所选模型支持 Function Calling）">
+              <Button
+                :variant="enableExtensionTools ? 'primary' : 'secondary'"
+                size="sm"
+                @click="enableExtensionTools = !enableExtensionTools"
+              >
+                <i class="i-lucide-wrench text-xs mr-1" />
+                <span>{{ enableExtensionTools ? '工具已开启' : '扩展工具' }}</span>
+              </Button>
+            </Tooltip>
+
             <!-- 实时模型选择器 -->
-            <div class="flex items-center gap-1.5">
-              <span class="text-[11px] text-neutral-400 font-medium">模型:</span>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span class="text-[11px] text-neutral-400 font-medium whitespace-nowrap shrink-0">模型:</span>
               <Select
                 v-model="currentChatModel"
                 :options="settingsStore.availableModels"
-                class="w-56 text-xs"
+                class="w-48 text-xs"
               />
             </div>
 
             <!-- 角色人设选择器 -->
-            <div class="flex items-center gap-1.5">
-              <span class="text-[11px] text-neutral-400 font-medium">人设:</span>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span class="text-[11px] text-neutral-400 font-medium whitespace-nowrap shrink-0">人设:</span>
               <Select
                 :model-value="settingsStore.activePromptPresetId"
                 :options="promptRoleOptions"
-                class="w-44 text-xs"
+                class="w-40 text-xs"
                 @update:model-value="(val) => { if (typeof val === 'string') settingsStore.setActivePromptPreset(val); }"
               />
             </div>
@@ -358,102 +380,108 @@ const promptShortcuts = [
           </div>
         </header>
 
-        <!-- 消息滚动流 -->
-        <div
-          ref="messagesContainer"
-          class="flex-1 overflow-y-auto p-6 flex flex-col gap-5 max-w-4xl w-full mx-auto"
-        >
-          <div
-            v-for="msg in currentSession.messages"
-            :key="msg.id"
-            class="flex flex-col gap-1.5 animate-in fade-in duration-150"
-            :class="msg.role === 'user' ? 'items-end' : 'items-start'"
-          >
-            <!-- 角色与时间元数据 -->
-            <div class="flex items-center gap-2 px-1 text-[11px] text-neutral-400 font-mono">
-              <span v-if="msg.role === 'user'">👤 提问者</span>
-              <span v-else class="flex items-center gap-1 text-[#007AFF] font-semibold">
-                <i class="i-lucide-bot text-xs" />
-                <span>{{ currentChatModel }}</span>
-              </span>
-              <span>{{ dayjs(msg.timestamp).format('HH:mm:ss') }}</span>
-            </div>
-
-            <!-- 用户气泡 -->
-            <div
-              v-if="msg.role === 'user'"
-              class="max-w-[75%] rounded-2xl rounded-tr-sm bg-[#007AFF] text-white px-4 py-2.5 text-xs shadow-sm font-sans whitespace-pre-wrap select-text leading-relaxed"
+        <!-- 视窗 1：单模型对话 -->
+        <ThreadRoot v-if="studioView === 'chat'" :runtime="runtime">
+          <ThreadViewport>
+            <ThreadMessages
+              @copy="triggerToast('已复制消息文本', 'success')"
+              @open-settings="openOptionsPage"
             >
-              {{ msg.content }}
-            </div>
-
-            <!-- AI 助手卡片 -->
-            <div
-              v-else
-              class="w-full rounded-2xl rounded-tl-sm bg-white dark:bg-[#1c1c1e] border border-black/[0.06] dark:border-white/[0.08] p-4 shadow-[0_2px_12px_rgba(0,0,0,0.03)] text-xs text-neutral-800 dark:text-neutral-200 select-text"
-            >
-              <div v-if="!msg.content && isStreaming" class="flex items-center gap-2 text-neutral-400 py-2">
-                <i class="i-lucide-loader-2 text-sm animate-spin text-[#007AFF]" />
-                <span>正在思考中...</span>
-              </div>
-              <template v-else>
-                <MarkdownViewer :content="msg.content" />
-                <span v-if="isStreaming && msg.id === currentSession.messages[currentSession.messages.length - 1]?.id" class="inline-block w-1.5 h-3.5 bg-[#007AFF] ml-0.5 animate-pulse align-middle" />
+              <template #empty>
+                <div class="py-20">
+                  <Empty
+                    title="开始新的对话"
+                    :description="`当前使用 ${currentChatModel}。支持图片/文档附件、输入 / 呼出 Prompt 库、消息分支切换与本地离线保存。`"
+                    icon="i-lucide-message-square-plus"
+                  />
+                </div>
               </template>
-            </div>
+            </ThreadMessages>
+          </ThreadViewport>
+
+          <ThreadScrollToBottom />
+
+          <ComposerRoot
+            :model="currentChatModel"
+            :system-prompt="settingsStore.currentSystemPrompt"
+            :enable-tools="enableExtensionTools"
+            :prompts="composerPromptTemplates"
+            :placeholder="`向 ${currentChatModel || 'AI'} 提问，输入 / 呼出模板库，或粘贴图片... (Enter 发送)`"
+            @stopped="triggerToast('已停止生成', 'info')"
+          >
+            <template #above="{ submit, isRunning }">
+              <div class="flex items-center gap-2 overflow-x-auto pb-0.5 text-xs">
+                <button
+                  v-for="p in promptShortcuts"
+                  :key="p.label"
+                  type="button"
+                  :disabled="isRunning"
+                  class="flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/[0.04] dark:bg-white/[0.06] hover:bg-black/[0.08] dark:hover:bg-white/[0.1] disabled:opacity-50 text-neutral-700 dark:text-neutral-300 whitespace-nowrap border-0 cursor-pointer transition-all active:scale-95 text-xs font-medium"
+                  @click="submit(p.prompt)"
+                >
+                  <i :class="p.icon" class="text-[#007AFF] text-xs" />
+                  <span>{{ p.label }}</span>
+                </button>
+              </div>
+            </template>
+          </ComposerRoot>
+        </ThreadRoot>
+
+        <!-- 视窗 2：多模型并行对比 (Arena) -->
+        <ModelArenaPanel
+          v-else-if="studioView === 'arena'"
+          :available-models="settingsStore.availableModels"
+          :system-prompt="settingsStore.currentSystemPrompt"
+          @copy="triggerToast('已复制模型回答', 'success')"
+          @open-settings="openOptionsPage"
+        />
+
+        <!-- 视窗 3：AI 智能体广场 (Bots) -->
+        <BotsPanel
+          v-else-if="studioView === 'bots'"
+          :bots="settingsStore.systemPromptPresets"
+          :active-bot-id="settingsStore.activePromptPresetId"
+          @launch="handleLaunchBot"
+          @create="handleCreateBot"
+          @delete="handleDeleteBot"
+        />
+
+        <!-- 视窗 4：ChatPDF 文档研读 -->
+        <ChatPdfPanel
+          v-else-if="studioView === 'pdf'"
+          :model="currentChatModel"
+          @copy="triggerToast('已复制回答', 'success')"
+          @open-settings="openOptionsPage"
+        />
+
+        <!-- 视窗 5：AI 写作助手 (撰写 & 回复) -->
+        <div v-else-if="studioView === 'write'" class="flex-1 overflow-y-auto p-6">
+          <div class="max-w-3xl mx-auto flex flex-col min-h-full">
+            <WritingPanel
+              :model="currentChatModel"
+              @copy="triggerToast('已复制生成内容', 'success')"
+              @open-settings="openOptionsPage"
+            />
           </div>
         </div>
 
-        <!-- 底部输入与 Prompt 快捷栏 -->
-        <footer class="p-4 border-t border-black/[0.06] dark:border-white/[0.08] max-w-4xl w-full mx-auto flex flex-col gap-2.5">
-          <!-- 快捷 Prompt 胶囊 -->
-          <div class="flex items-center gap-2 overflow-x-auto pb-0.5 text-xs">
-            <button
-              v-for="p in promptShortcuts"
-              :key="p.label"
-              type="button"
-              class="flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/[0.04] dark:bg-white/[0.06] hover:bg-black/[0.08] dark:hover:bg-white/[0.1] text-neutral-700 dark:text-neutral-300 whitespace-nowrap border-0 cursor-pointer transition-all active:scale-95 text-xs font-medium"
-              @click="handleSendMessage(p.prompt)"
-            >
-              <span>{{ p.label }}</span>
-            </button>
-          </div>
-
-          <!-- 输入框卡片 -->
-          <div class="relative flex items-end rounded-2xl bg-white dark:bg-[#1c1c1e] border border-black/10 dark:border-white/10 p-2 shadow-[0_4px_16px_rgba(0,0,0,0.06)] focus-within:border-[#007AFF] transition-all">
-            <textarea
-              v-model="inputQuery"
-              :placeholder="'向 ' + (currentChatModel || 'AI') + ' 提问任何内容... (Enter 发送，Shift+Enter 换行)'"
-              rows="3"
-              class="w-full resize-none border-0 bg-transparent px-2.5 py-1.5 text-xs text-neutral-900 dark:text-neutral-100 placeholder-neutral-400 focus:outline-none leading-relaxed"
-              @keydown.enter.exact.prevent="handleSendMessage()"
+        <!-- 视窗 6：AI 多语种翻译 -->
+        <div v-else-if="studioView === 'translate'" class="flex-1 overflow-y-auto p-6">
+          <div class="max-w-3xl mx-auto flex flex-col min-h-full">
+            <TranslatePanel
+              :model="currentChatModel"
+              :default-target-lang="settingsStore.defaultTargetLang"
+              @copy="triggerToast('译文已复制', 'success')"
+              @open-settings="openOptionsPage"
             />
-
-            <div class="flex items-center gap-2 pl-2">
-              <Button
-                v-if="isStreaming"
-                variant="destructive"
-                size="sm"
-                class="rounded-xl px-3 h-8"
-                @click="handleStopStream"
-              >
-                <i class="i-lucide-square text-xs mr-1" />
-                停止生成
-              </Button>
-              <Button
-                v-else
-                variant="primary"
-                size="sm"
-                :disabled="!inputQuery.trim()"
-                class="rounded-xl px-3.5 h-8 font-medium"
-                @click="handleSendMessage()"
-              >
-                <i class="i-lucide-send text-xs mr-1" />
-                发送
-              </Button>
-            </div>
           </div>
-        </footer>
+        </div>
+
+        <!-- 视窗 7：AI 图像生成 (Art) -->
+        <ImageGenPanel
+          v-else-if="studioView === 'art'"
+          @open-settings="openOptionsPage"
+        />
       </main>
     </div>
   </TooltipProvider>

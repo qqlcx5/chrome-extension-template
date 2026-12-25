@@ -173,7 +173,7 @@ const triggerHeightClass = computed(() =>
         :align="align"
         :side-offset="6"
         :collision-padding="10"
-        class="z-[60] flex max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-xl border border-slate-200/90 bg-white/98 text-slate-900 shadow-xl backdrop-blur-xl focus:outline-none dark:border-white/12 dark:bg-[#171433]/98 dark:text-slate-100"
+        class="z-[60] flex max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-xl border border-slate-200/90 bg-ui-surface-popover text-slate-900 shadow-xl backdrop-blur-xl focus:outline-none dark:border-white/12 dark:text-slate-100"
       >
         <!-- Left Shortcuts Sidebar (Element Plus style) -->
         <div

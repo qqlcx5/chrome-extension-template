@@ -1,0 +1,3110 @@
+{
+  "schemaVersion": 1,
+  "project": "chrome-vue-template",
+  "stack": {
+    "framework": "Vue 3 + WXT (Manifest V3) + TypeScript",
+    "primitives": "Reka UI v2 + CVA + cn()",
+    "styling": "UnoCSS (presetWind3 + presetAttributify + presetIcons @iconify-json/lucide)",
+    "componentRoot": "components/ui",
+    "barrel": "@/components/ui"
+  },
+  "counts": {
+    "components": 36,
+    "exported": 36,
+    "templates": 5,
+    "themes": 5,
+    "semanticVars": 26
+  },
+  "components": [
+    {
+      "name": "AccordionItem",
+      "group": "navigation",
+      "path": "components/ui/AccordionItem.vue",
+      "importPath": "@/components/ui",
+      "exported": true,
+      "documented": true,
+      "props": [
+        {
+          "name": "as",
+          "type": "globalThis.Component | AsTag | undefined",
+          "required": false,
+          "default": null,
+          "description": "The element or component this component should render as. Can be overwritten by `asChild`."
+        },
+        {
+          "name": "asChild",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "Change the default rendered element for the one passed as a child, merging their props and behavior.\n\nRead our [Composition](https://www.reka-ui.com/docs/guides/composition) guide for more details."
+        },
+        {
+          "name": "disabled",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "Whether or not an accordion item is disabled from user interaction.\nWhen `true`, prevents the user from interacting with the item."
+        },
+        {
+          "name": "icon",
+          "type": "string | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "title",
+          "type": "string | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "unmountOnHide",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "When `true`, the element will be unmounted on closed state."
+        },
+        {
+          "name": "value",
+          "type": "string",
+          "required": true,
+          "default": null,
+          "description": "A string value for the accordion item. All items within an accordion should use a unique value."
+        }
+      ],
+      "emits": [],
+      "slots": [
+        {
+          "name": "default",
+          "type": "{}",
+          "description": ""
+        },
+        {
+          "name": "title",
+          "type": "{}",
+          "description": ""
+        }
+      ],
+      "exposed": [],
+      "usageCount": 0,
+      "usageFiles": [],
+      "testCount": 0
+    },
+    {
+      "name": "Avatar",
+      "group": "display",
+      "path": "components/ui/Avatar.vue",
+      "importPath": "@/components/ui",
+      "exported": true,
+      "documented": true,
+      "props": [
+        {
+          "name": "alt",
+          "type": "string | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "fallback",
+          "type": "string | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "icon",
+          "type": "string | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "shape",
+          "type": "\"circle\" | \"squircle\" | undefined",
+          "required": false,
+          "default": "\"circle\"",
+          "description": ""
+        },
+        {
+          "name": "size",
+          "type": "\"default\" | \"sm\" | \"lg\" | undefined",
+          "required": false,
+          "default": "\"default\"",
+          "description": ""
+        },
+        {
+          "name": "src",
+          "type": "string | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        }
+      ],
+      "emits": [],
+      "slots": [],
+      "exposed": [],
+      "usageCount": 0,
+      "usageFiles": [],
+      "testCount": 0
+    },
+    {
+      "name": "Badge",
+      "group": "display",
+      "path": "components/ui/Badge.vue",
+      "importPath": "@/components/ui",
+      "exported": true,
+      "documented": true,
+      "props": [
+        {
+          "name": "icon",
+          "type": "string | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "variant",
+          "type": "\"default\" | \"primary\" | \"success\" | \"destructive\" | \"warning\" | \"purple\" | \"indigo\" | \"secondary\" | \"outline\" | null | undefined",
+          "required": false,
+          "default": "\"default\"",
+          "description": ""
+        }
+      ],
+      "emits": [],
+      "slots": [
+        {
+          "name": "default",
+          "type": "{}",
+          "description": ""
+        }
+      ],
+      "exposed": [],
+      "usageCount": 12,
+      "usageFiles": [
+        "entrypoints/chat/App.vue",
+        "entrypoints/options/App.vue",
+        "entrypoints/reader/App.vue",
+        "entrypoints/sidepanel/App.vue",
+        "features/ai-chat/components/BotsPanel.vue",
+        "features/ai-chat/components/ChatPdfPanel.vue",
+        "features/ai-chat/components/ImageGenPanel.vue",
+        "features/ai-chat/components/ModelArenaPanel.vue",
+        "features/ai-chat/components/tools/DefaultToolCard.vue",
+        "features/ai-chat/components/tools/KnowledgeSearchToolCard.vue",
+        "features/ai-chat/components/tools/PageExtractToolCard.vue",
+        "features/ai-chat/components/tools/SaveMemoToolCard.vue"
+      ],
+      "testCount": 0
+    },
+    {
+      "name": "Button",
+      "group": "action",
+      "path": "components/ui/Button.vue",
+      "importPath": "@/components/ui",
+      "exported": true,
+      "documented": true,
+      "props": [
+        {
+          "name": "as",
+          "type": "string | undefined",
+          "required": false,
+          "default": "\"button\"",
+          "description": "The element or component this component should render as. Can be overwritten by `asChild`."
+        },
+        {
+          "name": "asChild",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "Change the default rendered element for the one passed as a child, merging their props and behavior.\n\nRead our [Composition](https://www.reka-ui.com/docs/guides/composition) guide for more details."
+        },
+        {
+          "name": "icon",
+          "type": "string | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "size",
+          "type": "\"icon\" | \"default\" | \"sm\" | \"lg\" | \"icon-sm\" | null | undefined",
+          "required": false,
+          "default": "\"default\"",
+          "description": ""
+        },
+        {
+          "name": "variant",
+          "type": "\"default\" | \"link\" | \"primary\" | \"success\" | \"destructive\" | \"secondary\" | \"outline\" | \"neutral\" | \"ghost\" | null | undefined",
+          "required": false,
+          "default": "\"default\"",
+          "description": ""
+        }
+      ],
+      "emits": [],
+      "slots": [
+        {
+          "name": "default",
+          "type": "{}",
+          "description": ""
+        }
+      ],
+      "exposed": [],
+      "usageCount": 19,
+      "usageFiles": [
+        "entrypoints/chat/App.vue",
+        "entrypoints/options/App.vue",
+        "entrypoints/popup/App.vue",
+        "entrypoints/reader/App.vue",
+        "entrypoints/sidepanel/App.vue",
+        "features/ai-chat/components/BotsPanel.vue",
+        "features/ai-chat/components/ChatPdfPanel.vue",
+        "features/ai-chat/components/ComposerRoot.vue",
+        "features/ai-chat/components/ImageGenPanel.vue",
+        "features/ai-chat/components/MessageBranchPicker.vue",
+        "features/ai-chat/components/MessageParts.vue",
+        "features/ai-chat/components/MessageReasoning.vue",
+        "features/ai-chat/components/MessageRoot.vue",
+        "features/ai-chat/components/ModelArenaPanel.vue",
+        "features/ai-chat/components/ThreadScrollToBottom.vue",
+        "features/ai-chat/components/TranslatePanel.vue",
+        "features/ai-chat/components/WritingPanel.vue",
+        "features/ai-chat/components/tools/DefaultToolCard.vue",
+        "features/ai-chat/components/tools/KnowledgeSearchToolCard.vue"
+      ],
+      "testCount": 1
+    },
+    {
+      "name": "Card",
+      "group": "display",
+      "path": "components/ui/Card.vue",
+      "importPath": "@/components/ui",
+      "exported": true,
+      "documented": true,
+      "props": [
+        {
+          "name": "contentClass",
+          "type": "ClassValue",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "description",
+          "type": "string | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "icon",
+          "type": "string | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "iconBg",
+          "type": "string | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "title",
+          "type": "string | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        }
+      ],
+      "emits": [],
+      "slots": [
+        {
+          "name": "default",
+          "type": "{}",
+          "description": ""
+        },
+        {
+          "name": "footer",
+          "type": "{}",
+          "description": ""
+        },
+        {
+          "name": "header",
+          "type": "{}",
+          "description": ""
+        }
+      ],
+      "exposed": [],
+      "usageCount": 6,
+      "usageFiles": [
+        "entrypoints/options/App.vue",
+        "entrypoints/popup/App.vue",
+        "entrypoints/sidepanel/App.vue",
+        "features/ai-chat/components/ImageGenPanel.vue",
+        "features/ai-chat/components/MessageParts.vue",
+        "features/ai-chat/components/WritingPanel.vue"
+      ],
+      "testCount": 0
+    },
+    {
+      "name": "Checkbox",
+      "group": "form",
+      "path": "components/ui/Checkbox.vue",
+      "importPath": "@/components/ui",
+      "exported": true,
+      "documented": true,
+      "props": [
+        {
+          "name": "as",
+          "type": "globalThis.Component | AsTag | undefined",
+          "required": false,
+          "default": null,
+          "description": "The element or component this component should render as. Can be overwritten by `asChild`."
+        },
+        {
+          "name": "asChild",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "Change the default rendered element for the one passed as a child, merging their props and behavior.\n\nRead our [Composition](https://www.reka-ui.com/docs/guides/composition) guide for more details."
+        },
+        {
+          "name": "defaultValue",
+          "type": "boolean | \"indeterminate\" | undefined",
+          "required": false,
+          "default": null,
+          "description": "The value of the checkbox when it is initially rendered. Use when you do not need to control its value."
+        },
+        {
+          "name": "disabled",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "When `true`, prevents the user from interacting with the checkbox"
+        },
+        {
+          "name": "falseValue",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "The value used when the checkbox is unchecked. Defaults to `false`."
+        },
+        {
+          "name": "id",
+          "type": "string | undefined",
+          "required": false,
+          "default": null,
+          "description": "Id of the element"
+        },
+        {
+          "name": "modelValue",
+          "type": "boolean | \"indeterminate\" | null | undefined",
+          "required": false,
+          "default": null,
+          "description": "The controlled value of the checkbox. Can be binded with v-model."
+        },
+        {
+          "name": "name",
+          "type": "string | undefined",
+          "required": false,
+          "default": null,
+          "description": "The name of the field. Submitted with its owning form as part of a name/value pair."
+        },
+        {
+          "name": "required",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "When `true`, indicates that the user must set the value before the owning form can be submitted."
+        },
+        {
+          "name": "trueValue",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "The value used when the checkbox is checked. Defaults to `true`."
+        },
+        {
+          "name": "value",
+          "type": "AcceptableValue | undefined",
+          "required": false,
+          "default": null,
+          "description": "The value given as data when submitted with a `name`."
+        }
+      ],
+      "emits": [
+        {
+          "name": "update:modelValue",
+          "type": "[value: boolean | \"indeterminate\"]",
+          "description": ""
+        }
+      ],
+      "slots": [],
+      "exposed": [],
+      "usageCount": 0,
+      "usageFiles": [],
+      "testCount": 0
+    },
+    {
+      "name": "DatePicker",
+      "group": "form",
+      "path": "components/ui/DatePicker.vue",
+      "importPath": "@/components/ui",
+      "exported": true,
+      "documented": true,
+      "props": [
+        {
+          "name": "align",
+          "type": "\"start\" | \"center\" | \"end\" | undefined",
+          "required": false,
+          "default": "\"start\"",
+          "description": ""
+        },
+        {
+          "name": "clearable",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": "true",
+          "description": ""
+        },
+        {
+          "name": "disabled",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": "false",
+          "description": ""
+        },
+        {
+          "name": "max",
+          "type": "string | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "min",
+          "type": "string | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "modelValue",
+          "type": "string | null | undefined",
+          "required": false,
+          "default": "\"\"",
+          "description": ""
+        },
+        {
+          "name": "placeholder",
+          "type": "string | undefined",
+          "required": false,
+          "default": "\"选择日期\"",
+          "description": ""
+        },
+        {
+          "name": "shortcuts",
+          "type": "DateShortcut[] | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "side",
+          "type": "\"bottom\" | \"top\" | \"right\" | \"left\" | undefined",
+          "required": false,
+          "default": "\"bottom\"",
+          "description": ""
+        },
+        {
+          "name": "size",
+          "type": "\"sm\" | \"md\" | undefined",
+          "required": false,
+          "default": "\"sm\"",
+          "description": ""
+        }
+      ],
+      "emits": [
+        {
+          "name": "change",
+          "type": "[value: string]",
+          "description": ""
+        },
+        {
+          "name": "update:modelValue",
+          "type": "[value: string]",
+          "description": ""
+        }
+      ],
+      "slots": [],
+      "exposed": [],
+      "usageCount": 0,
+      "usageFiles": [],
+      "testCount": 0
+    },
+    {
+      "name": "DateRangePicker",
+      "group": "form",
+      "path": "components/ui/DateRangePicker.vue",
+      "importPath": "@/components/ui",
+      "exported": true,
+      "documented": true,
+      "props": [
+        {
+          "name": "align",
+          "type": "\"start\" | \"center\" | \"end\" | undefined",
+          "required": false,
+          "default": "\"start\"",
+          "description": ""
+        },
+        {
+          "name": "clearable",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": "true",
+          "description": ""
+        },
+        {
+          "name": "disabled",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": "false",
+          "description": ""
+        },
+        {
+          "name": "endPlaceholder",
+          "type": "string | undefined",
+          "required": false,
+          "default": "\"结束日期\"",
+          "description": ""
+        },
+        {
+          "name": "max",
+          "type": "string | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "min",
+          "type": "string | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "modelValue",
+          "type": "[string, string] | null | undefined",
+          "required": false,
+          "default": "null",
+          "description": ""
+        },
+        {
+          "name": "numberOfMonths",
+          "type": "1 | 2 | undefined",
+          "required": false,
+          "default": "2",
+          "description": ""
+        },
+        {
+          "name": "shortcuts",
+          "type": "DateRangeShortcut[] | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "side",
+          "type": "\"bottom\" | \"top\" | \"right\" | \"left\" | undefined",
+          "required": false,
+          "default": "\"bottom\"",
+          "description": ""
+        },
+        {
+          "name": "size",
+          "type": "\"sm\" | \"md\" | undefined",
+          "required": false,
+          "default": "\"sm\"",
+          "description": ""
+        },
+        {
+          "name": "startPlaceholder",
+          "type": "string | undefined",
+          "required": false,
+          "default": "\"开始日期\"",
+          "description": ""
+        }
+      ],
+      "emits": [
+        {
+          "name": "change",
+          "type": "[value: [string, string] | null]",
+          "description": ""
+        },
+        {
+          "name": "update:modelValue",
+          "type": "[value: [string, string] | null]",
+          "description": ""
+        }
+      ],
+      "slots": [],
+      "exposed": [],
+      "usageCount": 0,
+      "usageFiles": [],
+      "testCount": 0
+    },
+    {
+      "name": "DecimalInput",
+      "group": "form",
+      "path": "components/ui/DecimalInput.vue",
+      "importPath": "@/components/ui",
+      "exported": true,
+      "documented": true,
+      "props": [
+        {
+          "name": "ariaLabel",
+          "type": "string | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "disabled",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": "false",
+          "description": ""
+        },
+        {
+          "name": "highlightNonZero",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": "false",
+          "description": ""
+        },
+        {
+          "name": "inputClass",
+          "type": "ClassValue",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "max",
+          "type": "number | undefined",
+          "required": false,
+          "default": "9999",
+          "description": ""
+        },
+        {
+          "name": "min",
+          "type": "number | undefined",
+          "required": false,
+          "default": "0",
+          "description": ""
+        },
+        {
+          "name": "modelValue",
+          "type": "string | number | null | undefined",
+          "required": false,
+          "default": "0",
+          "description": ""
+        },
+        {
+          "name": "placeholder",
+          "type": "string | undefined",
+          "required": false,
+          "default": "\"0\"",
+          "description": ""
+        },
+        {
+          "name": "precision",
+          "type": "number | undefined",
+          "required": false,
+          "default": "1",
+          "description": "保留小数位数，默认 1 位"
+        },
+        {
+          "name": "shiftStep",
+          "type": "number | undefined",
+          "required": false,
+          "default": "1",
+          "description": "按住 Shift 点击或方向键时的快速步进，默认 1"
+        },
+        {
+          "name": "showSteppers",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": "true",
+          "description": ""
+        },
+        {
+          "name": "showUnit",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": "false",
+          "description": ""
+        },
+        {
+          "name": "size",
+          "type": "\"sm\" | \"md\" | \"xs\" | undefined",
+          "required": false,
+          "default": "\"sm\"",
+          "description": ""
+        },
+        {
+          "name": "step",
+          "type": "number | undefined",
+          "required": false,
+          "default": "0.1",
+          "description": "常规步进，默认 0.1"
+        },
+        {
+          "name": "title",
+          "type": "string | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "unit",
+          "type": "string | undefined",
+          "required": false,
+          "default": "\"\"",
+          "description": ""
+        }
+      ],
+      "emits": [
+        {
+          "name": "commit",
+          "type": "[value: number]",
+          "description": ""
+        },
+        {
+          "name": "update:modelValue",
+          "type": "[value: number]",
+          "description": ""
+        }
+      ],
+      "slots": [],
+      "exposed": [],
+      "usageCount": 0,
+      "usageFiles": [],
+      "testCount": 0
+    },
+    {
+      "name": "DialogContent",
+      "group": "overlay",
+      "path": "components/ui/DialogContent.vue",
+      "importPath": "@/components/ui",
+      "exported": true,
+      "documented": true,
+      "props": [
+        {
+          "name": "as",
+          "type": "globalThis.Component | AsTag | undefined",
+          "required": false,
+          "default": null,
+          "description": "The element or component this component should render as. Can be overwritten by `asChild`."
+        },
+        {
+          "name": "asChild",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "Change the default rendered element for the one passed as a child, merging their props and behavior.\n\nRead our [Composition](https://www.reka-ui.com/docs/guides/composition) guide for more details."
+        },
+        {
+          "name": "disableOutsidePointerEvents",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "When `true`, hover/focus/click interactions will be disabled on elements outside\nthe `DismissableLayer`. Users will need to click twice on outside elements to\ninteract with them: once to close the `DismissableLayer`, and again to trigger the element."
+        },
+        {
+          "name": "forceMount",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "Used to force mounting when more control is needed. Useful when\ncontrolling animation with Vue animation libraries."
+        }
+      ],
+      "emits": [
+        {
+          "name": "closeAutoFocus",
+          "type": "[event: Event]",
+          "description": ""
+        },
+        {
+          "name": "escapeKeyDown",
+          "type": "[event: KeyboardEvent]",
+          "description": ""
+        },
+        {
+          "name": "focusOutside",
+          "type": "[event: FocusOutsideEvent]",
+          "description": ""
+        },
+        {
+          "name": "interactOutside",
+          "type": "[event: PointerDownOutsideEvent | FocusOutsideEvent]",
+          "description": ""
+        },
+        {
+          "name": "openAutoFocus",
+          "type": "[event: Event]",
+          "description": ""
+        },
+        {
+          "name": "pointerDownOutside",
+          "type": "[event: PointerDownOutsideEvent]",
+          "description": ""
+        }
+      ],
+      "slots": [
+        {
+          "name": "default",
+          "type": "{}",
+          "description": ""
+        }
+      ],
+      "exposed": [],
+      "usageCount": 1,
+      "usageFiles": [
+        "entrypoints/options/App.vue"
+      ],
+      "testCount": 0
+    },
+    {
+      "name": "DropdownMenu",
+      "group": "action",
+      "path": "components/ui/DropdownMenu.vue",
+      "importPath": "@/components/ui",
+      "exported": true,
+      "documented": true,
+      "props": [
+        {
+          "name": "align",
+          "type": "\"start\" | \"center\" | \"end\" | undefined",
+          "required": false,
+          "default": "\"end\"",
+          "description": ""
+        },
+        {
+          "name": "groups",
+          "type": "DropdownGroup[] | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "side",
+          "type": "\"bottom\" | \"top\" | \"right\" | \"left\" | undefined",
+          "required": false,
+          "default": "\"bottom\"",
+          "description": ""
+        },
+        {
+          "name": "sideOffset",
+          "type": "number | undefined",
+          "required": false,
+          "default": "6",
+          "description": ""
+        }
+      ],
+      "emits": [],
+      "slots": [
+        {
+          "name": "default",
+          "type": "{}",
+          "description": ""
+        },
+        {
+          "name": "trigger",
+          "type": "{}",
+          "description": ""
+        }
+      ],
+      "exposed": [],
+      "usageCount": 0,
+      "usageFiles": [],
+      "testCount": 0
+    },
+    {
+      "name": "Empty",
+      "group": "display",
+      "path": "components/ui/Empty.vue",
+      "importPath": "@/components/ui",
+      "exported": true,
+      "documented": true,
+      "props": [
+        {
+          "name": "description",
+          "type": "string | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "icon",
+          "type": "string | undefined",
+          "required": false,
+          "default": "\"i-lucide-inbox\"",
+          "description": ""
+        },
+        {
+          "name": "title",
+          "type": "string | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        }
+      ],
+      "emits": [],
+      "slots": [
+        {
+          "name": "default",
+          "type": "{}",
+          "description": ""
+        }
+      ],
+      "exposed": [],
+      "usageCount": 3,
+      "usageFiles": [
+        "entrypoints/chat/App.vue",
+        "entrypoints/sidepanel/App.vue",
+        "features/ai-chat/components/ChatPdfPanel.vue"
+      ],
+      "testCount": 0
+    },
+    {
+      "name": "ImageLightbox",
+      "group": "overlay",
+      "path": "components/ui/ImageLightbox.vue",
+      "importPath": "@/components/ui",
+      "exported": true,
+      "documented": true,
+      "props": [
+        {
+          "name": "images",
+          "type": "LightboxItem[]",
+          "required": true,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "index",
+          "type": "number | undefined",
+          "required": false,
+          "default": "0",
+          "description": ""
+        },
+        {
+          "name": "open",
+          "type": "boolean",
+          "required": true,
+          "default": null,
+          "description": ""
+        }
+      ],
+      "emits": [
+        {
+          "name": "update:index",
+          "type": "[value: number]",
+          "description": ""
+        },
+        {
+          "name": "update:open",
+          "type": "[value: boolean]",
+          "description": ""
+        }
+      ],
+      "slots": [],
+      "exposed": [],
+      "usageCount": 0,
+      "usageFiles": [],
+      "testCount": 0
+    },
+    {
+      "name": "Input",
+      "group": "form",
+      "path": "components/ui/Input.vue",
+      "importPath": "@/components/ui",
+      "exported": true,
+      "documented": true,
+      "props": [
+        {
+          "name": "clearable",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "defaultValue",
+          "type": "string | number | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "disabled",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "icon",
+          "type": "string | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "modelValue",
+          "type": "string | number | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "placeholder",
+          "type": "string | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "type",
+          "type": "string | undefined",
+          "required": false,
+          "default": "\"text\"",
+          "description": ""
+        }
+      ],
+      "emits": [
+        {
+          "name": "update:modelValue",
+          "type": "[payload: string | number]",
+          "description": ""
+        }
+      ],
+      "slots": [
+        {
+          "name": "icon",
+          "type": "{}",
+          "description": ""
+        }
+      ],
+      "exposed": [],
+      "usageCount": 9,
+      "usageFiles": [
+        "entrypoints/chat/App.vue",
+        "entrypoints/options/App.vue",
+        "entrypoints/sidepanel/App.vue",
+        "features/ai-chat/components/BotsPanel.vue",
+        "features/ai-chat/components/ComposerRoot.vue",
+        "features/ai-chat/components/ImageGenPanel.vue",
+        "features/ai-chat/components/ModelArenaPanel.vue",
+        "features/ai-chat/components/TranslatePanel.vue",
+        "features/ai-chat/components/WritingPanel.vue"
+      ],
+      "testCount": 0
+    },
+    {
+      "name": "Kbd",
+      "group": "display",
+      "path": "components/ui/Kbd.vue",
+      "importPath": "@/components/ui",
+      "exported": true,
+      "documented": true,
+      "props": [],
+      "emits": [],
+      "slots": [
+        {
+          "name": "default",
+          "type": "{}",
+          "description": ""
+        }
+      ],
+      "exposed": [],
+      "usageCount": 3,
+      "usageFiles": [
+        "entrypoints/options/App.vue",
+        "entrypoints/popup/App.vue",
+        "entrypoints/sidepanel/App.vue"
+      ],
+      "testCount": 0
+    },
+    {
+      "name": "MarkdownViewer",
+      "group": "display",
+      "path": "components/ui/MarkdownViewer.vue",
+      "importPath": "@/components/ui",
+      "exported": true,
+      "documented": true,
+      "props": [
+        {
+          "name": "content",
+          "type": "string",
+          "required": true,
+          "default": "\"\"",
+          "description": ""
+        },
+        {
+          "name": "streaming",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": "false",
+          "description": ""
+        }
+      ],
+      "emits": [
+        {
+          "name": "wikilink-click",
+          "type": "[target: string]",
+          "description": ""
+        }
+      ],
+      "slots": [],
+      "exposed": [],
+      "usageCount": 4,
+      "usageFiles": [
+        "components/reader/DocumentReader.vue",
+        "components/reader/TranslationDualView.vue",
+        "entrypoints/reader/App.vue",
+        "entrypoints/sidepanel/App.vue"
+      ],
+      "testCount": 0
+    },
+    {
+      "name": "Pagination",
+      "group": "navigation",
+      "path": "components/ui/Pagination.vue",
+      "importPath": "@/components/ui",
+      "exported": true,
+      "documented": true,
+      "props": [
+        {
+          "name": "disabled",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": "false",
+          "description": ""
+        },
+        {
+          "name": "itemsPerPage",
+          "type": "number | undefined",
+          "required": false,
+          "default": "20",
+          "description": ""
+        },
+        {
+          "name": "modelValue",
+          "type": "number | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "page",
+          "type": "number | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "pageSizeOptions",
+          "type": "number[] | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "showEdges",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": "true",
+          "description": ""
+        },
+        {
+          "name": "showPageSize",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": "false",
+          "description": ""
+        },
+        {
+          "name": "showTotal",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": "true",
+          "description": ""
+        },
+        {
+          "name": "siblingCount",
+          "type": "number | undefined",
+          "required": false,
+          "default": "1",
+          "description": ""
+        },
+        {
+          "name": "total",
+          "type": "number",
+          "required": true,
+          "default": "0",
+          "description": ""
+        }
+      ],
+      "emits": [
+        {
+          "name": "change",
+          "type": "[page: number]",
+          "description": ""
+        },
+        {
+          "name": "update:itemsPerPage",
+          "type": "[val: number]",
+          "description": ""
+        },
+        {
+          "name": "update:modelValue",
+          "type": "[val: number]",
+          "description": ""
+        },
+        {
+          "name": "update:page",
+          "type": "[val: number]",
+          "description": ""
+        }
+      ],
+      "slots": [],
+      "exposed": [],
+      "usageCount": 0,
+      "usageFiles": [],
+      "testCount": 1
+    },
+    {
+      "name": "Popover",
+      "group": "overlay",
+      "path": "components/ui/Popover.vue",
+      "importPath": "@/components/ui",
+      "exported": true,
+      "documented": true,
+      "props": [
+        {
+          "name": "align",
+          "type": "\"start\" | \"center\" | \"end\" | undefined",
+          "required": false,
+          "default": "\"center\"",
+          "description": "The preferred alignment against the trigger.\nMay change when collisions occur."
+        },
+        {
+          "name": "alignFlip",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "Flip alignment when colliding with boundary.\nMay only occur when `prioritizePosition` is true."
+        },
+        {
+          "name": "alignOffset",
+          "type": "number | undefined",
+          "required": false,
+          "default": null,
+          "description": "An offset in pixels from the `start` or `end` alignment options."
+        },
+        {
+          "name": "arrowPadding",
+          "type": "number | undefined",
+          "required": false,
+          "default": null,
+          "description": "The padding between the arrow and the edges of the content.\nIf your content has border-radius, this will prevent it from\noverflowing the corners."
+        },
+        {
+          "name": "as",
+          "type": "globalThis.Component | AsTag | undefined",
+          "required": false,
+          "default": null,
+          "description": "The element or component this component should render as. Can be overwritten by `asChild`."
+        },
+        {
+          "name": "asChild",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "Change the default rendered element for the one passed as a child, merging their props and behavior.\n\nRead our [Composition](https://www.reka-ui.com/docs/guides/composition) guide for more details."
+        },
+        {
+          "name": "avoidCollisions",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "When `true`, overrides the side and align preferences\nto prevent collisions with boundary edges."
+        },
+        {
+          "name": "collisionBoundary",
+          "type": "Element | (Element | null)[] | null | undefined",
+          "required": false,
+          "default": null,
+          "description": "The element used as the collision boundary. By default\nthis is the viewport, though you can provide additional\nelement(s) to be included in this check."
+        },
+        {
+          "name": "collisionPadding",
+          "type": "number | Partial<Record<\"bottom\" | \"top\" | \"right\" | \"left\", number>> | undefined",
+          "required": false,
+          "default": null,
+          "description": "The distance in pixels from the boundary edges where collision\ndetection should occur. Accepts a number (same for all sides),\nor a partial padding object, for example: { top: 20, left: 20 }."
+        },
+        {
+          "name": "dir",
+          "type": "Direction | undefined",
+          "required": false,
+          "default": null,
+          "description": "The reading direction of the popper content when applicable. <br> If omitted, inherits globally from `ConfigProvider` or assumes LTR (left-to-right) reading mode."
+        },
+        {
+          "name": "disableOutsidePointerEvents",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "When `true`, hover/focus/click interactions will be disabled on elements outside\nthe `DismissableLayer`. Users will need to click twice on outside elements to\ninteract with them: once to close the `DismissableLayer`, and again to trigger the element."
+        },
+        {
+          "name": "disableUpdateOnLayoutShift",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "Whether to disable the update position for the content when the layout shifted."
+        },
+        {
+          "name": "forceMount",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "Used to force mounting when more control is needed. Useful when\ncontrolling animation with Vue animation libraries."
+        },
+        {
+          "name": "hideShiftedArrow",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "When `true`, hides the arrow when it cannot be centered\nto the reference element."
+        },
+        {
+          "name": "hideWhenDetached",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "Whether to hide the content when the trigger becomes fully occluded."
+        },
+        {
+          "name": "memoDependencies",
+          "type": "unknown[] | undefined",
+          "required": false,
+          "default": null,
+          "description": "Reactive dependencies that should invalidate the memoized content subtree."
+        },
+        {
+          "name": "positionStrategy",
+          "type": "\"fixed\" | \"absolute\" | undefined",
+          "required": false,
+          "default": null,
+          "description": "The type of CSS position property to use."
+        },
+        {
+          "name": "prioritizePosition",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "Force content to be position within the viewport.\n\nMight overlap the reference element, which may not be desired."
+        },
+        {
+          "name": "reference",
+          "type": "ReferenceElement | undefined",
+          "required": false,
+          "default": null,
+          "description": "The custom element or virtual element that will be set as the reference\nto position the floating element.\n\nIf provided, it will replace the default anchor element."
+        },
+        {
+          "name": "side",
+          "type": "\"bottom\" | \"top\" | \"right\" | \"left\" | undefined",
+          "required": false,
+          "default": "\"bottom\"",
+          "description": "The preferred side of the trigger to render against when open.\nWill be reversed when collisions occur and avoidCollisions\nis enabled."
+        },
+        {
+          "name": "sideFlip",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "Flip to the opposite side when colliding with boundary."
+        },
+        {
+          "name": "sideOffset",
+          "type": "number | undefined",
+          "required": false,
+          "default": "6",
+          "description": "The distance in pixels from the trigger."
+        },
+        {
+          "name": "sticky",
+          "type": "\"partial\" | \"always\" | undefined",
+          "required": false,
+          "default": null,
+          "description": "The sticky behavior on the align axis. `partial` will keep the\ncontent in the boundary as long as the trigger is at least partially\nin the boundary whilst \"always\" will keep the content in the boundary\nregardless."
+        },
+        {
+          "name": "updatePositionStrategy",
+          "type": "\"always\" | \"optimized\" | undefined",
+          "required": false,
+          "default": null,
+          "description": "Strategy to update the position of the floating element on every animation frame."
+        }
+      ],
+      "emits": [],
+      "slots": [
+        {
+          "name": "default",
+          "type": "{}",
+          "description": ""
+        },
+        {
+          "name": "trigger",
+          "type": "{}",
+          "description": ""
+        }
+      ],
+      "exposed": [],
+      "usageCount": 2,
+      "usageFiles": [
+        "components/reader/DocumentReader.vue",
+        "features/ai-chat/components/ComposerRoot.vue"
+      ],
+      "testCount": 0
+    },
+    {
+      "name": "Progress",
+      "group": "display",
+      "path": "components/ui/Progress.vue",
+      "importPath": "@/components/ui",
+      "exported": true,
+      "documented": true,
+      "props": [
+        {
+          "name": "accent",
+          "type": "\"indigo\" | \"blue\" | \"green\" | \"orange\" | \"rose\" | undefined",
+          "required": false,
+          "default": "\"blue\"",
+          "description": ""
+        },
+        {
+          "name": "as",
+          "type": "globalThis.Component | AsTag | undefined",
+          "required": false,
+          "default": null,
+          "description": "The element or component this component should render as. Can be overwritten by `asChild`."
+        },
+        {
+          "name": "asChild",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "Change the default rendered element for the one passed as a child, merging their props and behavior.\n\nRead our [Composition](https://www.reka-ui.com/docs/guides/composition) guide for more details."
+        },
+        {
+          "name": "getValueLabel",
+          "type": "((value: number | null | undefined, max: number) => string | undefined) | undefined",
+          "required": false,
+          "default": null,
+          "description": "A function to get the accessible label text in a human-readable format.\n\n If not provided, the value label will be read as the numeric value as a percentage of the max value."
+        },
+        {
+          "name": "getValueText",
+          "type": "((value: number | null | undefined, max: number) => string | undefined) | undefined",
+          "required": false,
+          "default": null,
+          "description": "A function to get the accessible value text representing the current value in a human-readable format."
+        },
+        {
+          "name": "max",
+          "type": "number | undefined",
+          "required": false,
+          "default": null,
+          "description": "The maximum progress value."
+        },
+        {
+          "name": "modelValue",
+          "type": "number | null | undefined",
+          "required": false,
+          "default": "0",
+          "description": "The progress value. Can be bind as `v-model`."
+        }
+      ],
+      "emits": [],
+      "slots": [],
+      "exposed": [],
+      "usageCount": 0,
+      "usageFiles": [],
+      "testCount": 0
+    },
+    {
+      "name": "RadioGroup",
+      "group": "form",
+      "path": "components/ui/RadioGroup.vue",
+      "importPath": "@/components/ui",
+      "exported": true,
+      "documented": true,
+      "props": [
+        {
+          "name": "as",
+          "type": "globalThis.Component | AsTag | undefined",
+          "required": false,
+          "default": null,
+          "description": "The element or component this component should render as. Can be overwritten by `asChild`."
+        },
+        {
+          "name": "asChild",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "Change the default rendered element for the one passed as a child, merging their props and behavior.\n\nRead our [Composition](https://www.reka-ui.com/docs/guides/composition) guide for more details."
+        },
+        {
+          "name": "defaultValue",
+          "type": "AcceptableValue | undefined",
+          "required": false,
+          "default": null,
+          "description": "The value of the radio item that should be checked when initially rendered.\n\nUse when you do not need to control the state of the radio items."
+        },
+        {
+          "name": "dir",
+          "type": "Direction | undefined",
+          "required": false,
+          "default": null,
+          "description": "The reading direction of the combobox when applicable. <br> If omitted, inherits globally from `ConfigProvider` or assumes LTR (left-to-right) reading mode."
+        },
+        {
+          "name": "disabled",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "When `true`, prevents the user from interacting with radio items."
+        },
+        {
+          "name": "loop",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "When `true`, keyboard navigation will loop from last item to first, and vice versa."
+        },
+        {
+          "name": "modelValue",
+          "type": "AcceptableValue | undefined",
+          "required": false,
+          "default": null,
+          "description": "The controlled value of the radio item to check. Can be binded as `v-model`."
+        },
+        {
+          "name": "name",
+          "type": "string | undefined",
+          "required": false,
+          "default": null,
+          "description": "The name of the field. Submitted with its owning form as part of a name/value pair."
+        },
+        {
+          "name": "options",
+          "type": "RadioOption[] | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "orientation",
+          "type": "DataOrientation | undefined",
+          "required": false,
+          "default": null,
+          "description": "The orientation of the component."
+        },
+        {
+          "name": "required",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "When `true`, indicates that the user must set the value before the owning form can be submitted."
+        }
+      ],
+      "emits": [
+        {
+          "name": "update:modelValue",
+          "type": "[payload: AcceptableValue]",
+          "description": ""
+        }
+      ],
+      "slots": [
+        {
+          "name": "default",
+          "type": "{}",
+          "description": ""
+        }
+      ],
+      "exposed": [],
+      "usageCount": 0,
+      "usageFiles": [],
+      "testCount": 0
+    },
+    {
+      "name": "SegmentedControl",
+      "group": "action",
+      "path": "components/ui/SegmentedControl.vue",
+      "importPath": "@/components/ui",
+      "exported": true,
+      "documented": true,
+      "props": [
+        {
+          "name": "as",
+          "type": "globalThis.Component | AsTag | undefined",
+          "required": false,
+          "default": null,
+          "description": "The element or component this component should render as. Can be overwritten by `asChild`."
+        },
+        {
+          "name": "asChild",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "Change the default rendered element for the one passed as a child, merging their props and behavior.\n\nRead our [Composition](https://www.reka-ui.com/docs/guides/composition) guide for more details."
+        },
+        {
+          "name": "defaultValue",
+          "type": "AcceptableValue | AcceptableValue[] | undefined",
+          "required": false,
+          "default": null,
+          "description": "The default active value of the item(s).\n\nUse when you do not need to control the state of the item(s)."
+        },
+        {
+          "name": "dir",
+          "type": "Direction | undefined",
+          "required": false,
+          "default": null,
+          "description": "The reading direction of the combobox when applicable. <br> If omitted, inherits globally from `ConfigProvider` or assumes LTR (left-to-right) reading mode."
+        },
+        {
+          "name": "disabled",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "When `true`, prevents the user from interacting with the toggle group and all its items."
+        },
+        {
+          "name": "loop",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "When `loop` and `rovingFocus` is `true`, keyboard navigation will loop from last item to first, and vice versa."
+        },
+        {
+          "name": "modelValue",
+          "type": "AcceptableValue | AcceptableValue[] | undefined",
+          "required": false,
+          "default": null,
+          "description": "The controlled value of the active item(s).\n\nUse this when you need to control the state of the items. Can be binded with `v-model`"
+        },
+        {
+          "name": "name",
+          "type": "string | undefined",
+          "required": false,
+          "default": null,
+          "description": "The name of the field. Submitted with its owning form as part of a name/value pair."
+        },
+        {
+          "name": "options",
+          "type": "SegmentOption[] | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "orientation",
+          "type": "DataOrientation | undefined",
+          "required": false,
+          "default": null,
+          "description": "The orientation of the component, which determines how focus moves: `horizontal` for left/right arrows and `vertical` for up/down arrows."
+        },
+        {
+          "name": "required",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "When `true`, indicates that the user must set the value before the owning form can be submitted."
+        },
+        {
+          "name": "rovingFocus",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "When `false`, navigating through the items using arrow keys will be disabled."
+        },
+        {
+          "name": "size",
+          "type": "\"sm\" | \"md\" | undefined",
+          "required": false,
+          "default": "\"md\"",
+          "description": ""
+        },
+        {
+          "name": "type",
+          "type": "SingleOrMultipleType | undefined",
+          "required": false,
+          "default": "\"single\"",
+          "description": "Determines whether a \"single\" or \"multiple\" items can be selected at a time.\n\nThis prop will overwrite the inferred type from `modelValue` and `defaultValue`."
+        }
+      ],
+      "emits": [
+        {
+          "name": "update:modelValue",
+          "type": "[payload: AcceptableValue | AcceptableValue[]]",
+          "description": ""
+        }
+      ],
+      "slots": [
+        {
+          "name": "default",
+          "type": "{}",
+          "description": ""
+        }
+      ],
+      "exposed": [],
+      "usageCount": 5,
+      "usageFiles": [
+        "entrypoints/chat/App.vue",
+        "entrypoints/options/App.vue",
+        "entrypoints/popup/App.vue",
+        "entrypoints/sidepanel/App.vue",
+        "features/ai-chat/components/WritingPanel.vue"
+      ],
+      "testCount": 0
+    },
+    {
+      "name": "Select",
+      "group": "form",
+      "path": "components/ui/Select.vue",
+      "importPath": "@/components/ui",
+      "exported": true,
+      "documented": true,
+      "props": [
+        {
+          "name": "autocomplete",
+          "type": "string | undefined",
+          "required": false,
+          "default": null,
+          "description": "Native html input `autocomplete` attribute."
+        },
+        {
+          "name": "by",
+          "type": "string | ((a: AcceptableValue, b: AcceptableValue) => boolean) | undefined",
+          "required": false,
+          "default": null,
+          "description": "Use this to compare objects by a particular field, or pass your own comparison function for complete control over how objects are compared."
+        },
+        {
+          "name": "defaultOpen",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "The open state of the select when it is initially rendered. Use when you do not need to control its open state."
+        },
+        {
+          "name": "defaultValue",
+          "type": "AcceptableValue | AcceptableValue[] | undefined",
+          "required": false,
+          "default": null,
+          "description": "The value of the select when initially rendered. Use when you do not need to control the state of the Select"
+        },
+        {
+          "name": "dir",
+          "type": "Direction | undefined",
+          "required": false,
+          "default": null,
+          "description": "The reading direction of the combobox when applicable. <br> If omitted, inherits globally from `ConfigProvider` or assumes LTR (left-to-right) reading mode."
+        },
+        {
+          "name": "disabled",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "When `true`, prevents the user from interacting with Select"
+        },
+        {
+          "name": "modelValue",
+          "type": "AcceptableValue | AcceptableValue[] | undefined",
+          "required": false,
+          "default": null,
+          "description": "The controlled value of the Select. Can be bind as `v-model`."
+        },
+        {
+          "name": "multiple",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "Whether multiple options can be selected or not."
+        },
+        {
+          "name": "name",
+          "type": "string | undefined",
+          "required": false,
+          "default": null,
+          "description": "The name of the field. Submitted with its owning form as part of a name/value pair."
+        },
+        {
+          "name": "nullableValue",
+          "type": "string | undefined",
+          "required": false,
+          "default": null,
+          "description": "The value of the hidden native select option when the model value is nullish."
+        },
+        {
+          "name": "open",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "The controlled open state of the Select. Can be bind as `v-model:open`."
+        },
+        {
+          "name": "options",
+          "type": "SelectOption[] | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "placeholder",
+          "type": "string | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "required",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "When `true`, indicates that the user must set the value before the owning form can be submitted."
+        },
+        {
+          "name": "triggerClass",
+          "type": "ClassValue",
+          "required": false,
+          "default": null,
+          "description": ""
+        }
+      ],
+      "emits": [
+        {
+          "name": "update:modelValue",
+          "type": "[value: AcceptableValue]",
+          "description": ""
+        },
+        {
+          "name": "update:open",
+          "type": "[value: boolean]",
+          "description": ""
+        }
+      ],
+      "slots": [
+        {
+          "name": "default",
+          "type": "{}",
+          "description": ""
+        }
+      ],
+      "exposed": [],
+      "usageCount": 6,
+      "usageFiles": [
+        "entrypoints/chat/App.vue",
+        "entrypoints/options/App.vue",
+        "features/ai-chat/components/ImageGenPanel.vue",
+        "features/ai-chat/components/ModelArenaPanel.vue",
+        "features/ai-chat/components/TranslatePanel.vue",
+        "features/ai-chat/components/WritingPanel.vue"
+      ],
+      "testCount": 0
+    },
+    {
+      "name": "Skeleton",
+      "group": "display",
+      "path": "components/ui/Skeleton.vue",
+      "importPath": "@/components/ui",
+      "exported": true,
+      "documented": true,
+      "props": [],
+      "emits": [],
+      "slots": [],
+      "exposed": [],
+      "usageCount": 0,
+      "usageFiles": [],
+      "testCount": 0
+    },
+    {
+      "name": "Slider",
+      "group": "form",
+      "path": "components/ui/Slider.vue",
+      "importPath": "@/components/ui",
+      "exported": true,
+      "documented": true,
+      "props": [
+        {
+          "name": "accent",
+          "type": "\"purple\" | \"blue\" | \"green\" | \"orange\" | undefined",
+          "required": false,
+          "default": "\"blue\"",
+          "description": ""
+        },
+        {
+          "name": "as",
+          "type": "globalThis.Component | AsTag | undefined",
+          "required": false,
+          "default": null,
+          "description": "The element or component this component should render as. Can be overwritten by `asChild`."
+        },
+        {
+          "name": "asChild",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "Change the default rendered element for the one passed as a child, merging their props and behavior.\n\nRead our [Composition](https://www.reka-ui.com/docs/guides/composition) guide for more details."
+        },
+        {
+          "name": "defaultValue",
+          "type": "number[] | undefined",
+          "required": false,
+          "default": null,
+          "description": "The value of the slider when initially rendered. Use when you do not need to control the state of the slider."
+        },
+        {
+          "name": "dir",
+          "type": "Direction | undefined",
+          "required": false,
+          "default": null,
+          "description": "The reading direction of the combobox when applicable. <br> If omitted, inherits globally from `ConfigProvider` or assumes LTR (left-to-right) reading mode."
+        },
+        {
+          "name": "disabled",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "When `true`, prevents the user from interacting with the slider."
+        },
+        {
+          "name": "inverted",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "Whether the slider is visually inverted."
+        },
+        {
+          "name": "max",
+          "type": "number | undefined",
+          "required": false,
+          "default": null,
+          "description": "The maximum value for the range."
+        },
+        {
+          "name": "min",
+          "type": "number | undefined",
+          "required": false,
+          "default": null,
+          "description": "The minimum value for the range."
+        },
+        {
+          "name": "minStepsBetweenThumbs",
+          "type": "number | undefined",
+          "required": false,
+          "default": null,
+          "description": "The minimum permitted steps between multiple thumbs."
+        },
+        {
+          "name": "modelValue",
+          "type": "number[] | null | undefined",
+          "required": false,
+          "default": null,
+          "description": "The controlled value of the slider. Can be bind as `v-model`."
+        },
+        {
+          "name": "name",
+          "type": "string | undefined",
+          "required": false,
+          "default": null,
+          "description": "The name of the field. Submitted with its owning form as part of a name/value pair."
+        },
+        {
+          "name": "orientation",
+          "type": "DataOrientation | undefined",
+          "required": false,
+          "default": null,
+          "description": "The orientation of the slider."
+        },
+        {
+          "name": "required",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "When `true`, indicates that the user must set the value before the owning form can be submitted."
+        },
+        {
+          "name": "step",
+          "type": "number | undefined",
+          "required": false,
+          "default": null,
+          "description": "The stepping interval."
+        },
+        {
+          "name": "thumbAlignment",
+          "type": "ThumbAlignment | undefined",
+          "required": false,
+          "default": null,
+          "description": "The alignment of the slider thumb.\n- `contain`: thumbs will be contained within the bounds of the track.\n- `overflow`: thumbs will not be bound by the track. No extra offset will be added."
+        }
+      ],
+      "emits": [
+        {
+          "name": "update:modelValue",
+          "type": "[payload: number[] | undefined]",
+          "description": ""
+        },
+        {
+          "name": "valueCommit",
+          "type": "[payload: number[]]",
+          "description": ""
+        }
+      ],
+      "slots": [],
+      "exposed": [],
+      "usageCount": 2,
+      "usageFiles": [
+        "entrypoints/options/App.vue",
+        "entrypoints/popup/App.vue"
+      ],
+      "testCount": 0
+    },
+    {
+      "name": "Switch",
+      "group": "form",
+      "path": "components/ui/Switch.vue",
+      "importPath": "@/components/ui",
+      "exported": true,
+      "documented": true,
+      "props": [
+        {
+          "name": "as",
+          "type": "globalThis.Component | AsTag | undefined",
+          "required": false,
+          "default": null,
+          "description": "The element or component this component should render as. Can be overwritten by `asChild`."
+        },
+        {
+          "name": "asChild",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "Change the default rendered element for the one passed as a child, merging their props and behavior.\n\nRead our [Composition](https://www.reka-ui.com/docs/guides/composition) guide for more details."
+        },
+        {
+          "name": "defaultValue",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "The state of the switch when it is initially rendered. Use when you do not need to control its state."
+        },
+        {
+          "name": "disabled",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "When `true`, prevents the user from interacting with the switch."
+        },
+        {
+          "name": "falseValue",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "The value used when the switch is off. Defaults to `false`."
+        },
+        {
+          "name": "id",
+          "type": "string | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "modelValue",
+          "type": "boolean | null | undefined",
+          "required": false,
+          "default": null,
+          "description": "The controlled state of the switch. Can be bind as `v-model`."
+        },
+        {
+          "name": "name",
+          "type": "string | undefined",
+          "required": false,
+          "default": null,
+          "description": "The name of the field. Submitted with its owning form as part of a name/value pair."
+        },
+        {
+          "name": "required",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "When `true`, indicates that the user must set the value before the owning form can be submitted."
+        },
+        {
+          "name": "size",
+          "type": "\"sm\" | \"md\" | undefined",
+          "required": false,
+          "default": "\"md\"",
+          "description": ""
+        },
+        {
+          "name": "trueValue",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": "The value used when the switch is on. Defaults to `true`."
+        },
+        {
+          "name": "value",
+          "type": "string | undefined",
+          "required": false,
+          "default": null,
+          "description": "The value given as data when submitted with a `name`."
+        }
+      ],
+      "emits": [
+        {
+          "name": "update:modelValue",
+          "type": "[payload: boolean]",
+          "description": ""
+        }
+      ],
+      "slots": [],
+      "exposed": [],
+      "usageCount": 4,
+      "usageFiles": [
+        "entrypoints/options/App.vue",
+        "entrypoints/popup/App.vue",
+        "entrypoints/sidepanel/App.vue",
+        "features/ai-chat/components/WritingPanel.vue"
+      ],
+      "testCount": 0
+    },
+    {
+      "name": "Table",
+      "group": "table",
+      "path": "components/ui/table/Table.vue",
+      "importPath": "@/components/ui",
+      "exported": true,
+      "documented": true,
+      "props": [
+        {
+          "name": "draggable",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": "false",
+          "description": ""
+        },
+        {
+          "name": "wrapperClass",
+          "type": "ClassValue",
+          "required": false,
+          "default": null,
+          "description": ""
+        }
+      ],
+      "emits": [],
+      "slots": [
+        {
+          "name": "default",
+          "type": "{}",
+          "description": ""
+        }
+      ],
+      "exposed": [
+        {
+          "name": "containerRef",
+          "type": "HTMLDivElement | null"
+        }
+      ],
+      "usageCount": 0,
+      "usageFiles": [],
+      "testCount": 0
+    },
+    {
+      "name": "TableBody",
+      "group": "table",
+      "path": "components/ui/table/TableBody.vue",
+      "importPath": "@/components/ui",
+      "exported": true,
+      "documented": true,
+      "props": [],
+      "emits": [],
+      "slots": [
+        {
+          "name": "default",
+          "type": "{}",
+          "description": ""
+        }
+      ],
+      "exposed": [],
+      "usageCount": 0,
+      "usageFiles": [],
+      "testCount": 0
+    },
+    {
+      "name": "TableCell",
+      "group": "table",
+      "path": "components/ui/table/TableCell.vue",
+      "importPath": "@/components/ui",
+      "exported": true,
+      "documented": true,
+      "props": [
+        {
+          "name": "align",
+          "type": "\"right\" | \"left\" | \"center\" | undefined",
+          "required": false,
+          "default": "\"left\"",
+          "description": ""
+        },
+        {
+          "name": "sticky",
+          "type": "boolean | \"right\" | \"left\" | undefined",
+          "required": false,
+          "default": "false",
+          "description": ""
+        }
+      ],
+      "emits": [],
+      "slots": [
+        {
+          "name": "default",
+          "type": "{}",
+          "description": ""
+        }
+      ],
+      "exposed": [],
+      "usageCount": 0,
+      "usageFiles": [],
+      "testCount": 0
+    },
+    {
+      "name": "TableEmpty",
+      "group": "table",
+      "path": "components/ui/table/TableEmpty.vue",
+      "importPath": "@/components/ui",
+      "exported": true,
+      "documented": true,
+      "props": [
+        {
+          "name": "colspan",
+          "type": "number | undefined",
+          "required": false,
+          "default": "1",
+          "description": ""
+        }
+      ],
+      "emits": [],
+      "slots": [
+        {
+          "name": "default",
+          "type": "{}",
+          "description": ""
+        }
+      ],
+      "exposed": [],
+      "usageCount": 0,
+      "usageFiles": [],
+      "testCount": 0
+    },
+    {
+      "name": "TableFooter",
+      "group": "table",
+      "path": "components/ui/table/TableFooter.vue",
+      "importPath": "@/components/ui",
+      "exported": true,
+      "documented": true,
+      "props": [],
+      "emits": [],
+      "slots": [
+        {
+          "name": "default",
+          "type": "{}",
+          "description": ""
+        }
+      ],
+      "exposed": [],
+      "usageCount": 0,
+      "usageFiles": [],
+      "testCount": 0
+    },
+    {
+      "name": "TableHead",
+      "group": "table",
+      "path": "components/ui/table/TableHead.vue",
+      "importPath": "@/components/ui",
+      "exported": true,
+      "documented": true,
+      "props": [
+        {
+          "name": "align",
+          "type": "\"right\" | \"left\" | \"center\" | undefined",
+          "required": false,
+          "default": "\"left\"",
+          "description": ""
+        },
+        {
+          "name": "sortable",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": "false",
+          "description": ""
+        },
+        {
+          "name": "sortDirection",
+          "type": "false | \"asc\" | \"desc\" | undefined",
+          "required": false,
+          "default": "false",
+          "description": ""
+        },
+        {
+          "name": "sticky",
+          "type": "boolean | \"right\" | \"left\" | undefined",
+          "required": false,
+          "default": "false",
+          "description": ""
+        }
+      ],
+      "emits": [],
+      "slots": [
+        {
+          "name": "default",
+          "type": "{}",
+          "description": ""
+        }
+      ],
+      "exposed": [],
+      "usageCount": 0,
+      "usageFiles": [],
+      "testCount": 0
+    },
+    {
+      "name": "TableHeader",
+      "group": "table",
+      "path": "components/ui/table/TableHeader.vue",
+      "importPath": "@/components/ui",
+      "exported": true,
+      "documented": true,
+      "props": [],
+      "emits": [],
+      "slots": [
+        {
+          "name": "default",
+          "type": "{}",
+          "description": ""
+        }
+      ],
+      "exposed": [],
+      "usageCount": 0,
+      "usageFiles": [],
+      "testCount": 0
+    },
+    {
+      "name": "TableRow",
+      "group": "table",
+      "path": "components/ui/table/TableRow.vue",
+      "importPath": "@/components/ui",
+      "exported": true,
+      "documented": true,
+      "props": [
+        {
+          "name": "selected",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": "false",
+          "description": ""
+        }
+      ],
+      "emits": [],
+      "slots": [
+        {
+          "name": "default",
+          "type": "{}",
+          "description": ""
+        }
+      ],
+      "exposed": [],
+      "usageCount": 0,
+      "usageFiles": [],
+      "testCount": 0
+    },
+    {
+      "name": "Textarea",
+      "group": "form",
+      "path": "components/ui/Textarea.vue",
+      "importPath": "@/components/ui",
+      "exported": true,
+      "documented": true,
+      "props": [
+        {
+          "name": "defaultValue",
+          "type": "string | number | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "disabled",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "modelValue",
+          "type": "string | number | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "placeholder",
+          "type": "string | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "rows",
+          "type": "number | undefined",
+          "required": false,
+          "default": "3",
+          "description": ""
+        }
+      ],
+      "emits": [
+        {
+          "name": "update:modelValue",
+          "type": "[payload: string | number]",
+          "description": ""
+        }
+      ],
+      "slots": [],
+      "exposed": [],
+      "usageCount": 7,
+      "usageFiles": [
+        "entrypoints/options/App.vue",
+        "entrypoints/popup/App.vue",
+        "entrypoints/sidepanel/App.vue",
+        "features/ai-chat/components/BotsPanel.vue",
+        "features/ai-chat/components/ImageGenPanel.vue",
+        "features/ai-chat/components/TranslatePanel.vue",
+        "features/ai-chat/components/WritingPanel.vue"
+      ],
+      "testCount": 0
+    },
+    {
+      "name": "Toast",
+      "group": "overlay",
+      "path": "components/ui/Toast.vue",
+      "importPath": "@/components/ui",
+      "exported": true,
+      "documented": true,
+      "props": [
+        {
+          "name": "actionLabel",
+          "type": "string | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "icon",
+          "type": "string | undefined",
+          "required": false,
+          "default": "\"i-lucide-check-circle-2\"",
+          "description": ""
+        },
+        {
+          "name": "message",
+          "type": "string | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "show",
+          "type": "boolean | undefined",
+          "required": false,
+          "default": "false",
+          "description": ""
+        },
+        {
+          "name": "type",
+          "type": "\"success\" | \"warning\" | \"info\" | \"error\" | undefined",
+          "required": false,
+          "default": "\"success\"",
+          "description": ""
+        }
+      ],
+      "emits": [
+        {
+          "name": "action",
+          "type": "[]",
+          "description": ""
+        }
+      ],
+      "slots": [],
+      "exposed": [],
+      "usageCount": 5,
+      "usageFiles": [
+        "entrypoints/chat/App.vue",
+        "entrypoints/options/App.vue",
+        "entrypoints/popup/App.vue",
+        "entrypoints/reader/App.vue",
+        "entrypoints/sidepanel/App.vue"
+      ],
+      "testCount": 0
+    },
+    {
+      "name": "Tooltip",
+      "group": "overlay",
+      "path": "components/ui/Tooltip.vue",
+      "importPath": "@/components/ui",
+      "exported": true,
+      "documented": true,
+      "props": [
+        {
+          "name": "content",
+          "type": "string | undefined",
+          "required": false,
+          "default": null,
+          "description": ""
+        },
+        {
+          "name": "side",
+          "type": "\"bottom\" | \"top\" | \"right\" | \"left\" | undefined",
+          "required": false,
+          "default": "\"top\"",
+          "description": ""
+        },
+        {
+          "name": "sideOffset",
+          "type": "number | undefined",
+          "required": false,
+          "default": "6",
+          "description": ""
+        }
+      ],
+      "emits": [],
+      "slots": [
+        {
+          "name": "content",
+          "type": "{}",
+          "description": ""
+        },
+        {
+          "name": "default",
+          "type": "{}",
+          "description": ""
+        }
+      ],
+      "exposed": [],
+      "usageCount": 3,
+      "usageFiles": [
+        "entrypoints/chat/App.vue",
+        "entrypoints/popup/App.vue",
+        "entrypoints/sidepanel/App.vue"
+      ],
+      "testCount": 0
+    }
+  ],
+  "tokens": {
+    "cssVars": {
+      "file": "assets/ui-tokens.css",
+      "light": {
+        "--ui-accent": "#007AFF",
+        "--ui-accent-hover": "#0071E3",
+        "--ui-accent-active": "#0062CC",
+        "--ui-accent-soft": "color-mix(in srgb, var(--ui-accent) 10%, transparent)",
+        "--ui-accent-subtle": "color-mix(in srgb, var(--ui-accent) 5%, transparent)",
+        "--ui-accent-strong-soft": "color-mix(in srgb, var(--ui-accent) 12%, transparent)",
+        "--ui-accent-border": "color-mix(in srgb, var(--ui-accent) 30%, transparent)",
+        "--ui-accent-ring": "color-mix(in srgb, var(--ui-accent) 40%, transparent)",
+        "--ui-accent-ring-soft": "color-mix(in srgb, var(--ui-accent) 20%, transparent)",
+        "--ui-surface": "#FFFFFF",
+        "--ui-surface-elevated": "#FFFFFF",
+        "--ui-surface-subtle": "#FBFBFB",
+        "--ui-surface-hover": "#F9FAFB",
+        "--ui-surface-muted": "#F5F5F7",
+        "--ui-surface-popover": "rgba(255, 255, 255, 0.98)",
+        "--ui-text": "#1D1D1F",
+        "--ui-text-secondary": "#6C6C70",
+        "--ui-text-muted": "#8E8E93",
+        "--ui-success": "#34C759",
+        "--ui-success-hover": "#28A745",
+        "--ui-success-active": "#218838",
+        "--ui-danger": "#FF3B30",
+        "--ui-danger-soft": "color-mix(in srgb, var(--ui-danger) 12%, transparent)",
+        "--ui-danger-hover-soft": "color-mix(in srgb, var(--ui-danger) 20%, transparent)",
+        "--ui-info": "#5AC8FA",
+        "--ui-switch-off": "#E9E9EA"
+      },
+      "dark": {
+        "--ui-accent": "#0A84FF",
+        "--ui-accent-hover": "#2E96FF",
+        "--ui-accent-active": "#0071E3",
+        "--ui-surface": "#1C1C1E",
+        "--ui-surface-elevated": "#252528",
+        "--ui-surface-subtle": "#202023",
+        "--ui-surface-hover": "#252528",
+        "--ui-surface-muted": "#141416",
+        "--ui-surface-popover": "rgba(23, 20, 51, 0.98)",
+        "--ui-text": "#F5F5F7",
+        "--ui-text-secondary": "#A1A1A6",
+        "--ui-text-muted": "#8E8E93",
+        "--ui-danger": "#FF453A",
+        "--ui-switch-off": "#39393D"
+      },
+      "motion": {
+        "--ui-duration-fast": "150ms",
+        "--ui-duration-normal": "200ms",
+        "--ui-ease-standard": "cubic-bezier(0.2, 0, 0, 1)"
+      }
+    },
+    "uiColors": {
+      "ui-accent": "var(--ui-accent)",
+      "ui-accent-hover": "var(--ui-accent-hover)",
+      "ui-accent-active": "var(--ui-accent-active)",
+      "ui-accent-soft": "var(--ui-accent-soft)",
+      "ui-accent-subtle": "var(--ui-accent-subtle)",
+      "ui-accent-strong-soft": "var(--ui-accent-strong-soft)",
+      "ui-accent-border": "var(--ui-accent-border)",
+      "ui-accent-ring": "var(--ui-accent-ring)",
+      "ui-accent-ring-soft": "var(--ui-accent-ring-soft)",
+      "ui-surface": "var(--ui-surface)",
+      "ui-surface-elevated": "var(--ui-surface-elevated)",
+      "ui-surface-subtle": "var(--ui-surface-subtle)",
+      "ui-surface-hover": "var(--ui-surface-hover)",
+      "ui-surface-muted": "var(--ui-surface-muted)",
+      "ui-surface-popover": "var(--ui-surface-popover)",
+      "ui-text": "var(--ui-text)",
+      "ui-text-secondary": "var(--ui-text-secondary)",
+      "ui-text-muted": "var(--ui-text-muted)",
+      "ui-success": "var(--ui-success)",
+      "ui-success-hover": "var(--ui-success-hover)",
+      "ui-success-active": "var(--ui-success-active)",
+      "ui-danger": "var(--ui-danger)",
+      "ui-danger-soft": "var(--ui-danger-soft)",
+      "ui-danger-hover-soft": "var(--ui-danger-hover-soft)",
+      "ui-info": "var(--ui-info)",
+      "ui-switch-off": "var(--ui-switch-off)"
+    },
+    "appleColors": {
+      "blue": {
+        "DEFAULT": "#007AFF",
+        "hover": "#0062CC",
+        "subtle": "rgba(0, 122, 255, 0.1)"
+      },
+      "green": {
+        "DEFAULT": "#34C759",
+        "hover": "#28A745",
+        "subtle": "rgba(52, 199, 89, 0.1)"
+      },
+      "red": {
+        "DEFAULT": "#FF3B30",
+        "hover": "#D72C21",
+        "subtle": "rgba(255, 59, 48, 0.1)"
+      },
+      "orange": {
+        "DEFAULT": "#FF9500",
+        "subtle": "rgba(255, 149, 0, 0.1)"
+      },
+      "purple": {
+        "DEFAULT": "#AF52DE",
+        "subtle": "rgba(175, 82, 222, 0.1)"
+      },
+      "indigo": {
+        "DEFAULT": "#5856D6",
+        "subtle": "rgba(88, 86, 214, 0.1)"
+      },
+      "teal": {
+        "DEFAULT": "#5AC8FA",
+        "subtle": "rgba(90, 200, 250, 0.1)"
+      },
+      "hover": "#0062CC",
+      "subtle": "rgba(0, 122, 255, 0.1)",
+      "bg": "#F5F5F7",
+      "canvas": "#FBFBFD",
+      "card": "#FFFFFF"
+    },
+    "shortcuts": [
+      {
+        "name": "flex-center",
+        "classes": "flex items-center justify-center"
+      },
+      {
+        "name": "flex-between",
+        "classes": "flex items-center justify-between"
+      },
+      {
+        "name": "flex-col-center",
+        "classes": "flex flex-col items-center justify-center"
+      },
+      {
+        "name": "apple-glass",
+        "classes": "bg-white/80 dark:bg-zinc-900/80 backdrop-blur-xl border border-black/[0.08] dark:border-white/10"
+      },
+      {
+        "name": "apple-card",
+        "classes": "bg-white dark:bg-zinc-800/90 rounded-2xl border border-black/[0.06] dark:border-white/10 shadow-[0_2px_8px_rgba(0,0,0,0.04)] dark:shadow-none"
+      },
+      {
+        "name": "apple-subtle",
+        "classes": "bg-black/[0.04] dark:bg-white/[0.08]"
+      },
+      {
+        "name": "apple-segmented",
+        "classes": "inline-flex p-1 rounded-xl bg-black/[0.05] dark:bg-white/[0.08] border border-black/[0.04] dark:border-white/[0.04]"
+      },
+      {
+        "name": "apple-btn",
+        "classes": "inline-flex items-center justify-center gap-1.5 rounded-xl font-medium text-sm transition-all duration-150 active:scale-[0.97] cursor-pointer select-none focus-visible:outline-none"
+      }
+    ],
+    "zIndex": [
+      {
+        "name": "sticky",
+        "value": 20,
+        "usage": "Sticky headers / pinned table columns"
+      },
+      {
+        "name": "header",
+        "value": 30,
+        "usage": "Top navigation bars & sticky toolbars"
+      },
+      {
+        "name": "dock",
+        "value": 40,
+        "usage": "Floating dock / action bars"
+      },
+      {
+        "name": "drawer",
+        "value": 50,
+        "usage": "Slide-over drawers & side panels"
+      },
+      {
+        "name": "cmd",
+        "value": 60,
+        "usage": "Command palette & date picker popovers"
+      },
+      {
+        "name": "modal",
+        "value": 70,
+        "usage": "Dialogs & modal backdrops"
+      },
+      {
+        "name": "popover",
+        "value": 80,
+        "usage": "Select / Dropdown / Popover / Tooltip"
+      },
+      {
+        "name": "toast",
+        "value": 90,
+        "usage": "Global toast notifications"
+      },
+      {
+        "name": "lightbox",
+        "value": 100,
+        "usage": "Fullscreen image lightbox preview"
+      }
+    ],
+    "themes": {
+      "file": "utils/uiTheme.ts",
+      "skins": [
+        {
+          "id": "system",
+          "name": "Apple Blue (默认)",
+          "description": "默认 Apple HIG 经典蓝色主题，完全遵循 :root / .dark 令牌，无内联覆盖。",
+          "accent": "#007AFF",
+          "accentHover": "#0071E3",
+          "accentActive": "#0062CC",
+          "darkAccent": "#0A84FF",
+          "darkAccentHover": "#2E96FF",
+          "darkAccentActive": "#0071E3",
+          "vars": {},
+          "darkVars": {}
+        },
+        {
+          "id": "indigo",
+          "name": "Apple Indigo",
+          "description": "靛蓝专业工作台风格，适合研发与知识管理扩展。",
+          "accent": "#5856D6",
+          "accentHover": "#4B49C8",
+          "accentActive": "#3E3CB5",
+          "darkAccent": "#5E5CE6",
+          "darkAccentHover": "#7573EE",
+          "darkAccentActive": "#4E4CD4",
+          "vars": {
+            "--ui-accent": "#5856D6",
+            "--ui-accent-hover": "#4B49C8",
+            "--ui-accent-active": "#3E3CB5"
+          },
+          "darkVars": {
+            "--ui-accent": "#5E5CE6",
+            "--ui-accent-hover": "#7573EE",
+            "--ui-accent-active": "#4E4CD4"
+          }
+        },
+        {
+          "id": "emerald",
+          "name": "Apple Emerald",
+          "description": "翠绿自然风格，适合效率工具、阅读器与健康类扩展。",
+          "accent": "#28A745",
+          "accentHover": "#218838",
+          "accentActive": "#1C7430",
+          "darkAccent": "#30D158",
+          "darkAccentHover": "#4CD96E",
+          "darkAccentActive": "#24B849",
+          "vars": {
+            "--ui-accent": "#28A745",
+            "--ui-accent-hover": "#218838",
+            "--ui-accent-active": "#1C7430"
+          },
+          "darkVars": {
+            "--ui-accent": "#30D158",
+            "--ui-accent-hover": "#4CD96E",
+            "--ui-accent-active": "#24B849"
+          }
+        },
+        {
+          "id": "violet",
+          "name": "Apple Violet",
+          "description": "紫色创意与 AI 助手风格，突出智能交互层次。",
+          "accent": "#AF52DE",
+          "accentHover": "#9B3FD0",
+          "accentActive": "#8630B8",
+          "darkAccent": "#BF5AF2",
+          "darkAccentHover": "#CE7AF5",
+          "darkAccentActive": "#A742DB",
+          "vars": {
+            "--ui-accent": "#AF52DE",
+            "--ui-accent-hover": "#9B3FD0",
+            "--ui-accent-active": "#8630B8"
+          },
+          "darkVars": {
+            "--ui-accent": "#BF5AF2",
+            "--ui-accent-hover": "#CE7AF5",
+            "--ui-accent-active": "#A742DB"
+          }
+        },
+        {
+          "id": "amber",
+          "name": "Apple Amber",
+          "description": "暖橙高辨识度风格，适合标注、剪藏与提醒类扩展。",
+          "accent": "#E67E00",
+          "accentHover": "#CC6F00",
+          "accentActive": "#B36200",
+          "darkAccent": "#FF9F0A",
+          "darkAccentHover": "#FFB340",
+          "darkAccentActive": "#E68A00",
+          "vars": {
+            "--ui-accent": "#E67E00",
+            "--ui-accent-hover": "#CC6F00",
+            "--ui-accent-active": "#B36200"
+          },
+          "darkVars": {
+            "--ui-accent": "#FF9F0A",
+            "--ui-accent-hover": "#FFB340",
+            "--ui-accent-active": "#E68A00"
+          }
+        }
+      ]
+    }
+  },
+  "templates": [
+    {
+      "id": "ai-chat-panel",
+      "title": "AI 流式对话面板",
+      "summary": "适用于独立 Chat 页面或 SidePanel 内嵌 AI 助手，复用 `MarkdownViewer` 流式渲染、`Select` 模型切换与 `Textarea` 底部输入区。",
+      "path": "docs/ui/templates/ai-chat-panel.md",
+      "componentsUsed": [
+        "Badge",
+        "Button",
+        "MarkdownViewer",
+        "Select",
+        "Textarea"
+      ]
+    },
+    {
+      "id": "data-table-view",
+      "title": "数据列表与分页工作台",
+      "summary": "适用于历史记录、规则列表或收藏管理页面，组合 `Table*` 系列原语、`Input` 筛选与 `Pagination` 分页器。",
+      "path": "docs/ui/templates/data-table-view.md",
+      "componentsUsed": [
+        "Badge",
+        "Button",
+        "Input",
+        "Pagination",
+        "Table",
+        "TableBody",
+        "TableCell",
+        "TableEmpty",
+        "TableHead",
+        "TableHeader",
+        "TableRow"
+      ]
+    },
+    {
+      "id": "options-settings",
+      "title": "Options 设置中心面板",
+      "summary": "适用于 WXT `entrypoints/options/App.vue` 的全页配置中心，包含主题皮肤切换、API 表单配置、参数滑块与保存反馈。",
+      "path": "docs/ui/templates/options-settings.md",
+      "componentsUsed": [
+        "Button",
+        "Card",
+        "Input",
+        "SegmentedControl",
+        "Select",
+        "Slider",
+        "Switch",
+        "Toast"
+      ]
+    },
+    {
+      "id": "popup-quick-panel",
+      "title": "Popup 快捷控制面板",
+      "summary": "适用于 WXT `entrypoints/popup/App.vue` 的 360px 紧凑快捷面板，包含顶部状态徽标、快捷开关卡片与底部主操作区。",
+      "path": "docs/ui/templates/popup-quick-panel.md",
+      "componentsUsed": [
+        "Badge",
+        "Button",
+        "Card",
+        "Switch",
+        "Toast"
+      ]
+    },
+    {
+      "id": "sidepanel-workspace",
+      "title": "SidePanel 窄视口工作台",
+      "summary": "适用于 Chrome SidePanel（360px–480px 窄视口）的多标签工作台骨架，包含吸顶头部、分段切换、检索过滤与空态兜底。",
+      "path": "docs/ui/templates/sidepanel-workspace.md",
+      "componentsUsed": [
+        "Badge",
+        "Button",
+        "Card",
+        "Empty",
+        "Input",
+        "SegmentedControl"
+      ]
+    }
+  ],
+  "cli": {
+    "bin": "pnpm ui",
+    "script": "scripts/ui-cli.mjs",
+    "commands": [
+      {
+        "name": "init",
+        "description": "Idempotently maintain managed UI_SYSTEM blocks in AGENTS.md / CLAUDE.md / GEMINI.md and project SKILL.md",
+        "flags": [
+          "--json"
+        ]
+      },
+      {
+        "name": "build",
+        "description": "Deterministically generate docs/ui/ui-manifest.json, llms.txt, llms-full.txt, and component-scores.json",
+        "flags": [
+          "--check",
+          "--json"
+        ]
+      },
+      {
+        "name": "list",
+        "description": "List managed UI components with group, export status, props count, usage count, and audit grade",
+        "flags": [
+          "--group <group>",
+          "--json"
+        ]
+      },
+      {
+        "name": "component <Name>",
+        "description": "Inspect extracted props, emits, slots, exposed members, usage references, and audit breakdown",
+        "flags": [
+          "--json"
+        ]
+      },
+      {
+        "name": "search <query>",
+        "description": "Search components, props, semantic tokens, shortcuts, themes, and templates (zh-CN + en)",
+        "flags": [
+          "--json"
+        ]
+      },
+      {
+        "name": "docs [topic]",
+        "description": "Read design system topic docs (overview|tokens|themes|z-index|motion|a11y|rules|templates|cli)",
+        "flags": [
+          "--json"
+        ]
+      },
+      {
+        "name": "tokens",
+        "description": "Output semantic CSS tokens, UnoCSS palette, shortcuts, motion, z-index ladder, and themes",
+        "flags": [
+          "--json"
+        ]
+      },
+      {
+        "name": "theme [list|show <id>|css <id>]",
+        "description": "Inspect theme presets or output pasteable CSS override variables",
+        "flags": [
+          "--json"
+        ]
+      },
+      {
+        "name": "template [id]",
+        "description": "List, preview, or scaffold project-native Vue templates (--out <path> [--force])",
+        "flags": [
+          "--out <path>",
+          "--force",
+          "--json"
+        ]
+      },
+      {
+        "name": "audit",
+        "description": "Run 7-dimension machine-measured component quality audit",
+        "flags": [
+          "--write",
+          "--json"
+        ]
+      },
+      {
+        "name": "doctor",
+        "description": "Verify artifact freshness, docs drift, layer boundaries, and ratchet debt baseline",
+        "flags": [
+          "--update-baseline",
+          "--json"
+        ]
+      },
+      {
+        "name": "manifest",
+        "description": "Print full machine-readable UI manifest JSON",
+        "flags": [
+          "--json"
+        ]
+      }
+    ]
+  }
+}

@@ -1,12 +1,10 @@
 <script lang="ts" setup>
-import { ref, onMounted } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import { useDark, useToggle } from '@vueuse/core';
 import {
   Button,
   Switch,
-  Input,
   Textarea,
-  Badge,
   Card,
   Slider,
   Tooltip,
@@ -14,11 +12,18 @@ import {
   SegmentedControl,
   Toast,
   Kbd,
-  MarkdownViewer,
 } from '@/components/ui';
+import {
+  createChatRuntime,
+  createMemoryChatStorage,
+  createExtensionAiTransport,
+  getMessageText,
+  ThreadRoot,
+  ThreadViewport,
+  MessageParts,
+} from '@/features/ai-chat';
 import { useSettingsStore } from '@/stores';
 import { sendMessage, useExtensionStorage } from '@/core';
-import { streamChat, type StreamChatHandle } from '@/services/ai';
 import { captureVisibleScreenshot, downloadScreenshot } from '@/services/screenshot';
 import { browser } from 'wxt/browser';
 
@@ -47,58 +52,61 @@ onMounted(() => {
   refreshActiveTab();
 });
 
-// ================= AI 快速问答 =================
+// ================= AI 快速问答 (features/ai-chat) =================
 const aiPrompt = ref('');
-const aiAnswer = ref('');
-const isAiStreaming = ref(false);
-let activeAiStream: StreamChatHandle | null = null;
+const quickAskRuntime = createChatRuntime({
+  storage: createMemoryChatStorage(),
+  transport: createExtensionAiTransport(),
+  defaultModel: settingsStore.selectedModel,
+  defaultSystemPrompt: settingsStore.currentSystemPrompt,
+  feature: 'selection',
+});
 
-function handleAiAsk(customPrompt?: string) {
+const latestAssistantItem = computed(() => {
+  const path = quickAskRuntime.activePath.value;
+  for (let i = path.length - 1; i >= 0; i--) {
+    const item = path[i];
+    if (item?.message.role === 'assistant') return item;
+  }
+  return null;
+});
+
+const aiAnswerText = computed(() =>
+  latestAssistantItem.value ? getMessageText(latestAssistantItem.value.message) : '',
+);
+const isAiStreaming = computed(() => quickAskRuntime.isRunning.value);
+
+async function handleAiAsk(customPrompt?: string) {
   const q = (customPrompt || aiPrompt.value).trim();
   if (!q || isAiStreaming.value) return;
 
   aiPrompt.value = q;
-  aiAnswer.value = '';
-  isAiStreaming.value = true;
-  activeAiStream?.abort();
-
-  activeAiStream = streamChat({
-    feature: 'selection',
-    messages: [
-      { role: 'system', content: settingsStore.currentSystemPrompt },
-      { role: 'user', content: q },
-    ],
-    onChunk: (_delta, acc) => {
-      aiAnswer.value = acc;
-    },
-    onFinish: (full) => {
-      aiAnswer.value = full;
-      isAiStreaming.value = false;
-    },
-    onError: (err) => {
-      aiAnswer.value = `❌ 出错: ${err.message}`;
-      isAiStreaming.value = false;
-    },
+  await quickAskRuntime.clearThread();
+  await quickAskRuntime.sendMessage(q, {
+    model: settingsStore.selectedModel,
+    systemPrompt: settingsStore.currentSystemPrompt,
   });
 }
 
+async function handleRetryAi() {
+  if (!latestAssistantItem.value) return;
+  await quickAskRuntime.regenerateMessage(latestAssistantItem.value.node.id);
+}
+
 function handleStopAi() {
-  activeAiStream?.abort();
-  isAiStreaming.value = false;
+  quickAskRuntime.abort();
   triggerToast('已停止生成', 'info');
 }
 
 function handleCopyAi() {
-  if (!aiAnswer.value) return;
-  navigator.clipboard.writeText(aiAnswer.value);
+  if (!aiAnswerText.value) return;
+  void navigator.clipboard.writeText(aiAnswerText.value);
   triggerToast('回答已复制到剪贴板！', 'success');
 }
 
-function handleClearAi() {
-  activeAiStream?.abort();
-  aiAnswer.value = '';
+async function handleClearAi() {
+  await quickAskRuntime.clearThread();
   aiPrompt.value = '';
-  isAiStreaming.value = false;
 }
 
 // ================= 页面路由与快捷操作 =================
@@ -455,23 +463,26 @@ const volume = ref([65]);
             </div>
           </Card>
 
-          <!-- AI 流式回答结果卡片 (有回答或生成时才显现) -->
-          <Card v-if="aiAnswer || isAiStreaming" title="AI 回答结果">
+          <!-- AI 流式回答结果卡片 (基于 features/ai-chat 结构化 parts + Streamdown + Stick-to-Bottom) -->
+          <Card v-if="latestAssistantItem || isAiStreaming" title="AI 回答结果">
             <div class="flex flex-col gap-2">
               <div
-                v-if="!aiAnswer && isAiStreaming"
+                v-if="(!latestAssistantItem || latestAssistantItem.message.parts.length === 0) && isAiStreaming"
                 class="flex items-center gap-2 text-xs text-neutral-400 py-3 justify-center"
               >
                 <i class="i-lucide-loader-2 text-sm animate-spin text-[#007AFF]" />
                 <span>正在推理生成...</span>
               </div>
-              <div v-else class="max-h-44 overflow-y-auto pr-1 text-xs">
-                <MarkdownViewer :content="aiAnswer" />
-                <span
-                  v-if="isAiStreaming"
-                  class="inline-block w-1.5 h-3 bg-[#007AFF] ml-0.5 animate-pulse align-middle"
-                />
-              </div>
+              <ThreadRoot v-else-if="latestAssistantItem" :runtime="quickAskRuntime">
+                <ThreadViewport compact class="max-h-48 pr-1" content-class="p-0 gap-1">
+                  <MessageParts
+                    :message="latestAssistantItem.message"
+                    :streaming="isAiStreaming"
+                    @retry="handleRetryAi"
+                    @open-settings="openOptions"
+                  />
+                </ThreadViewport>
+              </ThreadRoot>
 
               <div class="flex items-center justify-between pt-1.5 border-t border-black/[0.04] dark:border-white/[0.04]">
                 <button
@@ -481,7 +492,13 @@ const volume = ref([65]);
                 >
                   清空
                 </button>
-                <Button variant="secondary" size="sm" icon="i-lucide-copy" @click="handleCopyAi">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon="i-lucide-copy"
+                  :disabled="!aiAnswerText"
+                  @click="handleCopyAi"
+                >
                   复制
                 </Button>
               </div>

@@ -10,21 +10,21 @@ const buttonVariants = cva(
     variants: {
       variant: {
         // Apple 经典实色主要按钮 (Blue Filled) - 纯净无描边
-        default: 'bg-[#007AFF] text-white hover:bg-[#0071E3] active:bg-[#0062CC] rounded-full',
-        primary: 'bg-[#007AFF] text-white hover:bg-[#0071E3] active:bg-[#0062CC] rounded-full',
+        default: 'bg-ui-accent text-white hover:bg-ui-accent-hover active:bg-ui-accent-active rounded-full',
+        primary: 'bg-ui-accent text-white hover:bg-ui-accent-hover active:bg-ui-accent-active rounded-full',
         // Apple 灰底彩色文字次要按钮 (Tinted Secondary)
-        secondary: 'bg-[#000000]/[0.06] dark:bg-[#FFFFFF]/[0.1] text-[#007AFF] dark:text-[#0A84FF] hover:bg-[#000000]/[0.09] dark:hover:bg-[#FFFFFF]/[0.15] rounded-full',
+        secondary: 'bg-black/[0.06] dark:bg-white/[0.1] text-ui-accent hover:bg-black/[0.09] dark:hover:bg-white/[0.15] rounded-full',
         // Apple 灰底深色文字轻量按钮
-        neutral: 'bg-[#000000]/[0.06] dark:bg-[#FFFFFF]/[0.1] text-[#1d1d1f] dark:text-[#f5f5f7] hover:bg-[#000000]/[0.09] dark:hover:bg-[#FFFFFF]/[0.15] rounded-full',
+        neutral: 'bg-black/[0.06] dark:bg-white/[0.1] text-ui-text hover:bg-black/[0.09] dark:hover:bg-white/[0.15] rounded-full',
         // Apple 绿色成功按钮
-        success: 'bg-[#34C759] text-white hover:bg-[#28A745] active:bg-[#218838] rounded-full',
+        success: 'bg-ui-success text-white hover:bg-ui-success-hover active:bg-ui-success-active rounded-full',
         // Apple 红色警示按钮 (浅底红字)
-        destructive: 'bg-[#FF3B30]/12 text-[#FF3B30] hover:bg-[#FF3B30]/20 dark:bg-[#FF453A]/20 dark:text-[#FF453A] rounded-full',
+        destructive: 'bg-ui-danger-soft text-ui-danger hover:bg-ui-danger-hover-soft rounded-full',
         // Apple 极细半透边框线框按钮
-        outline: 'border border-[#007AFF]/30 text-[#007AFF] hover:bg-[#007AFF]/6 bg-transparent rounded-full',
+        outline: 'border border-ui-accent-border text-ui-accent hover:bg-ui-accent-subtle bg-transparent rounded-full',
         // Apple 幽灵纯文本按钮
-        ghost: 'text-[#007AFF] hover:bg-[#007AFF]/8 active:bg-[#007AFF]/12 rounded-full',
-        link: 'text-[#007AFF] underline-offset-4 hover:underline p-0 h-auto',
+        ghost: 'text-ui-accent hover:bg-ui-accent-soft active:bg-ui-accent-strong-soft rounded-full',
+        link: 'text-ui-accent underline-offset-4 hover:underline p-0 h-auto',
       },
       size: {
         default: 'h-[32px] px-3.5',

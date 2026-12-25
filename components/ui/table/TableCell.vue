@@ -21,10 +21,10 @@ const alignClass = computed(() => {
 
 const stickyClass = computed(() => {
   if (props.sticky === 'right' || props.sticky === true) {
-    return 'sticky right-0 z-10 bg-white dark:bg-[#1c1c1e] group-hover:bg-[#f9fafb] dark:group-hover:bg-[#252528] border-l border-black/[0.05] dark:border-white/[0.06] shadow-[-6px_0_12px_-4px_rgba(0,0,0,0.05)] transition-colors';
+    return 'sticky right-0 z-10 bg-ui-surface group-hover:bg-ui-surface-hover border-l border-black/[0.05] dark:border-white/[0.06] shadow-[-6px_0_12px_-4px_rgba(0,0,0,0.05)] transition-colors';
   }
   if (props.sticky === 'left') {
-    return 'sticky left-0 z-10 bg-white dark:bg-[#1c1c1e] group-hover:bg-[#f9fafb] dark:group-hover:bg-[#252528] border-r border-black/[0.05] dark:border-white/[0.06] shadow-[6px_0_12px_-4px_rgba(0,0,0,0.05)] transition-colors';
+    return 'sticky left-0 z-10 bg-ui-surface group-hover:bg-ui-surface-hover border-r border-black/[0.05] dark:border-white/[0.06] shadow-[6px_0_12px_-4px_rgba(0,0,0,0.05)] transition-colors';
   }
   return '';
 });

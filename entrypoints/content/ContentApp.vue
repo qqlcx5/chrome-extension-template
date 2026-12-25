@@ -2,13 +2,33 @@
 import { ref } from 'vue';
 import { useTextSelection } from './composables/useSelection';
 import SelectionPopover from './components/SelectionPopover.vue';
+import SearchEnhanceCard from './components/SearchEnhanceCard.vue';
+import VideoSummaryCard from './components/VideoSummaryCard.vue';
+import InlineComposePopover from './components/InlineComposePopover.vue';
 import { useElementClipper, type ClippedElementInfo } from './composables/useElementClipper';
+import { useImmersiveTranslate } from './composables/useImmersiveTranslate';
+import { useSearchEnhance } from './composables/useSearchEnhance';
+import { useVideoSummary } from './composables/useVideoSummary';
+import { useInlineCompose } from './composables/useInlineCompose';
 import ElementClipper from './components/ElementClipper.vue';
 import { captureVisibleScreenshot, downloadScreenshot, saveScreenshotToArticles } from '@/services/screenshot';
 import { sendToBackground } from '@/utils/messaging';
+import { useSettingsStore } from '@/stores';
 
+const settingsStore = useSettingsStore();
 const { selectedText, position, isVisible, clearSelection } = useTextSelection();
 const { isClipperActive, hoveredInfo, selectedInfo, startClipper, stopClipper } = useElementClipper();
+const {
+  isTranslating: isBilingualTranslating,
+  isActive: isBilingualActive,
+  progress: bilingualProgress,
+  startImmersiveTranslate,
+  stopImmersiveTranslate,
+  clearImmersiveTranslate,
+} = useImmersiveTranslate();
+const { searchContext } = useSearchEnhance();
+const { videoContext } = useVideoSummary();
+const { activeTarget: activeEditable, panelOpen: composeOpen, closePanel: closeComposePanel } = useInlineCompose();
 
 const expanded = ref(false);
 const statusToast = ref('');
@@ -88,6 +108,28 @@ async function handleCaptureScreenshot() {
   }
 }
 
+// 一键开启/关闭沉浸式双语网页翻译
+async function handleToggleBilingualTranslate() {
+  expanded.value = false;
+  if (isBilingualTranslating.value) {
+    stopImmersiveTranslate();
+    showToast('已停止沉浸式双语翻译');
+    return;
+  }
+  if (isBilingualActive.value) {
+    clearImmersiveTranslate();
+    showToast('已还原网页原文');
+    return;
+  }
+  showToast('正在启动沉浸式双语对照翻译...');
+  const { count } = await startImmersiveTranslate(settingsStore.defaultTargetLang || '中文');
+  if (count === 0) {
+    showToast('当前页面未检测到可翻译的正文段落');
+  } else {
+    showToast(`已完成 ${count} 段双语对照翻译`);
+  }
+}
+
 // 一键快速全文提取
 async function handleQuickExtract() {
   showToast('正在提取当前页正文...');
@@ -124,6 +166,27 @@ async function handleQuickExtract() {
       :selected="selectedInfo"
       @save="handleSaveClippedElement"
       @cancel="stopClipper"
+    />
+
+    <!-- 2.5. 搜索引擎 AI 增强卡片 (Google / Bing / Baidu / DuckDuckGo) -->
+    <SearchEnhanceCard
+      v-if="settingsStore.searchEnhanceEnabled && searchContext"
+      :context="searchContext"
+    />
+
+    <!-- 2.6. YouTube / Bilibili 视频 AI 总结卡片 -->
+    <VideoSummaryCard
+      v-if="videoContext"
+      :context="videoContext"
+    />
+
+    <!-- 2.7. 网页输入框内联 AI 写作助手 (Gmail / GitHub / X / 任意 textarea & contenteditable) -->
+    <InlineComposePopover
+      v-if="activeEditable"
+      :target="activeEditable"
+      :open="composeOpen"
+      @toggle="composeOpen = !composeOpen"
+      @close="closeComposePanel"
     />
 
     <!-- 3. 右下角常驻悬浮快捷球与卡片 -->
@@ -165,6 +228,30 @@ async function handleQuickExtract() {
 
         <!-- 常用快捷操作按钮组 -->
         <div class="flex flex-col gap-1.5 pt-1">
+          <!-- 沉浸式双语网页翻译 -->
+          <button
+            type="button"
+            class="flex items-center justify-between w-full px-3 py-2 rounded-xl text-xs font-medium text-neutral-800 dark:text-neutral-200 bg-black/[0.04] dark:bg-white/[0.06] hover:bg-black/[0.08] dark:hover:bg-white/[0.1] transition-all border-0 cursor-pointer text-left"
+            @click="handleToggleBilingualTranslate"
+          >
+            <span class="flex items-center gap-2">
+              <i
+                :class="isBilingualTranslating ? 'i-lucide-loader-2 animate-spin text-[#007AFF]' : 'i-lucide-languages text-[#5856D6]'"
+                class="text-xs"
+              />
+              <span>
+                {{
+                  isBilingualTranslating
+                    ? `停止翻译 (${bilingualProgress.done}/${bilingualProgress.total})`
+                    : isBilingualActive
+                      ? '还原网页原文'
+                      : '沉浸式双语翻译当前页'
+                }}
+              </span>
+            </span>
+            <span class="text-[10px] text-neutral-400 font-mono">双语</span>
+          </button>
+
           <!-- 元素拾取剪藏 -->
           <button
             type="button"

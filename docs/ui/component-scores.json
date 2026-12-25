@@ -1,0 +1,676 @@
+{
+  "schemaVersion": 1,
+  "rubric": "7-dimension machine-measured audit (100 pts max; any Blocking violation caps grade at C)",
+  "summary": {
+    "totalComponents": 36,
+    "averageScore": 95,
+    "blockingCount": 0,
+    "grades": {
+      "A": 33,
+      "B": 3,
+      "C": 0,
+      "D": 0,
+      "F": 0
+    }
+  },
+  "components": [
+    {
+      "name": "AccordionItem",
+      "group": "navigation",
+      "path": "components/ui/AccordionItem.vue",
+      "score": 94,
+      "grade": "A",
+      "hasBlocking": false,
+      "dimensions": {
+        "typeContract": 20,
+        "a11yPrimitives": 20,
+        "tokenCompliance": 15,
+        "darkThemeReadiness": 15,
+        "layerBoundary": 10,
+        "barrelAndDocs": 10,
+        "reuseAndVerification": 4
+      },
+      "findings": []
+    },
+    {
+      "name": "Avatar",
+      "group": "display",
+      "path": "components/ui/Avatar.vue",
+      "score": 94,
+      "grade": "A",
+      "hasBlocking": false,
+      "dimensions": {
+        "typeContract": 20,
+        "a11yPrimitives": 20,
+        "tokenCompliance": 15,
+        "darkThemeReadiness": 15,
+        "layerBoundary": 10,
+        "barrelAndDocs": 10,
+        "reuseAndVerification": 4
+      },
+      "findings": []
+    },
+    {
+      "name": "Badge",
+      "group": "display",
+      "path": "components/ui/Badge.vue",
+      "score": 99,
+      "grade": "A",
+      "hasBlocking": false,
+      "dimensions": {
+        "typeContract": 20,
+        "a11yPrimitives": 20,
+        "tokenCompliance": 15,
+        "darkThemeReadiness": 15,
+        "layerBoundary": 10,
+        "barrelAndDocs": 10,
+        "reuseAndVerification": 9
+      },
+      "findings": []
+    },
+    {
+      "name": "Button",
+      "group": "action",
+      "path": "components/ui/Button.vue",
+      "score": 100,
+      "grade": "A",
+      "hasBlocking": false,
+      "dimensions": {
+        "typeContract": 20,
+        "a11yPrimitives": 20,
+        "tokenCompliance": 15,
+        "darkThemeReadiness": 15,
+        "layerBoundary": 10,
+        "barrelAndDocs": 10,
+        "reuseAndVerification": 10
+      },
+      "findings": []
+    },
+    {
+      "name": "Card",
+      "group": "display",
+      "path": "components/ui/Card.vue",
+      "score": 99,
+      "grade": "A",
+      "hasBlocking": false,
+      "dimensions": {
+        "typeContract": 20,
+        "a11yPrimitives": 20,
+        "tokenCompliance": 15,
+        "darkThemeReadiness": 15,
+        "layerBoundary": 10,
+        "barrelAndDocs": 10,
+        "reuseAndVerification": 9
+      },
+      "findings": []
+    },
+    {
+      "name": "Checkbox",
+      "group": "form",
+      "path": "components/ui/Checkbox.vue",
+      "score": 94,
+      "grade": "A",
+      "hasBlocking": false,
+      "dimensions": {
+        "typeContract": 20,
+        "a11yPrimitives": 20,
+        "tokenCompliance": 15,
+        "darkThemeReadiness": 15,
+        "layerBoundary": 10,
+        "barrelAndDocs": 10,
+        "reuseAndVerification": 4
+      },
+      "findings": []
+    },
+    {
+      "name": "DatePicker",
+      "group": "form",
+      "path": "components/ui/DatePicker.vue",
+      "score": 94,
+      "grade": "A",
+      "hasBlocking": false,
+      "dimensions": {
+        "typeContract": 20,
+        "a11yPrimitives": 20,
+        "tokenCompliance": 15,
+        "darkThemeReadiness": 15,
+        "layerBoundary": 10,
+        "barrelAndDocs": 10,
+        "reuseAndVerification": 4
+      },
+      "findings": []
+    },
+    {
+      "name": "DateRangePicker",
+      "group": "form",
+      "path": "components/ui/DateRangePicker.vue",
+      "score": 94,
+      "grade": "A",
+      "hasBlocking": false,
+      "dimensions": {
+        "typeContract": 20,
+        "a11yPrimitives": 20,
+        "tokenCompliance": 15,
+        "darkThemeReadiness": 15,
+        "layerBoundary": 10,
+        "barrelAndDocs": 10,
+        "reuseAndVerification": 4
+      },
+      "findings": []
+    },
+    {
+      "name": "DecimalInput",
+      "group": "form",
+      "path": "components/ui/DecimalInput.vue",
+      "score": 94,
+      "grade": "A",
+      "hasBlocking": false,
+      "dimensions": {
+        "typeContract": 20,
+        "a11yPrimitives": 20,
+        "tokenCompliance": 15,
+        "darkThemeReadiness": 15,
+        "layerBoundary": 10,
+        "barrelAndDocs": 10,
+        "reuseAndVerification": 4
+      },
+      "findings": []
+    },
+    {
+      "name": "DialogContent",
+      "group": "overlay",
+      "path": "components/ui/DialogContent.vue",
+      "score": 97,
+      "grade": "A",
+      "hasBlocking": false,
+      "dimensions": {
+        "typeContract": 20,
+        "a11yPrimitives": 20,
+        "tokenCompliance": 15,
+        "darkThemeReadiness": 15,
+        "layerBoundary": 10,
+        "barrelAndDocs": 10,
+        "reuseAndVerification": 7
+      },
+      "findings": []
+    },
+    {
+      "name": "DropdownMenu",
+      "group": "action",
+      "path": "components/ui/DropdownMenu.vue",
+      "score": 94,
+      "grade": "A",
+      "hasBlocking": false,
+      "dimensions": {
+        "typeContract": 20,
+        "a11yPrimitives": 20,
+        "tokenCompliance": 15,
+        "darkThemeReadiness": 15,
+        "layerBoundary": 10,
+        "barrelAndDocs": 10,
+        "reuseAndVerification": 4
+      },
+      "findings": []
+    },
+    {
+      "name": "Empty",
+      "group": "display",
+      "path": "components/ui/Empty.vue",
+      "score": 99,
+      "grade": "A",
+      "hasBlocking": false,
+      "dimensions": {
+        "typeContract": 20,
+        "a11yPrimitives": 20,
+        "tokenCompliance": 15,
+        "darkThemeReadiness": 15,
+        "layerBoundary": 10,
+        "barrelAndDocs": 10,
+        "reuseAndVerification": 9
+      },
+      "findings": []
+    },
+    {
+      "name": "ImageLightbox",
+      "group": "overlay",
+      "path": "components/ui/ImageLightbox.vue",
+      "score": 85,
+      "grade": "B",
+      "hasBlocking": false,
+      "dimensions": {
+        "typeContract": 20,
+        "a11yPrimitives": 20,
+        "tokenCompliance": 15,
+        "darkThemeReadiness": 6,
+        "layerBoundary": 10,
+        "barrelAndDocs": 10,
+        "reuseAndVerification": 4
+      },
+      "findings": [
+        "Uses color utility classes without dark: or semantic ui-* tokens"
+      ]
+    },
+    {
+      "name": "Input",
+      "group": "form",
+      "path": "components/ui/Input.vue",
+      "score": 91,
+      "grade": "A",
+      "hasBlocking": false,
+      "dimensions": {
+        "typeContract": 20,
+        "a11yPrimitives": 12,
+        "tokenCompliance": 15,
+        "darkThemeReadiness": 15,
+        "layerBoundary": 10,
+        "barrelAndDocs": 10,
+        "reuseAndVerification": 9
+      },
+      "findings": [
+        "Interactive primitive lacks Reka UI primitive or explicit ARIA/focus-visible cues"
+      ]
+    },
+    {
+      "name": "Kbd",
+      "group": "display",
+      "path": "components/ui/Kbd.vue",
+      "score": 99,
+      "grade": "A",
+      "hasBlocking": false,
+      "dimensions": {
+        "typeContract": 20,
+        "a11yPrimitives": 20,
+        "tokenCompliance": 15,
+        "darkThemeReadiness": 15,
+        "layerBoundary": 10,
+        "barrelAndDocs": 10,
+        "reuseAndVerification": 9
+      },
+      "findings": []
+    },
+    {
+      "name": "MarkdownViewer",
+      "group": "display",
+      "path": "components/ui/MarkdownViewer.vue",
+      "score": 99,
+      "grade": "A",
+      "hasBlocking": false,
+      "dimensions": {
+        "typeContract": 20,
+        "a11yPrimitives": 20,
+        "tokenCompliance": 15,
+        "darkThemeReadiness": 15,
+        "layerBoundary": 10,
+        "barrelAndDocs": 10,
+        "reuseAndVerification": 9
+      },
+      "findings": []
+    },
+    {
+      "name": "Pagination",
+      "group": "navigation",
+      "path": "components/ui/Pagination.vue",
+      "score": 96,
+      "grade": "A",
+      "hasBlocking": false,
+      "dimensions": {
+        "typeContract": 20,
+        "a11yPrimitives": 20,
+        "tokenCompliance": 15,
+        "darkThemeReadiness": 15,
+        "layerBoundary": 10,
+        "barrelAndDocs": 10,
+        "reuseAndVerification": 6
+      },
+      "findings": []
+    },
+    {
+      "name": "Popover",
+      "group": "overlay",
+      "path": "components/ui/Popover.vue",
+      "score": 97,
+      "grade": "A",
+      "hasBlocking": false,
+      "dimensions": {
+        "typeContract": 20,
+        "a11yPrimitives": 20,
+        "tokenCompliance": 15,
+        "darkThemeReadiness": 15,
+        "layerBoundary": 10,
+        "barrelAndDocs": 10,
+        "reuseAndVerification": 7
+      },
+      "findings": []
+    },
+    {
+      "name": "Progress",
+      "group": "display",
+      "path": "components/ui/Progress.vue",
+      "score": 94,
+      "grade": "A",
+      "hasBlocking": false,
+      "dimensions": {
+        "typeContract": 20,
+        "a11yPrimitives": 20,
+        "tokenCompliance": 15,
+        "darkThemeReadiness": 15,
+        "layerBoundary": 10,
+        "barrelAndDocs": 10,
+        "reuseAndVerification": 4
+      },
+      "findings": []
+    },
+    {
+      "name": "RadioGroup",
+      "group": "form",
+      "path": "components/ui/RadioGroup.vue",
+      "score": 94,
+      "grade": "A",
+      "hasBlocking": false,
+      "dimensions": {
+        "typeContract": 20,
+        "a11yPrimitives": 20,
+        "tokenCompliance": 15,
+        "darkThemeReadiness": 15,
+        "layerBoundary": 10,
+        "barrelAndDocs": 10,
+        "reuseAndVerification": 4
+      },
+      "findings": []
+    },
+    {
+      "name": "SegmentedControl",
+      "group": "action",
+      "path": "components/ui/SegmentedControl.vue",
+      "score": 99,
+      "grade": "A",
+      "hasBlocking": false,
+      "dimensions": {
+        "typeContract": 20,
+        "a11yPrimitives": 20,
+        "tokenCompliance": 15,
+        "darkThemeReadiness": 15,
+        "layerBoundary": 10,
+        "barrelAndDocs": 10,
+        "reuseAndVerification": 9
+      },
+      "findings": []
+    },
+    {
+      "name": "Select",
+      "group": "form",
+      "path": "components/ui/Select.vue",
+      "score": 99,
+      "grade": "A",
+      "hasBlocking": false,
+      "dimensions": {
+        "typeContract": 20,
+        "a11yPrimitives": 20,
+        "tokenCompliance": 15,
+        "darkThemeReadiness": 15,
+        "layerBoundary": 10,
+        "barrelAndDocs": 10,
+        "reuseAndVerification": 9
+      },
+      "findings": []
+    },
+    {
+      "name": "Skeleton",
+      "group": "display",
+      "path": "components/ui/Skeleton.vue",
+      "score": 94,
+      "grade": "A",
+      "hasBlocking": false,
+      "dimensions": {
+        "typeContract": 20,
+        "a11yPrimitives": 20,
+        "tokenCompliance": 15,
+        "darkThemeReadiness": 15,
+        "layerBoundary": 10,
+        "barrelAndDocs": 10,
+        "reuseAndVerification": 4
+      },
+      "findings": []
+    },
+    {
+      "name": "Slider",
+      "group": "form",
+      "path": "components/ui/Slider.vue",
+      "score": 97,
+      "grade": "A",
+      "hasBlocking": false,
+      "dimensions": {
+        "typeContract": 20,
+        "a11yPrimitives": 20,
+        "tokenCompliance": 15,
+        "darkThemeReadiness": 15,
+        "layerBoundary": 10,
+        "barrelAndDocs": 10,
+        "reuseAndVerification": 7
+      },
+      "findings": []
+    },
+    {
+      "name": "Switch",
+      "group": "form",
+      "path": "components/ui/Switch.vue",
+      "score": 99,
+      "grade": "A",
+      "hasBlocking": false,
+      "dimensions": {
+        "typeContract": 20,
+        "a11yPrimitives": 20,
+        "tokenCompliance": 15,
+        "darkThemeReadiness": 15,
+        "layerBoundary": 10,
+        "barrelAndDocs": 10,
+        "reuseAndVerification": 9
+      },
+      "findings": []
+    },
+    {
+      "name": "Table",
+      "group": "table",
+      "path": "components/ui/table/Table.vue",
+      "score": 85,
+      "grade": "B",
+      "hasBlocking": false,
+      "dimensions": {
+        "typeContract": 20,
+        "a11yPrimitives": 20,
+        "tokenCompliance": 15,
+        "darkThemeReadiness": 6,
+        "layerBoundary": 10,
+        "barrelAndDocs": 10,
+        "reuseAndVerification": 4
+      },
+      "findings": [
+        "Uses color utility classes without dark: or semantic ui-* tokens"
+      ]
+    },
+    {
+      "name": "TableBody",
+      "group": "table",
+      "path": "components/ui/table/TableBody.vue",
+      "score": 94,
+      "grade": "A",
+      "hasBlocking": false,
+      "dimensions": {
+        "typeContract": 20,
+        "a11yPrimitives": 20,
+        "tokenCompliance": 15,
+        "darkThemeReadiness": 15,
+        "layerBoundary": 10,
+        "barrelAndDocs": 10,
+        "reuseAndVerification": 4
+      },
+      "findings": []
+    },
+    {
+      "name": "TableCell",
+      "group": "table",
+      "path": "components/ui/table/TableCell.vue",
+      "score": 94,
+      "grade": "A",
+      "hasBlocking": false,
+      "dimensions": {
+        "typeContract": 20,
+        "a11yPrimitives": 20,
+        "tokenCompliance": 15,
+        "darkThemeReadiness": 15,
+        "layerBoundary": 10,
+        "barrelAndDocs": 10,
+        "reuseAndVerification": 4
+      },
+      "findings": []
+    },
+    {
+      "name": "TableEmpty",
+      "group": "table",
+      "path": "components/ui/table/TableEmpty.vue",
+      "score": 94,
+      "grade": "A",
+      "hasBlocking": false,
+      "dimensions": {
+        "typeContract": 20,
+        "a11yPrimitives": 20,
+        "tokenCompliance": 15,
+        "darkThemeReadiness": 15,
+        "layerBoundary": 10,
+        "barrelAndDocs": 10,
+        "reuseAndVerification": 4
+      },
+      "findings": []
+    },
+    {
+      "name": "TableFooter",
+      "group": "table",
+      "path": "components/ui/table/TableFooter.vue",
+      "score": 94,
+      "grade": "A",
+      "hasBlocking": false,
+      "dimensions": {
+        "typeContract": 20,
+        "a11yPrimitives": 20,
+        "tokenCompliance": 15,
+        "darkThemeReadiness": 15,
+        "layerBoundary": 10,
+        "barrelAndDocs": 10,
+        "reuseAndVerification": 4
+      },
+      "findings": []
+    },
+    {
+      "name": "TableHead",
+      "group": "table",
+      "path": "components/ui/table/TableHead.vue",
+      "score": 86,
+      "grade": "B",
+      "hasBlocking": false,
+      "dimensions": {
+        "typeContract": 20,
+        "a11yPrimitives": 12,
+        "tokenCompliance": 15,
+        "darkThemeReadiness": 15,
+        "layerBoundary": 10,
+        "barrelAndDocs": 10,
+        "reuseAndVerification": 4
+      },
+      "findings": [
+        "Interactive primitive lacks Reka UI primitive or explicit ARIA/focus-visible cues"
+      ]
+    },
+    {
+      "name": "TableHeader",
+      "group": "table",
+      "path": "components/ui/table/TableHeader.vue",
+      "score": 94,
+      "grade": "A",
+      "hasBlocking": false,
+      "dimensions": {
+        "typeContract": 20,
+        "a11yPrimitives": 20,
+        "tokenCompliance": 15,
+        "darkThemeReadiness": 15,
+        "layerBoundary": 10,
+        "barrelAndDocs": 10,
+        "reuseAndVerification": 4
+      },
+      "findings": []
+    },
+    {
+      "name": "TableRow",
+      "group": "table",
+      "path": "components/ui/table/TableRow.vue",
+      "score": 94,
+      "grade": "A",
+      "hasBlocking": false,
+      "dimensions": {
+        "typeContract": 20,
+        "a11yPrimitives": 20,
+        "tokenCompliance": 15,
+        "darkThemeReadiness": 15,
+        "layerBoundary": 10,
+        "barrelAndDocs": 10,
+        "reuseAndVerification": 4
+      },
+      "findings": []
+    },
+    {
+      "name": "Textarea",
+      "group": "form",
+      "path": "components/ui/Textarea.vue",
+      "score": 99,
+      "grade": "A",
+      "hasBlocking": false,
+      "dimensions": {
+        "typeContract": 20,
+        "a11yPrimitives": 20,
+        "tokenCompliance": 15,
+        "darkThemeReadiness": 15,
+        "layerBoundary": 10,
+        "barrelAndDocs": 10,
+        "reuseAndVerification": 9
+      },
+      "findings": []
+    },
+    {
+      "name": "Toast",
+      "group": "overlay",
+      "path": "components/ui/Toast.vue",
+      "score": 91,
+      "grade": "A",
+      "hasBlocking": false,
+      "dimensions": {
+        "typeContract": 20,
+        "a11yPrimitives": 12,
+        "tokenCompliance": 15,
+        "darkThemeReadiness": 15,
+        "layerBoundary": 10,
+        "barrelAndDocs": 10,
+        "reuseAndVerification": 9
+      },
+      "findings": [
+        "Interactive primitive lacks Reka UI primitive or explicit ARIA/focus-visible cues"
+      ]
+    },
+    {
+      "name": "Tooltip",
+      "group": "overlay",
+      "path": "components/ui/Tooltip.vue",
+      "score": 99,
+      "grade": "A",
+      "hasBlocking": false,
+      "dimensions": {
+        "typeContract": 20,
+        "a11yPrimitives": 20,
+        "tokenCompliance": 15,
+        "darkThemeReadiness": 15,
+        "layerBoundary": 10,
+        "barrelAndDocs": 10,
+        "reuseAndVerification": 9
+      },
+      "findings": []
+    }
+  ]
+}

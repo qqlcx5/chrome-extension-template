@@ -1,0 +1,9 @@
+id: no-ui-primitives-to-domain
+language: typescript
+severity: error
+files:
+  - components/ui/**/*.vue
+rule:
+  kind: import_statement
+  regex: from\s+['"]@/(services|stores|entrypoints|features)(/|['"])
+message: 基础 UI 原语层禁止直接 import services / stores / entrypoints / features；请通过 props/emits 注入。

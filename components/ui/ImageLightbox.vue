@@ -68,7 +68,7 @@ useEventListener(window, 'keydown', (e: KeyboardEvent) => {
   <Teleport to="body">
     <div
       v-if="open && current"
-      class="fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-black/84 p-5 backdrop-blur-md"
+      class="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-black/84 p-5 backdrop-blur-md"
       role="dialog"
       aria-modal="true"
       @click.self="close"

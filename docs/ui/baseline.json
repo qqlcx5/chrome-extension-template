@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "note": "Ratchet upper bounds — metrics may decrease but must not regress above baseline. Run `pnpm ui doctor --update-baseline` after paying down debt.",
+  "limits": {
+    "rawButtons": 126,
+    "rawInputs": 7,
+    "hexColorsUi": 0,
+    "hexColorsAll": 262,
+    "arbitraryZOutOfLadder": 5
+  }
+}

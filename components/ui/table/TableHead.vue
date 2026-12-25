@@ -25,10 +25,10 @@ const alignClass = computed(() => {
 
 const stickyClass = computed(() => {
   if (props.sticky === 'right' || props.sticky === true) {
-    return 'sticky right-0 z-20 bg-[#fbfbfb] dark:bg-[#202023] border-l border-black/[0.06] dark:border-white/[0.08] shadow-[-6px_0_12px_-4px_rgba(0,0,0,0.06)]';
+    return 'sticky right-0 z-20 bg-ui-surface-subtle border-l border-black/[0.06] dark:border-white/[0.08] shadow-[-6px_0_12px_-4px_rgba(0,0,0,0.06)]';
   }
   if (props.sticky === 'left') {
-    return 'sticky left-0 z-20 bg-[#fbfbfb] dark:bg-[#202023] border-r border-black/[0.06] dark:border-white/[0.08] shadow-[6px_0_12px_-4px_rgba(0,0,0,0.06)]';
+    return 'sticky left-0 z-20 bg-ui-surface-subtle border-r border-black/[0.06] dark:border-white/[0.08] shadow-[6px_0_12px_-4px_rgba(0,0,0,0.06)]';
   }
   return '';
 });
@@ -46,7 +46,7 @@ const flexJustifyClass = computed(() => {
       cn(
         'py-2.5 px-3 font-semibold text-neutral-500 dark:text-neutral-400 group/th',
         alignClass,
-        sortable && 'cursor-pointer select-none hover:text-[#007AFF] transition-colors',
+        sortable && 'cursor-pointer select-none hover:text-ui-accent transition-colors',
         stickyClass,
         $props.class
       )
@@ -59,11 +59,11 @@ const flexJustifyClass = computed(() => {
       <slot />
       <i
         v-if="sortDirection === 'desc'"
-        class="i-lucide-arrow-down text-xs text-[#007AFF] shrink-0"
+        class="i-lucide-arrow-down text-xs text-ui-accent shrink-0"
       />
       <i
         v-else-if="sortDirection === 'asc'"
-        class="i-lucide-arrow-up text-xs text-[#007AFF] shrink-0"
+        class="i-lucide-arrow-up text-xs text-ui-accent shrink-0"
       />
       <i
         v-else

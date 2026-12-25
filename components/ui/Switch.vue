@@ -23,7 +23,7 @@ const forwarded = useForwardPropsEmits(props, emits);
 
 const rootClasses = computed(() =>
   cn(
-    'peer inline-flex shrink-0 cursor-pointer items-center rounded-full p-[2px] transition-colors duration-200 border-0 outline-none select-none disabled:cursor-not-allowed disabled:opacity-40 data-[state=checked]:bg-[#34C759] data-[state=unchecked]:bg-[#E9E9EA] dark:data-[state=unchecked]:bg-[#39393D]',
+    'peer inline-flex shrink-0 cursor-pointer items-center rounded-full p-[2px] transition-colors duration-200 border-0 outline-none select-none disabled:cursor-not-allowed disabled:opacity-40 data-[state=checked]:bg-ui-success data-[state=unchecked]:bg-ui-switch-off',
     props.size === 'sm' ? 'h-[18px] w-[32px]' : 'h-[26px] w-[44px]',
     props.class,
   ),

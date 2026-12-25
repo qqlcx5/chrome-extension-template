@@ -128,7 +128,7 @@ const pageSizeSelectOptions = computed<SelectOption[]>(() => {
           <PaginationListItem
             v-if="item.type === 'page'"
             :value="item.value"
-            class="h-7 min-w-7 px-2 rounded-lg flex items-center justify-center text-xs font-medium transition-all duration-150 border-0 outline-none cursor-pointer data-[selected]:bg-[#007AFF] data-[selected]:text-white data-[selected]:shadow-xs text-neutral-700 dark:text-neutral-300 hover:data-[selected=false]:bg-black/[0.05] dark:hover:data-[selected=false]:bg-white/[0.08]"
+            class="h-7 min-w-7 px-2 rounded-lg flex items-center justify-center text-xs font-medium transition-all duration-150 border-0 outline-none cursor-pointer data-[selected]:bg-ui-accent data-[selected]:text-white data-[selected]:shadow-xs text-neutral-700 dark:text-neutral-300 hover:data-[selected=false]:bg-black/[0.05] dark:hover:data-[selected=false]:bg-white/[0.08]"
           >
             {{ item.value }}
           </PaginationListItem>

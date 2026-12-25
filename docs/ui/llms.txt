@@ -1,0 +1,69 @@
+# chrome-vue-template UI Design System (llms.txt)
+
+> Stack: Vue 3 + WXT (Manifest V3) + TypeScript | Reka UI v2 + CVA + cn() | UnoCSS (presetWind3 + presetAttributify + presetIcons @iconify-json/lucide)
+> Import primitives from `@/components/ui`. Icons use UnoCSS `i-lucide-*`.
+> Full reference: `docs/ui/llms-full.txt` | Machine manifest: `docs/ui/ui-manifest.json`
+
+## Quick CLI Commands
+- `pnpm ui list` / `pnpm ui component <Name>` — inspect exact TS props, emits, slots
+- `pnpm ui search <query>` — bilingual zh-CN/en search across components, tokens, themes, templates
+- `pnpm ui tokens` / `pnpm ui theme css <id>` — semantic `--ui-*` tokens & theme overrides
+- `pnpm ui template [id] --out <path>` — scaffold project-native Vue views
+- `pnpm ui doctor` — verify freshness, layer boundaries, and ratchet debt baseline
+
+## Semantic Tokens & Z-Index Ladder
+- Semantic colors (`assets/ui-tokens.css` & `uno.config.ts` `ui.*`): `bg-ui-accent`, `hover:bg-ui-accent-hover`, `bg-ui-accent-soft`, `bg-ui-surface`, `bg-ui-surface-subtle`, `bg-ui-surface-hover`, `text-ui-text`, `text-ui-text-secondary`, `text-ui-text-muted`, `bg-ui-success`, `bg-ui-danger`, `bg-ui-danger-soft`, `bg-ui-switch-off`.
+- Do NOT use `/10` opacity modifiers on `var(--ui-*)` tokens; use explicit `color-mix()` tokens (`ui-accent-soft`, `ui-accent-border`, `ui-danger-soft`).
+- Z-index ladder: `sticky(20) < header(30) < dock(40) < drawer(50) < cmd(60) < modal(70) < popover(80) < toast(90) < lightbox(100)`.
+
+## Managed Components (36)
+- **AccordionItem** [navigation] (A/94) — `components/ui/AccordionItem.vue` | props: as, asChild, disabled, icon, title, unmountOnHide, value*
+- **Avatar** [display] (A/94) — `components/ui/Avatar.vue` | props: alt, fallback, icon, shape, size, src
+- **Badge** [display] (A/99) — `components/ui/Badge.vue` | props: icon, variant
+- **Button** [action] (A/100) — `components/ui/Button.vue` | props: as, asChild, icon, size, variant
+- **Card** [display] (A/99) — `components/ui/Card.vue` | props: contentClass, description, icon, iconBg, title
+- **Checkbox** [form] (A/94) — `components/ui/Checkbox.vue` | props: as, asChild, defaultValue, disabled, falseValue, id, modelValue, name (+3) | emits: update:modelValue
+- **DatePicker** [form] (A/94) — `components/ui/DatePicker.vue` | props: align, clearable, disabled, max, min, modelValue, placeholder, shortcuts (+2) | emits: change, update:modelValue
+- **DateRangePicker** [form] (A/94) — `components/ui/DateRangePicker.vue` | props: align, clearable, disabled, endPlaceholder, max, min, modelValue, numberOfMonths (+4) | emits: change, update:modelValue
+- **DecimalInput** [form] (A/94) — `components/ui/DecimalInput.vue` | props: ariaLabel, disabled, highlightNonZero, inputClass, max, min, modelValue, placeholder (+8) | emits: commit, update:modelValue
+- **DialogContent** [overlay] (A/97) — `components/ui/DialogContent.vue` | props: as, asChild, disableOutsidePointerEvents, forceMount | emits: closeAutoFocus, escapeKeyDown, focusOutside, interactOutside, openAutoFocus, pointerDownOutside
+- **DropdownMenu** [action] (A/94) — `components/ui/DropdownMenu.vue` | props: align, groups, side, sideOffset
+- **Empty** [display] (A/99) — `components/ui/Empty.vue` | props: description, icon, title
+- **ImageLightbox** [overlay] (B/85) — `components/ui/ImageLightbox.vue` | props: images*, index, open* | emits: update:index, update:open
+- **Input** [form] (A/91) — `components/ui/Input.vue` | props: clearable, defaultValue, disabled, icon, modelValue, placeholder, type | emits: update:modelValue
+- **Kbd** [display] (A/99) — `components/ui/Kbd.vue` | props: none
+- **MarkdownViewer** [display] (A/99) — `components/ui/MarkdownViewer.vue` | props: content*, streaming | emits: wikilink-click
+- **Pagination** [navigation] (A/96) — `components/ui/Pagination.vue` | props: disabled, itemsPerPage, modelValue, page, pageSizeOptions, showEdges, showPageSize, showTotal (+2) | emits: change, update:itemsPerPage, update:modelValue, update:page
+- **Popover** [overlay] (A/97) — `components/ui/Popover.vue` | props: align, alignFlip, alignOffset, arrowPadding, as, asChild, avoidCollisions, collisionBoundary (+16)
+- **Progress** [display] (A/94) — `components/ui/Progress.vue` | props: accent, as, asChild, getValueLabel, getValueText, max, modelValue
+- **RadioGroup** [form] (A/94) — `components/ui/RadioGroup.vue` | props: as, asChild, defaultValue, dir, disabled, loop, modelValue, name (+3) | emits: update:modelValue
+- **SegmentedControl** [action] (A/99) — `components/ui/SegmentedControl.vue` | props: as, asChild, defaultValue, dir, disabled, loop, modelValue, name (+6) | emits: update:modelValue
+- **Select** [form] (A/99) — `components/ui/Select.vue` | props: autocomplete, by, defaultOpen, defaultValue, dir, disabled, modelValue, multiple (+7) | emits: update:modelValue, update:open
+- **Skeleton** [display] (A/94) — `components/ui/Skeleton.vue` | props: none
+- **Slider** [form] (A/97) — `components/ui/Slider.vue` | props: accent, as, asChild, defaultValue, dir, disabled, inverted, max (+8) | emits: update:modelValue, valueCommit
+- **Switch** [form] (A/99) — `components/ui/Switch.vue` | props: as, asChild, defaultValue, disabled, falseValue, id, modelValue, name (+4) | emits: update:modelValue
+- **Table** [table] (B/85) — `components/ui/table/Table.vue` | props: draggable, wrapperClass
+- **TableBody** [table] (A/94) — `components/ui/table/TableBody.vue` | props: none
+- **TableCell** [table] (A/94) — `components/ui/table/TableCell.vue` | props: align, sticky
+- **TableEmpty** [table] (A/94) — `components/ui/table/TableEmpty.vue` | props: colspan
+- **TableFooter** [table] (A/94) — `components/ui/table/TableFooter.vue` | props: none
+- **TableHead** [table] (B/86) — `components/ui/table/TableHead.vue` | props: align, sortable, sortDirection, sticky
+- **TableHeader** [table] (A/94) — `components/ui/table/TableHeader.vue` | props: none
+- **TableRow** [table] (A/94) — `components/ui/table/TableRow.vue` | props: selected
+- **Textarea** [form] (A/99) — `components/ui/Textarea.vue` | props: defaultValue, disabled, modelValue, placeholder, rows | emits: update:modelValue
+- **Toast** [overlay] (A/91) — `components/ui/Toast.vue` | props: actionLabel, icon, message, show, type | emits: action
+- **Tooltip** [overlay] (A/99) — `components/ui/Tooltip.vue` | props: content, side, sideOffset
+
+## Project-Native Templates (5)
+- **ai-chat-panel** — AI 流式对话面板 (docs/ui/templates/ai-chat-panel.md)
+- **data-table-view** — 数据列表与分页工作台 (docs/ui/templates/data-table-view.md)
+- **options-settings** — Options 设置中心面板 (docs/ui/templates/options-settings.md)
+- **popup-quick-panel** — Popup 快捷控制面板 (docs/ui/templates/popup-quick-panel.md)
+- **sidepanel-workspace** — SidePanel 窄视口工作台 (docs/ui/templates/sidepanel-workspace.md)
+
+## Theme Presets (5)
+- **system** — Apple Blue (默认) (light: `#007AFF`, dark: `#0A84FF`)
+- **indigo** — Apple Indigo (light: `#5856D6`, dark: `#5E5CE6`)
+- **emerald** — Apple Emerald (light: `#28A745`, dark: `#30D158`)
+- **violet** — Apple Violet (light: `#AF52DE`, dark: `#BF5AF2`)
+- **amber** — Apple Amber (light: `#E67E00`, dark: `#FF9F0A`)

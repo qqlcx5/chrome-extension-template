@@ -1,4 +1,5 @@
-import { createParser } from 'eventsource-parser';
+import { generateText, streamText, type ModelMessage } from 'ai';
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { useSettingsStore } from '@/stores';
 import { browser } from 'wxt/browser';
 import { extractWebContent } from '@/services/extractor';
@@ -57,11 +58,9 @@ export interface ResolvedAiConfig {
 export function normalizeBaseUrl(url?: string): string {
   if (!url) return '';
   let clean = url.trim().replace(/\/+$/, '');
-  // 如果用户误填了完整路径 /chat/completions，自动移除
   if (clean.endsWith('/chat/completions')) {
     clean = clean.replace(/\/chat\/completions$/, '');
   }
-  // 如果没有写协议且非相对路径，自动补全协议
   if (!/^https?:\/\//i.test(clean) && !clean.startsWith('/')) {
     if (clean.includes('localhost') || clean.includes('127.0.0.1')) {
       clean = `http://${clean}`;
@@ -73,7 +72,7 @@ export function normalizeBaseUrl(url?: string): string {
 }
 
 /**
- * 估算文本大致 Token 数量（中英混合约 2.5 - 3.5 字符 / Token）
+ * 估算文本大致 Token 数量（当上游服务未返回 usage 时的兜底估算）
  */
 function estimateTokens(text: string): number {
   if (!text) return 0;
@@ -81,14 +80,9 @@ function estimateTokens(text: string): number {
 }
 
 /**
- * 延迟等待（用于指数退避重试）
- */
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-/**
  * 安全获取当前扩展设置（兼容 Pinia、Background Service Worker、Content Script 与测试环境）
  */
-async function getStoredSettings(): Promise<any> {
+async function getStoredSettings(): Promise<Record<string, any>> {
   try {
     const store = useSettingsStore();
     return {
@@ -102,7 +96,9 @@ async function getStoredSettings(): Promise<any> {
       inferenceParams: store.inferenceParams,
       featureRouting: store.featureRouting,
     };
-  } catch { }
+  } catch {
+    // Fallback to browser.storage.local when outside Pinia setup context
+  }
 
   const g = globalThis as any;
   const storageApi =
@@ -116,7 +112,9 @@ async function getStoredSettings(): Promise<any> {
       if (local?.settings) {
         return typeof local.settings === 'string' ? JSON.parse(local.settings) : local.settings;
       }
-    } catch { }
+    } catch {
+      // Ignore storage read failure in non-extension contexts
+    }
   }
 
   return {};
@@ -145,7 +143,6 @@ export async function resolveApiConfig(
     timeoutMs: 60000,
   };
 
-  // 1. 确定最终模型 ID
   let targetModel = customModel;
   if (!targetModel && feature && settings.featureRouting) {
     const routingKey = `${feature}Model` as keyof typeof settings.featureRouting;
@@ -153,10 +150,8 @@ export async function resolveApiConfig(
   }
   const finalModel: string = targetModel || settings.selectedModel || settings.model || 'gpt-6.1-sol';
 
-  // 2. 根据模型寻址对应的 Provider
   let matchedProvider: AiProviderConfig | undefined;
 
-  // 如果显式传入了 endpoint，优先视为临时自定义网关
   if (customEndpoint) {
     matchedProvider = {
       id: 'adhoc',
@@ -168,7 +163,6 @@ export async function resolveApiConfig(
       models: [{ id: finalModel, name: finalModel, providerId: 'adhoc' }],
     };
   } else {
-    // 优先选用包含目标模型的已启用服务商，或默认的通用服务商
     matchedProvider =
       providers.find((p) => p.enabled && p.models?.some((m) => m.id === finalModel)) ||
       providers.find((p) => p.id === 'custom' && p.enabled) ||
@@ -176,10 +170,14 @@ export async function resolveApiConfig(
       providers[0];
   }
 
-  // 3. 解析端点、密钥与自定义请求头（执行 URL 智能清洗）
-  let rawBase = customEndpoint || matchedProvider?.baseUrl || settings.endpoint || settings.customEndpoint || 'https://api.openai.com/v1';
-  let baseURL = normalizeBaseUrl(rawBase);
-  let apiKey = customKey || matchedProvider?.apiKey || settings.openaiKey || '';
+  const rawBase =
+    customEndpoint ||
+    matchedProvider?.baseUrl ||
+    settings.endpoint ||
+    settings.customEndpoint ||
+    'https://api.openai.com/v1';
+  const baseURL = normalizeBaseUrl(rawBase);
+  const apiKey = customKey || matchedProvider?.apiKey || settings.openaiKey || '';
   const customHeaders = { ...(matchedProvider?.customHeaders || {}) };
 
   return {
@@ -190,6 +188,55 @@ export async function resolveApiConfig(
     inferenceParams,
     provider: matchedProvider,
   };
+}
+
+/**
+ * 基于 Vercel AI SDK (@ai-sdk/openai-compatible) 构建统一语言模型实例
+ */
+export function createAiSdkModel(
+  config: ResolvedAiConfig,
+  extraHeaders?: Record<string, string>,
+) {
+  const isLocalOrNoKey =
+    config.baseURL.includes('localhost') ||
+    config.baseURL.includes('127.0.0.1') ||
+    config.baseURL.includes(':11434');
+
+  if (!config.apiKey && !isLocalOrNoKey) {
+    throw new Error('未配置 API 密钥，请在扩展【偏好设置 (Options)】中填入 API Key 后重试。');
+  }
+
+  const provider = createOpenAICompatible({
+    name: config.provider?.id || 'openai-compatible',
+    baseURL: config.baseURL,
+    apiKey: config.apiKey || 'ollama',
+    headers: {
+      ...config.customHeaders,
+      ...(extraHeaders || {}),
+    },
+    includeUsage: true,
+  });
+
+  return provider.chatModel(config.model);
+}
+
+/**
+ * 截断历史对话轮数，保留全部 system prompt
+ */
+export function sliceContextMessages(
+  messages: ChatMessage[],
+  contextRounds: number,
+): ModelMessage[] {
+  let processed = [...messages];
+  if (contextRounds > 0 && processed.length > contextRounds * 2 + 1) {
+    const systemMsgs = processed.filter((m) => m.role === 'system');
+    const nonSystemMsgs = processed.filter((m) => m.role !== 'system');
+    processed = [...systemMsgs, ...nonSystemMsgs.slice(-contextRounds * 2)];
+  }
+  return processed.map((m) => ({
+    role: m.role,
+    content: m.content,
+  }));
 }
 
 /**
@@ -243,7 +290,7 @@ export async function fetchRemoteModels(
 }
 
 /**
- * 针对特定服务商与模型进行连通性与 Ping 延时测试
+ * 针对特定服务商与模型进行连通性与 Ping 延时测试（基于 Vercel AI SDK generateText）
  */
 export async function testProviderConnection(
   providerId: string,
@@ -257,49 +304,46 @@ export async function testProviderConnection(
     return { success: false, latencyMs: 0, error: '未找到服务商配置' };
   }
 
-  const model = modelId || provider.models?.[0]?.id || 'gpt-6.1-sol';
+  const modelName = modelId || provider.models?.[0]?.id || 'gpt-6.1-sol';
   const baseURL = normalizeBaseUrl(provider.baseUrl);
-  const apiKey = provider.apiKey;
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 15000);
 
   try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 15000);
-
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      ...(provider.customHeaders || {}),
-    };
-    if (apiKey) {
-      headers.Authorization = `Bearer ${apiKey}`;
-    }
-
-    const res = await fetch(`${baseURL}/chat/completions`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        model,
-        messages: [{ role: 'user', content: 'Ping' }],
-        max_tokens: 15,
-      }),
-      signal: controller.signal,
+    const sdkProvider = createOpenAICompatible({
+      name: provider.id || 'provider-test',
+      baseURL,
+      apiKey: provider.apiKey || 'ollama',
+      headers: provider.customHeaders || {},
     });
-    clearTimeout(timeoutId);
 
-    const latencyMs = Date.now() - startTime;
-    if (!res.ok) {
-      const errText = await res.text();
-      return { success: false, latencyMs, error: `HTTP ${res.status}: ${errText.slice(0, 150)}` };
-    }
-    const data = await res.json();
-    const reply = data.choices?.[0]?.message?.content || 'Pong';
-    return { success: true, latencyMs, reply };
+    const result = await generateText({
+      model: sdkProvider.chatModel(modelName),
+      prompt: 'Ping',
+      maxOutputTokens: 15,
+      maxRetries: 0,
+      abortSignal: controller.signal,
+    });
+
+    clearTimeout(timeoutId);
+    return {
+      success: true,
+      latencyMs: Date.now() - startTime,
+      reply: result.text || 'Pong',
+    };
   } catch (err: any) {
-    return { success: false, latencyMs: Date.now() - startTime, error: err.message };
+    clearTimeout(timeoutId);
+    return {
+      success: false,
+      latencyMs: Date.now() - startTime,
+      error: err?.message || String(err),
+    };
   }
 }
 
 /**
- * 测试 AI 服务连通性 (兼容通用调用)
+ * 测试 AI 服务连通性（基于 Vercel AI SDK generateText）
  */
 export async function testAiConnection(
   customModel?: string,
@@ -307,242 +351,196 @@ export async function testAiConnection(
   customEndpoint?: string,
 ): Promise<{ success: boolean; latencyMs: number; reply?: string; error?: string }> {
   const startTime = Date.now();
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 12000);
+
   try {
     const config = await resolveApiConfig(customModel, customKey, customEndpoint);
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 12000);
+    const model = createAiSdkModel(config);
 
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      ...config.customHeaders,
-    };
-    if (config.apiKey) {
-      headers.Authorization = `Bearer ${config.apiKey}`;
-    }
-
-    const res = await fetch(`${config.baseURL}/chat/completions`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        model: config.model,
-        messages: [{ role: 'user', content: 'Hi' }],
-        max_tokens: 15,
-      }),
-      signal: controller.signal,
+    const result = await generateText({
+      model,
+      prompt: 'Hi',
+      maxOutputTokens: 15,
+      maxRetries: 0,
+      abortSignal: controller.signal,
     });
-    clearTimeout(timeoutId);
 
-    const latencyMs = Date.now() - startTime;
-    if (!res.ok) {
-      const errText = await res.text();
-      return { success: false, latencyMs, error: `HTTP ${res.status}: ${errText.slice(0, 120)}` };
-    }
-    const data = await res.json();
-    const reply = data.choices?.[0]?.message?.content || 'Pong';
-    return { success: true, latencyMs, reply };
+    clearTimeout(timeoutId);
+    return {
+      success: true,
+      latencyMs: Date.now() - startTime,
+      reply: result.text || 'Pong',
+    };
   } catch (err: any) {
-    return { success: false, latencyMs: Date.now() - startTime, error: err.message };
+    clearTimeout(timeoutId);
+    return {
+      success: false,
+      latencyMs: Date.now() - startTime,
+      error: err?.message || String(err),
+    };
   }
 }
 
 /**
- * 通用 SSE 流式大模型调用引擎（遵循标准 OpenAI Chat Completions 规范与思维链扩展）
+ * 通用流式大模型调用引擎（基于 Vercel AI SDK streamText + @ai-sdk/openai-compatible）
+ * 自动接管 SSE 解析、AbortSignal 中断、指数退避重试、思维链 (reasoning-delta) 与 Usage 统计
  */
 export function streamChat(options: StreamChatOptions): StreamChatHandle {
   const controller = new AbortController();
   const signal = options.signal || controller.signal;
-  const maxRetries = options.maxRetries ?? 2;
 
-  const run = async (resolve: (v: string) => void, reject: (err: unknown) => void) => {
+  const run = async (): Promise<string> => {
     let accumulated = '';
     let accumulatedReasoning = '';
-    let serverStats: TokenStats | null = null;
-    let attempt = 0;
 
-    while (attempt <= maxRetries) {
+    try {
+      const config = await resolveApiConfig(
+        options.model,
+        options.apiKey,
+        options.baseURL,
+        options.feature,
+      );
+
+      const model = createAiSdkModel(config, options.customHeaders);
+      const contextRounds = options.contextRounds ?? config.inferenceParams.contextRounds ?? 6;
+      const messages = sliceContextMessages(options.messages, contextRounds);
+      const maxOutputTokens = options.max_tokens ?? config.inferenceParams.maxTokens;
+
+      const result = streamText({
+        model,
+        messages,
+        temperature: options.temperature ?? config.inferenceParams.temperature ?? 0.7,
+        topP: options.top_p ?? config.inferenceParams.topP ?? 1.0,
+        maxOutputTokens: maxOutputTokens && maxOutputTokens > 0 ? maxOutputTokens : undefined,
+        presencePenalty:
+          options.presence_penalty ??
+          (config.inferenceParams.presencePenalty !== 0
+            ? config.inferenceParams.presencePenalty
+            : undefined),
+        frequencyPenalty:
+          options.frequency_penalty ??
+          (config.inferenceParams.frequencyPenalty !== 0
+            ? config.inferenceParams.frequencyPenalty
+            : undefined),
+        maxRetries: options.maxRetries ?? 2,
+        abortSignal: signal,
+      });
+
+      for await (const part of result.fullStream) {
+        if (signal.aborted) break;
+        if (part.type === 'text-delta') {
+          accumulated += part.text;
+          options.onChunk?.(part.text, accumulated);
+        } else if (part.type === 'reasoning-delta') {
+          accumulatedReasoning += part.text;
+          options.onReasoningChunk?.(part.text, accumulatedReasoning);
+        } else if (part.type === 'error') {
+          throw part.error instanceof Error ? part.error : new Error(String(part.error));
+        }
+      }
+
       if (signal.aborted) {
-        resolve(accumulated);
-        return;
+        return accumulated;
       }
 
-      try {
-        const config = await resolveApiConfig(
-          options.model,
-          options.apiKey,
-          options.baseURL,
-          options.feature,
-        );
+      const usage = await result.totalUsage;
+      const fallbackPrompt = options.messages.reduce((sum, m) => sum + estimateTokens(m.content), 0);
+      const fallbackCompletion = estimateTokens(accumulated);
+      const promptTokens = usage.inputTokens ?? fallbackPrompt;
+      const completionTokens = usage.outputTokens ?? fallbackCompletion;
+      const stats: TokenStats = {
+        promptTokens,
+        completionTokens,
+        totalTokens: usage.totalTokens ?? promptTokens + completionTokens,
+      };
 
-        const isLocalOrNoKey =
-          config.baseURL.includes('localhost') ||
-          config.baseURL.includes('127.0.0.1') ||
-          config.baseURL.includes(':11434');
-
-        if (!config.apiKey && !isLocalOrNoKey) {
-          throw new Error('未配置 API 密钥，请在扩展【偏好设置 (Options)】中填入 API Key 后重试。');
-        }
-
-        const url = `${config.baseURL}/chat/completions`;
-
-        // 1. 历史对话轮数截断 (Context Rounds)
-        const contextRounds =
-          options.contextRounds ?? config.inferenceParams.contextRounds ?? 6;
-        let processedMessages = [...options.messages];
-        if (contextRounds > 0 && processedMessages.length > contextRounds * 2 + 1) {
-          const systemMsgs = processedMessages.filter((m) => m.role === 'system');
-          const nonSystemMsgs = processedMessages.filter((m) => m.role !== 'system');
-          const slicedHistory = nonSystemMsgs.slice(-contextRounds * 2);
-          processedMessages = [...systemMsgs, ...slicedHistory];
-        }
-
-        // 2. 组装请求参数
-        const requestBody: any = {
-          model: config.model,
-          messages: processedMessages,
-          stream: options.stream ?? config.inferenceParams.stream ?? true,
-          temperature: options.temperature ?? config.inferenceParams.temperature ?? 0.7,
-          top_p: options.top_p ?? config.inferenceParams.topP ?? 1.0,
-          stream_options: { include_usage: true },
-        };
-
-        const maxTokens = options.max_tokens ?? config.inferenceParams.maxTokens;
-        if (maxTokens && maxTokens > 0) {
-          requestBody.max_tokens = maxTokens;
-        }
-
-        if (config.inferenceParams.presencePenalty !== undefined && config.inferenceParams.presencePenalty !== 0) {
-          requestBody.presence_penalty = config.inferenceParams.presencePenalty;
-        }
-        if (config.inferenceParams.frequencyPenalty !== undefined && config.inferenceParams.frequencyPenalty !== 0) {
-          requestBody.frequency_penalty = config.inferenceParams.frequencyPenalty;
-        }
-
-        const headers: Record<string, string> = {
-          'Content-Type': 'application/json',
-          ...config.customHeaders,
-          ...(options.customHeaders || {}),
-        };
-        if (config.apiKey) {
-          headers.Authorization = `Bearer ${config.apiKey}`;
-        }
-
-        const response = await fetch(url, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify(requestBody),
-          signal,
-        });
-
-        // 针对限流 429 或服务异常 503 进行指数退避自动重试
-        if ((response.status === 429 || response.status === 503) && attempt < maxRetries) {
-          attempt++;
-          const delay = Math.pow(2, attempt) * 1000;
-          console.warn(`[AI Engine] 请求受限 (HTTP ${response.status})，将在 ${delay}ms 后进行第 ${attempt} 次重试...`);
-          await sleep(delay);
-          continue;
-        }
-
-        if (!response.ok) {
-          let errMsg = `API 请求失败 [HTTP ${response.status}]`;
-          try {
-            const errJson = await response.json();
-            errMsg = errJson.error?.message || errMsg;
-          } catch { }
-          throw new Error(errMsg);
-        }
-
-        if (!response.body) {
-          throw new Error('未收到有效的 ReadableStream 响应体');
-        }
-
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder('utf-8');
-
-        const parser = createParser({
-          onEvent(event) {
-            if (event.data === '[DONE]') {
-              return;
-            }
-
-            try {
-              const parsed = JSON.parse(event.data);
-              if (parsed.usage) {
-                serverStats = {
-                  promptTokens: parsed.usage.prompt_tokens || 0,
-                  completionTokens: parsed.usage.completion_tokens || 0,
-                  totalTokens: parsed.usage.total_tokens || 0,
-                };
-              }
-
-              const delta =
-                parsed.choices?.[0]?.delta?.content ||
-                parsed.choices?.[0]?.text ||
-                '';
-
-              const reasoning =
-                parsed.choices?.[0]?.delta?.reasoning_content ||
-                parsed.choices?.[0]?.delta?.thought ||
-                '';
-
-              if (reasoning) {
-                accumulatedReasoning += reasoning;
-                options.onReasoningChunk?.(reasoning, accumulatedReasoning);
-              }
-
-              if (delta) {
-                accumulated += delta;
-                options.onChunk?.(delta, accumulated);
-              }
-            } catch { }
-          },
-        });
-
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          parser.feed(decoder.decode(value, { stream: true }));
-        }
-
-        // 计算最终 Token 统计
-        const stats: TokenStats = serverStats || {
-          promptTokens: options.messages.reduce((sum, m) => sum + estimateTokens(m.content), 0),
-          completionTokens: estimateTokens(accumulated),
-          totalTokens:
-            options.messages.reduce((sum, m) => sum + estimateTokens(m.content), 0) +
-            estimateTokens(accumulated),
-        };
-
-        options.onFinish?.(accumulated, stats);
-        resolve(accumulated);
-        return;
-      } catch (err: any) {
-        if (err.name === 'AbortError') {
-          resolve(accumulated);
-          return;
-        }
-
-        if (attempt < maxRetries && !signal.aborted) {
-          attempt++;
-          const delay = 1000 * attempt;
-          console.warn(`[AI Engine] 网络通信异常，正在执行第 ${attempt} 次重试...`);
-          await sleep(delay);
-          continue;
-        }
-
-        options.onError?.(err);
-        reject(err);
-        return;
+      options.onFinish?.(accumulated, stats);
+      return accumulated;
+    } catch (err: any) {
+      if (signal.aborted || err?.name === 'AbortError') {
+        return accumulated;
       }
+      const errorObj = err instanceof Error ? err : new Error(String(err));
+      options.onError?.(errorObj);
+      throw errorObj;
     }
   };
-  const promise = new Promise<string>((resolve, reject) => {
-    run(resolve, reject).catch(reject);
-  });
 
   return {
     abort: () => controller.abort(),
-    promise,
+    promise: run(),
   };
+}
+
+export interface GeneratedImageItem {
+  url?: string;
+  b64Json?: string;
+  revisedPrompt?: string;
+}
+
+export interface GenerateImageOptions {
+  prompt: string;
+  model?: string;
+  size?: '1024x1024' | '1792x1024' | '1024x1792';
+  n?: number;
+  signal?: AbortSignal;
+}
+
+/**
+ * 调用 OpenAI 兼容 /images/generations 端点生成图像（支持 DALL-E 3 / GPT-Image / Flux 代理网关）
+ */
+export async function generateAiImage(
+  options: GenerateImageOptions,
+): Promise<GeneratedImageItem[]> {
+  const config = await resolveApiConfig(options.model);
+  const isLocalOrNoKey =
+    config.baseURL.includes('localhost') ||
+    config.baseURL.includes('127.0.0.1') ||
+    config.baseURL.includes(':11434');
+
+  if (!config.apiKey && !isLocalOrNoKey) {
+    throw new Error('未配置 API 密钥，请在扩展【偏好设置 (Options)】中填入 API Key 后重试。');
+  }
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...config.customHeaders,
+  };
+  if (config.apiKey) {
+    headers.Authorization = `Bearer ${config.apiKey}`;
+  }
+
+  const res = await fetch(`${config.baseURL}/images/generations`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      model: options.model || 'dall-e-3',
+      prompt: options.prompt,
+      size: options.size || '1024x1024',
+      n: options.n ?? 1,
+    }),
+    signal: options.signal,
+  });
+
+  if (!res.ok) {
+    let msg = `图像生成失败 [HTTP ${res.status}]`;
+    try {
+      const json = await res.json();
+      if (json?.error?.message) msg = json.error.message;
+    } catch {
+      // ignore non-JSON error body
+    }
+    throw new Error(msg);
+  }
+
+  const data = await res.json();
+  const list = Array.isArray(data?.data) ? data.data : [];
+  return list.map((item: any) => ({
+    url: item.url,
+    b64Json: item.b64_json,
+    revisedPrompt: item.revised_prompt,
+  }));
 }
 
 /**

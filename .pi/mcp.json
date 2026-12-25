@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "chrome-vue-ui": {
+      "command": "node",
+      "args": ["scripts/ui-mcp.mjs"],
+      "exposure": "direct"
+    }
+  }
+}

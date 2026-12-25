@@ -29,7 +29,7 @@ defineProps<Props>();
 
     <!-- 纯白/深灰苹果圆角卡片 -->
     <div
-      :class="cn('rounded-2xl bg-white dark:bg-[#1C1C1E] p-3.5 border border-black/[0.06] dark:border-white/[0.08] shadow-[0_1px_3px_rgba(0,0,0,0.04),0_8px_20px_-6px_rgba(0,0,0,0.03)] dark:shadow-[0_1px_2px_rgba(0,0,0,0.4)] text-neutral-900 dark:text-neutral-100 transition-all duration-200', $props.class)"
+      :class="cn('rounded-2xl bg-ui-surface p-3.5 border border-black/[0.06] dark:border-white/[0.08] shadow-[0_1px_3px_rgba(0,0,0,0.04),0_8px_20px_-6px_rgba(0,0,0,0.03)] dark:shadow-[0_1px_2px_rgba(0,0,0,0.4)] text-ui-text transition-all duration-200', $props.class)"
     >
       <div v-if="$slots.header" class="mb-3">
         <slot name="header" />
@@ -41,7 +41,7 @@ defineProps<Props>();
       </div>
 
       <!-- Footer -->
-      <div v-if="$slots.footer" class="mt-3 pt-2.5 border-t border-black/[0.04] dark:border-white/[0.06] flex items-center justify-between text-[11px] text-[#8e8e93]">
+      <div v-if="$slots.footer" class="mt-3 pt-2.5 border-t border-black/[0.04] dark:border-white/[0.06] flex items-center justify-between text-[11px] text-ui-text-muted">
         <slot name="footer" />
       </div>
     </div>

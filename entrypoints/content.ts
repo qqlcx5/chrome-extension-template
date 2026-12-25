@@ -3,6 +3,7 @@ import { pinia } from '@/stores';
 import { vEventShield, attachEventShield } from '@/core';
 import ContentApp from './content/ContentApp.vue';
 import 'virtual:uno.css';
+import '@/assets/ui-tokens.css';
 
 export default defineContentScript({
   matches: ['<all_urls>'],

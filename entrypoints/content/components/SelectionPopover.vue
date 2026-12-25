@@ -1,8 +1,18 @@
 <script lang="ts" setup>
-import { ref, watch } from 'vue';
-import { explainContent, summarizeContent, translateContent, type StreamChatHandle } from '@/services/ai';
-import { MarkdownViewer } from '@/components/ui';
+import { computed, ref, watch } from 'vue';
+import {
+  createChatRuntime,
+  createMemoryChatStorage,
+  createExtensionAiTransport,
+  getMessageText,
+  ThreadRoot,
+  ThreadViewport,
+  ThreadMessages,
+} from '@/features/ai-chat';
 import { useSettingsStore } from '@/stores';
+import { sendToBackground } from '@/utils/messaging';
+
+type QuickActionType = 'explain' | 'translate' | 'summarize' | 'rewrite' | 'grammar';
 
 interface Props {
   text: string;
@@ -18,11 +28,58 @@ const emits = defineEmits<{
 const settingsStore = useSettingsStore();
 
 const currentMode = ref<'toolbar' | 'ai-result'>('toolbar');
-const aiActionType = ref<'explain' | 'translate' | 'summarize'>('explain');
-const aiResponse = ref('');
-const aiLoading = ref(false);
+const aiActionType = ref<QuickActionType>('explain');
+const followUpInput = ref('');
 const miniToast = ref('');
-let activeStreamHandle: StreamChatHandle | null = null;
+
+const ACTION_META: Record<QuickActionType, { label: string; prompt: string }> = {
+  explain: {
+    label: '解释',
+    prompt:
+      '你是一位知识渊博、表达通俗的讲解专家。请针对用户选中的概念、术语或句子，用简洁易懂的语言进行解释，必要时举一个简短生动的例子。请使用 Markdown 格式排版。',
+  },
+  translate: {
+    label: '翻译',
+    prompt:
+      '你是一位精通跨国母语化表达的翻译官。请将用户的内容翻译为地道流利的中文。直接输出译文文本，保留原有段落换行与 Markdown 格式。',
+  },
+  summarize: {
+    label: '摘要',
+    prompt:
+      '你是一位高效专业的内容摘要助手。请针对用户提供的内容，以精炼、结构化的 Markdown 列表提炼出 3-5 条核心论点，禁止冗余寒暄。',
+  },
+  rewrite: {
+    label: '润色',
+    prompt:
+      '你是一位资深文字编辑。请在保留原意的前提下润色改写用户选中的段落，消除语病与冗余，提升专业表达与可读性。直接给出润色后的版本。',
+  },
+  grammar: {
+    label: '纠错',
+    prompt:
+      '你是一位严谨的语言校对专家。请检查用户选中文本中的语法错误、拼写问题与表达不当之处：先给出修正后的完整版本，再简要列出主要修改点。',
+  },
+};
+
+const selectionRuntime = createChatRuntime({
+  storage: createMemoryChatStorage(),
+  transport: createExtensionAiTransport(),
+  defaultModel: settingsStore.featureRouting.selectionModel,
+  feature: 'selection',
+});
+
+const latestAssistantItem = computed(() => {
+  const path = selectionRuntime.activePath.value;
+  for (let i = path.length - 1; i >= 0; i--) {
+    const item = path[i];
+    if (item?.message.role === 'assistant') return item;
+  }
+  return null;
+});
+
+const aiResponse = computed(() =>
+  latestAssistantItem.value ? getMessageText(latestAssistantItem.value.message) : '',
+);
+const aiLoading = computed(() => selectionRuntime.isRunning.value);
 
 function showToast(msg: string) {
   miniToast.value = msg;
@@ -31,57 +88,40 @@ function showToast(msg: string) {
   }, 2000);
 }
 
-// 每次选区变化，重置回工具栏模式
 watch(
   () => props.text,
   () => {
     currentMode.value = 'toolbar';
-    aiResponse.value = '';
-    aiLoading.value = false;
-    activeStreamHandle?.abort();
+    followUpInput.value = '';
+    void selectionRuntime.clearThread();
   },
 );
 
-// 触发 AI 流式分析
-function handleAiAction(type: 'explain' | 'translate' | 'summarize') {
+async function handleAiAction(type: QuickActionType) {
   currentMode.value = 'ai-result';
   aiActionType.value = type;
-  aiResponse.value = '';
-  aiLoading.value = true;
-
-  activeStreamHandle?.abort();
-
-  const options = {
-    onChunk: (_delta: string, accumulated: string) => {
-      aiResponse.value = accumulated;
-    },
-    onFinish: (fullText: string) => {
-      aiResponse.value = fullText;
-      aiLoading.value = false;
-    },
-    onError: (err: Error) => {
-      aiResponse.value = `❌ ${err.message}`;
-      aiLoading.value = false;
-    },
-  };
-
-  if (type === 'explain') {
-    activeStreamHandle = explainContent(props.text, options);
-  } else if (type === 'translate') {
-    activeStreamHandle = translateContent(props.text, '中文', options);
-  } else {
-    activeStreamHandle = summarizeContent(props.text, options);
-  }
+  await selectionRuntime.clearThread();
+  await selectionRuntime.sendMessage(props.text, {
+    model: settingsStore.featureRouting.selectionModel,
+    systemPrompt: ACTION_META[type].prompt,
+  });
 }
 
-// 中止当前 AI 流式输出
+async function handleSendFollowUp() {
+  const q = followUpInput.value.trim();
+  if (!q || aiLoading.value) return;
+  followUpInput.value = '';
+  await selectionRuntime.sendMessage(q, {
+    model: settingsStore.featureRouting.selectionModel,
+    systemPrompt: ACTION_META[aiActionType.value].prompt,
+  });
+}
+
 function handleStopStreaming() {
-  activeStreamHandle?.abort();
-  aiLoading.value = false;
+  selectionRuntime.abort();
   showToast('已停止生成');
 }
 
-// 存入侧边栏便笺
 function handleSaveToNotes(customText?: string) {
   const contentToSave = customText || props.text;
   const quote = `\n\n> 摘自网页: ${contentToSave}`;
@@ -89,28 +129,31 @@ function handleSaveToNotes(customText?: string) {
   showToast('已追加存入便笺');
 }
 
-// 存入 AI 回答到便笺
 function handleSaveAiToNotes() {
   if (!aiResponse.value) return;
-  const quote = `\n\n### AI 分析 (${aiActionType.value === 'explain' ? '解释' : aiActionType.value === 'translate' ? '翻译' : '摘要'}):\n${aiResponse.value}`;
+  const label = ACTION_META[aiActionType.value].label;
+  const quote = `\n\n### AI ${label}\n${aiResponse.value}`;
   settingsStore.memoNote = (settingsStore.memoNote || '') + quote;
   showToast('AI 回答已存入便笺');
 }
 
-// 复制为 Markdown 引用
 function handleCopyQuote() {
-  navigator.clipboard.writeText(`> ${props.text}`);
+  void navigator.clipboard.writeText(`> ${props.text}`);
   showToast('已复制为引用');
 }
 
-// 复制 AI 回答
 function handleCopyAiResponse() {
-  navigator.clipboard.writeText(aiResponse.value);
+  if (!aiResponse.value) return;
+  void navigator.clipboard.writeText(aiResponse.value);
   showToast('AI 回答已复制');
 }
 
+async function handleOpenSettings() {
+  await sendToBackground('OPEN_OPTIONS');
+}
+
 function handleClose() {
-  activeStreamHandle?.abort();
+  selectionRuntime.abort();
   emits('close');
 }
 </script>
@@ -133,52 +176,70 @@ function handleClose() {
       {{ miniToast }}
     </div>
 
-    <!-- 1. 划词悬浮胶囊工具栏 (Selection Toolbar Mode) -->
+    <!-- 1. Monica 风格划词悬浮胶囊工具栏 -->
     <div
       v-if="currentMode === 'toolbar'"
-      class="flex items-center gap-1.5 px-2 py-1.5 rounded-full bg-white/95 dark:bg-[#1c1c1e]/95 backdrop-blur-2xl shadow-[0_10px_30px_rgba(0,0,0,0.18)] border border-black/10 dark:border-white/10 text-neutral-850 dark:text-neutral-100 animate-in zoom-in-95 duration-100"
+      class="flex items-center gap-1 px-2 py-1.5 rounded-full bg-white/95 dark:bg-[#1c1c1e]/95 backdrop-blur-2xl shadow-[0_10px_30px_rgba(0,0,0,0.18)] border border-black/10 dark:border-white/10 text-neutral-850 dark:text-neutral-100 animate-in zoom-in-95 duration-100"
     >
-      <!-- [ 🤖 AI 解释 / 翻译 ] -->
       <button
         type="button"
-        class="flex items-center gap-1.5 h-7 px-3 rounded-full text-xs font-medium hover:bg-[#007AFF]/10 text-[#007AFF] transition-all cursor-pointer border-0 bg-transparent active:scale-95"
-        title="呼出 AI 解释、翻译与摘要"
+        class="flex items-center gap-1 h-7 px-2.5 rounded-full text-xs font-medium hover:bg-[#007AFF]/10 text-[#007AFF] transition-all cursor-pointer border-0 bg-transparent active:scale-95 whitespace-nowrap"
         @click="handleAiAction('explain')"
       >
         <i class="i-lucide-sparkles text-xs" />
-        <span>AI 解释 / 翻译</span>
+        <span>解释</span>
+      </button>
+
+      <button
+        type="button"
+        class="flex items-center gap-1 h-7 px-2.5 rounded-full text-xs font-medium hover:bg-black/[0.06] dark:hover:bg-white/[0.08] text-neutral-700 dark:text-neutral-200 transition-all cursor-pointer border-0 bg-transparent active:scale-95 whitespace-nowrap"
+        @click="handleAiAction('translate')"
+      >
+        <i class="i-lucide-languages text-xs text-[#5856D6]" />
+        <span>翻译</span>
+      </button>
+
+      <button
+        type="button"
+        class="flex items-center gap-1 h-7 px-2.5 rounded-full text-xs font-medium hover:bg-black/[0.06] dark:hover:bg-white/[0.08] text-neutral-700 dark:text-neutral-200 transition-all cursor-pointer border-0 bg-transparent active:scale-95 whitespace-nowrap"
+        @click="handleAiAction('rewrite')"
+      >
+        <i class="i-lucide-pen-line text-xs text-[#AF52DE]" />
+        <span>润色</span>
+      </button>
+
+      <button
+        type="button"
+        class="flex items-center gap-1 h-7 px-2.5 rounded-full text-xs font-medium hover:bg-black/[0.06] dark:hover:bg-white/[0.08] text-neutral-700 dark:text-neutral-200 transition-all cursor-pointer border-0 bg-transparent active:scale-95 whitespace-nowrap"
+        @click="handleAiAction('summarize')"
+      >
+        <i class="i-lucide-list-checks text-xs text-[#34C759]" />
+        <span>摘要</span>
       </button>
 
       <span class="w-px h-3.5 bg-black/10 dark:bg-white/10" />
 
-      <!-- [ 📝 存入便笺 ] -->
       <button
         type="button"
-        class="flex items-center gap-1.5 h-7 px-2.5 rounded-full text-xs font-medium hover:bg-black/[0.06] dark:hover:bg-white/[0.08] transition-all cursor-pointer border-0 bg-transparent text-neutral-700 dark:text-neutral-300 active:scale-95"
-        title="存入侧边栏随手便笺"
+        class="flex items-center justify-center h-7 w-7 rounded-full hover:bg-black/[0.06] dark:hover:bg-white/[0.08] text-neutral-600 dark:text-neutral-300 transition-all cursor-pointer border-0 bg-transparent"
+        title="存入便笺"
         @click="handleSaveToNotes()"
       >
         <i class="i-lucide-file-text text-xs text-[#FF9500]" />
-        <span>存入便笺</span>
       </button>
 
-      <!-- [ 📋 复制引用 ] -->
       <button
         type="button"
-        class="flex items-center gap-1.5 h-7 px-2.5 rounded-full text-xs font-medium hover:bg-black/[0.06] dark:hover:bg-white/[0.08] transition-all cursor-pointer border-0 bg-transparent text-neutral-700 dark:text-neutral-300 active:scale-95"
+        class="flex items-center justify-center h-7 w-7 rounded-full hover:bg-black/[0.06] dark:hover:bg-white/[0.08] text-neutral-600 dark:text-neutral-300 transition-all cursor-pointer border-0 bg-transparent"
         title="复制为 Markdown 引用"
         @click="handleCopyQuote"
       >
-        <i class="i-lucide-copy text-xs text-[#34C759]" />
-        <span>复制引用</span>
+        <i class="i-lucide-copy text-xs" />
       </button>
 
-      <span class="w-px h-3.5 bg-black/10 dark:bg-white/10" />
-
-      <!-- 关闭按钮 -->
       <button
         type="button"
-        class="flex items-center justify-center h-6 w-6 rounded-full hover:bg-black/[0.08] dark:hover:bg-white/[0.1] text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 transition-all cursor-pointer border-0 bg-transparent active:scale-90"
+        class="flex items-center justify-center h-6 w-6 rounded-full hover:bg-black/[0.08] dark:hover:bg-white/[0.1] text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 transition-all cursor-pointer border-0 bg-transparent"
         title="关闭"
         @click="handleClose"
       >
@@ -186,54 +247,34 @@ function handleClose() {
       </button>
     </div>
 
-    <!-- 2. AI 展开回答卡片 (AI Result Mode) -->
+    <!-- 2. AI 展开回答卡片 (支持 5 种快捷动作 + 自由多轮追问) -->
     <div
       v-else
-      class="w-[380px] max-h-[460px] flex flex-col rounded-2xl bg-white/95 dark:bg-[#1c1c1e]/95 backdrop-blur-2xl shadow-[0_16px_40px_rgba(0,0,0,0.22)] border border-black/10 dark:border-white/10 p-3.5 text-neutral-850 dark:text-neutral-100 animate-in zoom-in-95 duration-150"
+      class="w-[420px] max-h-[520px] flex flex-col rounded-2xl bg-white/95 dark:bg-[#1c1c1e]/95 backdrop-blur-2xl shadow-[0_16px_40px_rgba(0,0,0,0.22)] border border-black/10 dark:border-white/10 p-3.5 text-neutral-850 dark:text-neutral-100 animate-in zoom-in-95 duration-150"
     >
-      <!-- 顶栏：标题与功能切换 Segmented Control -->
-      <div class="flex items-center justify-between pb-2.5 border-b border-black/[0.06] dark:border-white/[0.08]">
-        <div class="flex items-center gap-1.5">
-          <span class="flex h-5 w-5 items-center justify-center rounded-full bg-[#007AFF] text-white">
-            <i class="i-lucide-sparkles text-[11px]" />
-          </span>
-          <span class="text-xs font-semibold tracking-tight">AI 智能分析</span>
-          <span class="text-[9px] font-mono text-[#007AFF] bg-[#007AFF]/10 px-1.5 py-0.5 rounded-full">{{ settingsStore.featureRouting.selectionModel }}</span>
-        </div>
-
-        <!-- 切换 Tab: 解释 / 翻译 / 摘要 -->
+      <!-- 顶栏：5 项快捷动作切换 -->
+      <div class="flex items-center justify-between gap-1 pb-2.5 border-b border-black/[0.06] dark:border-white/[0.08]">
         <div class="flex items-center bg-black/[0.05] dark:bg-white/[0.08] p-0.5 rounded-lg text-[11px]">
           <button
+            v-for="(meta, key) in ACTION_META"
+            :key="key"
             type="button"
-            class="px-2 py-0.5 rounded-md font-medium transition-all border-0 cursor-pointer"
-            :class="aiActionType === 'explain' ? 'bg-white dark:bg-neutral-800 text-[#007AFF] shadow-sm' : 'text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200 bg-transparent'"
-            @click="handleAiAction('explain')"
+            class="px-2 py-0.5 rounded-md font-medium transition-all border-0 cursor-pointer whitespace-nowrap"
+            :class="
+              aiActionType === key
+                ? 'bg-white dark:bg-neutral-800 text-[#007AFF] shadow-sm'
+                : 'text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200 bg-transparent'
+            "
+            @click="handleAiAction(key as QuickActionType)"
           >
-            解释
-          </button>
-          <button
-            type="button"
-            class="px-2 py-0.5 rounded-md font-medium transition-all border-0 cursor-pointer"
-            :class="aiActionType === 'translate' ? 'bg-white dark:bg-neutral-800 text-[#007AFF] shadow-sm' : 'text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200 bg-transparent'"
-            @click="handleAiAction('translate')"
-          >
-            翻译
-          </button>
-          <button
-            type="button"
-            class="px-2 py-0.5 rounded-md font-medium transition-all border-0 cursor-pointer"
-            :class="aiActionType === 'summarize' ? 'bg-white dark:bg-neutral-800 text-[#007AFF] shadow-sm' : 'text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200 bg-transparent'"
-            @click="handleAiAction('summarize')"
-          >
-            摘要
+            {{ meta.label }}
           </button>
         </div>
 
-        <div class="flex items-center gap-1">
+        <div class="flex items-center gap-1 shrink-0">
           <button
             type="button"
             class="text-[11px] px-1.5 py-0.5 rounded text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 border-0 bg-transparent cursor-pointer"
-            title="返回悬浮胶囊"
             @click="currentMode = 'toolbar'"
           >
             返回
@@ -248,45 +289,62 @@ function handleClose() {
         </div>
       </div>
 
-      <!-- 内容正文流式输出 (采用专业 MarkdownViewer 渲染与语法高亮) -->
-      <div class="my-2.5 flex-1 overflow-y-auto max-h-[280px] text-xs leading-relaxed text-neutral-800 dark:text-neutral-200 font-sans select-text pr-1">
-        <div v-if="!aiResponse && aiLoading" class="flex flex-col items-center justify-center gap-2 py-8 text-neutral-400">
-          <i class="i-lucide-loader-2 text-base animate-spin text-[#007AFF]" />
-          <span class="text-xs">正在连线 AI 大模型并组织回答...</span>
-        </div>
-        <template v-else>
-          <MarkdownViewer :content="aiResponse" />
-          <span v-if="aiLoading" class="inline-block w-1.5 h-3.5 bg-[#007AFF] ml-0.5 animate-pulse align-middle" />
-        </template>
+      <!-- 多轮对话流式区域 -->
+      <div class="my-2 flex-1 flex flex-col min-h-[120px] max-h-[300px] text-xs leading-relaxed text-neutral-800 dark:text-neutral-200 font-sans select-text">
+        <ThreadRoot :runtime="selectionRuntime">
+          <ThreadViewport compact class="max-h-[300px] pr-1" content-class="p-0.5 gap-2.5">
+            <ThreadMessages
+              compact
+              @copy="showToast('已复制文本')"
+              @open-settings="handleOpenSettings"
+            />
+          </ThreadViewport>
+        </ThreadRoot>
+      </div>
+
+      <!-- 自由追问输入框 -->
+      <div class="flex items-center gap-1.5 rounded-xl bg-black/[0.03] dark:bg-white/[0.06] border border-black/[0.06] dark:border-white/[0.08] px-2.5 py-1.5 mb-2">
+        <input
+          v-model="followUpInput"
+          type="text"
+          placeholder="针对这段内容继续追问... (Enter 发送)"
+          class="flex-1 min-w-0 bg-transparent border-0 text-xs text-neutral-900 dark:text-neutral-100 placeholder-neutral-400 focus:outline-none"
+          @keydown.enter.prevent="handleSendFollowUp"
+        />
+        <button
+          v-if="aiLoading"
+          type="button"
+          class="text-[11px] px-2 py-0.5 rounded-md bg-red-500/15 text-red-500 border-0 cursor-pointer font-medium shrink-0"
+          @click="handleStopStreaming"
+        >
+          停止
+        </button>
+        <button
+          v-else
+          type="button"
+          :disabled="!followUpInput.trim()"
+          class="text-[11px] px-2 py-0.5 rounded-md bg-[#007AFF] text-white disabled:opacity-40 border-0 cursor-pointer font-medium shrink-0"
+          @click="handleSendFollowUp"
+        >
+          追问
+        </button>
       </div>
 
       <!-- 底栏操作 -->
-      <div class="pt-2.5 border-t border-black/[0.06] dark:border-white/[0.08] flex items-center justify-between">
-        <div class="flex items-center gap-1.5">
-          <!-- 停止流式输出 -->
-          <button
-            v-if="aiLoading"
-            type="button"
-            class="flex items-center gap-1 text-[11px] px-2 py-1 rounded-md text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors border-0 bg-transparent cursor-pointer font-medium"
-            @click="handleStopStreaming"
-          >
-            <i class="i-lucide-square text-[10px]" />
-            <span>停止生成</span>
-          </button>
+      <div class="pt-2 border-t border-black/[0.06] dark:border-white/[0.08] flex items-center justify-between">
+        <button
+          v-if="aiResponse"
+          type="button"
+          class="flex items-center gap-1 text-[11px] px-2 py-1 rounded-md text-neutral-600 dark:text-neutral-300 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors border-0 bg-transparent cursor-pointer font-medium"
+          @click="handleSaveAiToNotes"
+        >
+          <i class="i-lucide-file-text text-[10px] text-[#FF9500]" />
+          <span>存入便笺</span>
+        </button>
+        <span v-else class="text-[10px] font-mono text-neutral-400">
+          {{ settingsStore.featureRouting.selectionModel }}
+        </span>
 
-          <!-- 存入便笺 -->
-          <button
-            v-else-if="aiResponse"
-            type="button"
-            class="flex items-center gap-1 text-[11px] px-2 py-1 rounded-md text-neutral-600 dark:text-neutral-300 hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors border-0 bg-transparent cursor-pointer font-medium"
-            @click="handleSaveAiToNotes"
-          >
-            <i class="i-lucide-file-text text-[10px] text-[#FF9500]" />
-            <span>存入便笺</span>
-          </button>
-        </div>
-
-        <!-- 复制回答 -->
         <button
           type="button"
           :disabled="!aiResponse"

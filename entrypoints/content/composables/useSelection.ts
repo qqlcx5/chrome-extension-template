@@ -67,9 +67,14 @@ export function useTextSelection(options: { minLength?: number } = {}) {
     } catch {}
   }
 
+  let mouseUpTimer: ReturnType<typeof setTimeout> | null = null;
+  let keyUpTimer: ReturnType<typeof setTimeout> | null = null;
+
   function handleMouseUp(_e: MouseEvent) {
+    if (mouseUpTimer) clearTimeout(mouseUpTimer);
     // 延迟一帧让 selectionchange 先就绪
-    setTimeout(() => {
+    mouseUpTimer = setTimeout(() => {
+      mouseUpTimer = null;
       const sel = window.getSelection();
       if (!sel || sel.isCollapsed || !sel.toString().trim()) {
         // 如果点击的是空白区域且没有选中文字，隐藏浮层
@@ -84,7 +89,11 @@ export function useTextSelection(options: { minLength?: number } = {}) {
     if (e.key === 'Escape') {
       clearSelection();
     } else {
-      setTimeout(updateSelection, 10);
+      if (keyUpTimer) clearTimeout(keyUpTimer);
+      keyUpTimer = setTimeout(() => {
+        keyUpTimer = null;
+        updateSelection();
+      }, 10);
     }
   }
 
@@ -94,6 +103,14 @@ export function useTextSelection(options: { minLength?: number } = {}) {
   });
 
   onUnmounted(() => {
+    if (mouseUpTimer) {
+      clearTimeout(mouseUpTimer);
+      mouseUpTimer = null;
+    }
+    if (keyUpTimer) {
+      clearTimeout(keyUpTimer);
+      keyUpTimer = null;
+    }
     document.removeEventListener('mouseup', handleMouseUp);
     document.removeEventListener('keyup', handleKeyUp);
   });

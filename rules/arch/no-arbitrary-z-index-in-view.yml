@@ -1,0 +1,16 @@
+id: no-arbitrary-z-index-in-view
+language: html
+severity: warning
+files:
+  - components/**/*.vue
+  - entrypoints/**/*.vue
+  - features/**/*.vue
+rule:
+  kind: quoted_attribute_value
+  inside:
+    kind: attribute
+    has:
+      kind: attribute_name
+      regex: ^(:?class)$
+  regex: \bz-\[(?:[2-9]\d{2}|1[1-9]\d|10[1-9]|\d{4,})\]
+message: 尽量避免手写越界 z-[N] 层级；请遵守项目 z-index 阶梯（sticky 20 < header 30 < dock 40 < drawer 50 < cmd 60 < modal 70 < popover 80 < toast 90 < lightbox 100）。

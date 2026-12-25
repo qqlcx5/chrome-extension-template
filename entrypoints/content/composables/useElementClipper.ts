@@ -70,13 +70,14 @@ export function useElementClipper() {
   }
 
   function startClipper() {
+    if (isClipperActive.value) return;
     isClipperActive.value = true;
     selectedInfo.value = null;
     hoveredInfo.value = null;
 
     window.addEventListener('mousemove', handleMouseMove, { passive: true });
     window.addEventListener('click', handleClick, { capture: true });
-    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', handleKeyDown, { capture: true });
   }
 
   function stopClipper() {
@@ -87,7 +88,7 @@ export function useElementClipper() {
 
     window.removeEventListener('mousemove', handleMouseMove);
     window.removeEventListener('click', handleClick, { capture: true });
-    window.removeEventListener('keydown', handleKeyDown);
+    window.removeEventListener('keydown', handleKeyDown, { capture: true });
   }
 
   onUnmounted(() => {

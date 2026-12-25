@@ -294,7 +294,7 @@ onMounted(() => {
 <template>
   <TooltipProvider :delay-duration="200">
     <div
-      class="min-h-screen w-full flex font-sans transition-colors duration-200 select-none antialiased"
+      class="min-h-screen w-full flex flex-col md:flex-row font-sans transition-colors duration-200 select-none antialiased"
       :class="isDark ? 'bg-[#000000] text-[#f5f5f7]' : 'bg-[#F2F2F7] text-[#1d1d1f]'"
     >
       <!-- 隐藏的文件选择器 -->
@@ -308,34 +308,44 @@ onMounted(() => {
 
       <Toast :show="toastVisible" :message="toastMessage" :type="toastType" />
 
-      <!-- 左侧 macOS 系统偏好设置导航栏 -->
+      <!-- 左侧 macOS 系统偏好设置导航栏（窄视口自动切换为顶部横向导航） -->
       <aside
-        class="w-64 border-r border-black/[0.06] dark:border-white/[0.08] p-4 flex flex-col justify-between shrink-0"
+        class="w-full md:w-64 border-b md:border-b-0 md:border-r border-black/[0.06] dark:border-white/[0.08] p-3 md:p-4 flex flex-col justify-between gap-3 shrink-0"
         :class="isDark ? 'bg-[#1c1c1e]/70' : 'bg-white/70'"
       >
-        <div class="flex flex-col gap-4">
+        <div class="flex flex-col gap-3 md:gap-4">
           <!-- 品牌图标 + 标题 -->
-          <div class="flex items-center gap-2.5 px-2 py-1">
-            <div
-              class="w-7 h-7 rounded-xl bg-gradient-to-tr from-[#007AFF] via-[#5856D6] to-[#AF52DE] flex items-center justify-center text-white shadow-sm shadow-blue-500/20"
+          <div class="flex items-center justify-between gap-2 px-1 md:px-2 py-0.5 md:py-1">
+            <div class="flex items-center gap-2.5">
+              <div
+                class="w-7 h-7 rounded-xl bg-gradient-to-tr from-[#007AFF] via-[#5856D6] to-[#AF52DE] flex items-center justify-center text-white shadow-sm shadow-blue-500/20 shrink-0"
+              >
+                <i class="i-lucide-settings text-xs" />
+              </div>
+              <div class="flex flex-col">
+                <span class="text-sm font-semibold tracking-tight text-neutral-900 dark:text-white leading-none">
+                  系统偏好设置
+                </span>
+                <span class="text-[10px] text-neutral-400 font-mono mt-0.5">Settings & Preferences</span>
+              </div>
+            </div>
+            <!-- 窄视口快捷明暗切换 -->
+            <button
+              type="button"
+              class="md:hidden flex items-center gap-1.5 text-xs text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200 transition-colors border-0 bg-transparent cursor-pointer shrink-0"
+              @click="toggleDark()"
             >
-              <i class="i-lucide-settings text-xs" />
-            </div>
-            <div class="flex flex-col">
-              <span class="text-sm font-semibold tracking-tight text-neutral-900 dark:text-white leading-none">
-                系统偏好设置
-              </span>
-              <span class="text-[10px] text-neutral-400 font-mono mt-0.5">Settings & Preferences</span>
-            </div>
+              <i :class="isDark ? 'i-lucide-moon text-[#007AFF]' : 'i-lucide-sun text-[#FF9500]'" />
+            </button>
           </div>
 
           <!-- 导航菜单项 -->
-          <nav class="flex flex-col gap-1">
+          <nav class="flex flex-row md:flex-col gap-1 overflow-x-auto pb-0.5 md:pb-0">
             <button
               v-for="item in navItems"
               :key="item.id"
               type="button"
-              class="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium transition-all cursor-pointer border-0 outline-none text-left"
+              class="flex items-center gap-2 md:gap-2.5 px-3 py-1.5 md:py-2 rounded-xl text-xs font-medium transition-all cursor-pointer border-0 outline-none text-left whitespace-nowrap shrink-0"
               :class="
                 activeSection === item.id
                   ? 'bg-[#007AFF] text-white shadow-[0_2px_8px_rgba(0,122,255,0.25)]'
@@ -350,7 +360,7 @@ onMounted(() => {
         </div>
 
         <!-- 底部明暗切换与版本号 -->
-        <div class="pt-3 border-t border-black/[0.05] dark:border-white/[0.06] flex items-center justify-between px-2">
+        <div class="hidden md:flex pt-3 border-t border-black/[0.05] dark:border-white/[0.06] items-center justify-between px-2">
           <button
             type="button"
             class="flex items-center gap-1.5 text-xs text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200 transition-colors border-0 bg-transparent cursor-pointer"
@@ -364,7 +374,7 @@ onMounted(() => {
       </aside>
 
       <!-- 右侧配置展区 -->
-      <main class="flex-1 p-8 max-w-2xl overflow-y-auto">
+      <main class="flex-1 min-w-0 p-4 sm:p-6 md:p-8 max-w-2xl overflow-y-auto">
         <!-- ================= SECTION 1: 通用偏好 ================= -->
         <div v-if="activeSection === 'general'" class="flex flex-col gap-5 animate-in fade-in duration-150">
           <div>
@@ -402,6 +412,35 @@ onMounted(() => {
                   <div class="text-[11px] text-neutral-400 mt-0.5">提取时使用 DOMPurify 净化危险标签并格式化 Markdown</div>
                 </div>
                 <Switch v-model:checked="settingsStore.extractorEnabled" />
+              </div>
+
+              <div class="ml-[40px] my-1 border-b border-black/[0.05] dark:border-white/[0.06]" />
+
+              <div class="flex items-center justify-between py-1.5">
+                <div>
+                  <div class="text-[13px] font-normal">搜索引擎 AI 增强卡片</div>
+                  <div class="text-[11px] text-neutral-400 mt-0.5">在 Google / Bing / 百度 / DuckDuckGo 搜索结果页旁自动展示 AI 综合解答</div>
+                </div>
+                <Switch v-model="settingsStore.searchEnhanceEnabled" />
+              </div>
+
+              <div class="ml-[40px] my-1 border-b border-black/[0.05] dark:border-white/[0.06]" />
+
+              <div class="flex items-center justify-between py-1.5">
+                <div>
+                  <div class="text-[13px] font-normal">默认翻译目标语言</div>
+                  <div class="text-[11px] text-neutral-400 mt-0.5">用于划词翻译、AI 翻译面板与沉浸式双语网页翻译</div>
+                </div>
+                <Select
+                  v-model="settingsStore.defaultTargetLang"
+                  :options="[
+                    { label: '中文', value: '中文' },
+                    { label: 'English', value: 'English' },
+                    { label: '日本語', value: '日本語' },
+                    { label: '한국어', value: '한국어' },
+                  ]"
+                  class="w-32 text-xs"
+                />
               </div>
 
               <div class="ml-[40px] my-1 border-b border-black/[0.05] dark:border-white/[0.06]" />
@@ -1092,24 +1131,24 @@ onMounted(() => {
 
           <Card title="脚手架技术架构">
             <div class="flex flex-col gap-2.5 py-1 text-xs text-neutral-600 dark:text-neutral-300 leading-relaxed">
-              <div class="flex items-center justify-between">
-                <span>框架内核</span>
-                <Badge variant="primary">WXT 0.21.4 (Chrome MV3)</Badge>
+              <div class="flex items-center justify-between gap-3 flex-wrap">
+                <span class="shrink-0">框架内核</span>
+                <Badge variant="primary">WXT 0.21.5 (Chrome MV3)</Badge>
               </div>
-              <div class="flex items-center justify-between">
-                <span>视图引擎</span>
+              <div class="flex items-center justify-between gap-3 flex-wrap">
+                <span class="shrink-0">视图引擎</span>
                 <Badge variant="success">Vue 3.5 + Pinia 3.0</Badge>
               </div>
-              <div class="flex items-center justify-between">
-                <span>原子化 CSS</span>
+              <div class="flex items-center justify-between gap-3 flex-wrap">
+                <span class="shrink-0">原子化 CSS</span>
                 <Badge variant="purple">UnoCSS v66 + Pure CSS Icons</Badge>
               </div>
-              <div class="flex items-center justify-between">
-                <span>UI 组件库</span>
+              <div class="flex items-center justify-between gap-3 flex-wrap">
+                <span class="shrink-0">UI 组件库</span>
                 <Badge variant="secondary">Apple HIG Custom UI (22 Components)</Badge>
               </div>
-              <div class="flex items-center justify-between">
-                <span>本地数据库</span>
+              <div class="flex items-center justify-between gap-3 flex-wrap">
+                <span class="shrink-0">本地数据库</span>
                 <Badge variant="warning">Dexie IndexedDB v4.4</Badge>
               </div>
             </div>
