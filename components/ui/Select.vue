@@ -54,7 +54,7 @@ const triggerClasses = computed(() =>
       <SelectContent
         position="popper"
         :side-offset="4"
-        class="z-50 min-w-[8rem] overflow-hidden rounded-xl border border-black/10 dark:border-white/10 bg-white/95 dark:bg-zinc-850/95 p-1 text-neutral-900 dark:text-neutral-100 shadow-[0_10px_25px_rgba(0,0,0,0.12)] backdrop-blur-xl animate-in fade-in zoom-in-95"
+        class="z-50 min-w-[8rem] overflow-hidden rounded-xl border border-black/10 dark:border-white/10 bg-white/95 dark:bg-zinc-900/95 p-1 text-neutral-900 dark:text-neutral-100 shadow-[0_10px_25px_rgba(0,0,0,0.25)] backdrop-blur-xl animate-in fade-in zoom-in-95"
       >
         <SelectViewport class="p-0.5">
           <slot>

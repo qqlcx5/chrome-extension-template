@@ -5,9 +5,9 @@ import {
   onMessage,
   type ExtensionProtocol,
   type ActionName,
-} from '@/core/messaging';
+} from '../core/messaging';
 
-export * from '@/core/messaging';
+export * from '../core/messaging';
 
 // 兼容既有命名别名
 export type ExtensionMessages = ExtensionProtocol;

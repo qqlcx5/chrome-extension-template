@@ -48,7 +48,7 @@ withDefaults(defineProps<Props>(), {
         :side="side"
         :align="align"
         :side-offset="sideOffset"
-        :class="cn('z-50 min-w-[9.5rem] rounded-xl border border-black/10 dark:border-white/10 bg-white/95 dark:bg-zinc-850/95 p-1 shadow-[0_12px_32px_rgba(0,0,0,0.15)] backdrop-blur-2xl animate-in fade-in zoom-in-95 focus:outline-none select-none', $props.class)"
+        :class="cn('z-50 min-w-[9.5rem] rounded-xl border border-black/10 dark:border-white/10 bg-white/95 dark:bg-zinc-900/95 p-1 shadow-[0_12px_32px_rgba(0,0,0,0.25)] backdrop-blur-2xl animate-in fade-in zoom-in-95 focus:outline-none select-none', $props.class)"
       >
         <slot>
           <template v-for="(group, gIdx) in groups" :key="gIdx">

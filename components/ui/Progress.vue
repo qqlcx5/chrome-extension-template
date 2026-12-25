@@ -9,7 +9,7 @@ import { cn } from '@/utils/cn';
 
 interface Props extends /* @vue-ignore */ ProgressRootProps {
   class?: HTMLAttributes['class'];
-  accent?: 'blue' | 'green' | 'orange';
+  accent?: 'blue' | 'green' | 'orange' | 'indigo' | 'rose';
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -25,6 +25,8 @@ const colors = {
   blue: 'bg-apple-blue',
   green: 'bg-apple-green',
   orange: 'bg-apple-orange',
+  indigo: 'bg-indigo-500',
+  rose: 'bg-rose-500',
 };
 </script>
 

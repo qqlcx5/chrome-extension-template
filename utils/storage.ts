@@ -1,7 +1,7 @@
 import { storage } from 'wxt/utils/storage';
-import { chromeExtensionStorage } from '@/core/storage';
+import { chromeExtensionStorage } from '../core/storage';
 
-export * from '@/core/storage';
+export * from '../core/storage';
 
 /**
  * WXT 强类型存储项定义

@@ -688,6 +688,38 @@ const highlights = ref([]);
 
 ---
 
+### 27. DatePicker (单日期选择器)
+基于 `reka-ui` Calendar + `@internationalized/date` 的零时区偏移单日期选择器，输入/输出统一为 `'YYYY-MM-DD'` 字符串。
+
+- **Props**：`v-model` (`string | null`), `placeholder`, `clearable`, `disabled`, `min`, `max`, `size` (`'sm' | 'md'`), `shortcuts` (`DateShortcut[]`)
+- **配合农历**：可结合 `@/utils/lunar` 展示农历与节气信息。
+
+---
+
+### 28. DateRangePicker (日期区间选择器)
+基于 `reka-ui` RangeCalendar + `@internationalized/date` 的双月/单月区间选择器，输入/输出统一为 `[string, string] | null`。
+
+- **Props**：`v-model` (`[string, string] | null`), `startPlaceholder`, `endPlaceholder`, `numberOfMonths` (`1 | 2`), `clearable`, `min`, `max`, `size`, `shortcuts` (`DateRangeShortcut[]`)
+
+---
+
+### 29. DecimalInput (通用小数输入控件)
+底层为 `text + inputmode="decimal"` + 步进按钮，兼容中文输入法全角句号/逗号误触，避免原生 `<input type="number">` 在小数编辑和滚轮误改上的问题。
+
+- **Props**：`v-model` (`number | string | null`), `min`, `max`, `step` (默认 `0.1`), `shiftStep` (默认 `1`), `precision` (默认 `1`), `size` (`'xs' | 'sm' | 'md'`), `showSteppers`, `showUnit`, `unit`, `highlightNonZero`, `disabled`
+- **Events**：`@update:modelValue`, `@commit`
+
+---
+
+### 30. ImageLightbox (通用图片灯箱预览)
+支持键盘左右切换、`Esc` 关闭的多图预览浮层。
+
+- **Props**：`v-model:open` (`boolean`), `images` (`LightboxItem[]`: `{ url, name? }`), `v-model:index` (`number`)
+
+> **补充增强**：`SegmentedControl` 与 `Switch` 新增 `sm` 紧凑尺寸；`Toast` 支持操作按钮回调（如「撤销 / 查看」）。
+
+---
+
 ## 🛠️ 如何使用 `cn()` 封装新组件？
 
 若您需要新增自己的 UI 组件，只需在组件中使用 `cn()` 合并类名即可：

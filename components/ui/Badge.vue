@@ -14,6 +14,7 @@ const badgeVariants = cva(
         destructive: 'bg-apple-red/10 text-red-600 dark:text-apple-red dark:bg-apple-red/20',
         warning: 'bg-apple-orange/10 text-amber-600 dark:text-apple-orange dark:bg-apple-orange/20',
         purple: 'bg-apple-purple/10 text-purple-600 dark:text-purple-400 dark:bg-apple-purple/20',
+        indigo: 'bg-indigo-500/12 text-indigo-600 dark:bg-indigo-500/20 dark:text-indigo-300',
         secondary: 'bg-black/[0.05] text-neutral-600 dark:bg-white/[0.1] dark:text-neutral-300',
         outline: 'border border-black/10 dark:border-white/15 text-neutral-700 dark:text-neutral-300',
       },
