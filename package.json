@@ -13,7 +13,8 @@
     "zip:firefox": "wxt zip -b firefox",
     "compile": "vue-tsc --noEmit",
     "check:arch": "depcruise entrypoints features services components core stores types utils lib --config .dependency-cruiser.cjs",
-    "check": "pnpm compile && pnpm check:arch",
+    "check:ast": "ast-grep scan",
+    "check": "pnpm compile && pnpm check:arch && pnpm check:ast",
     "test": "tsx test-core.mjs && tsx test-pipeline.mjs",
     "clean:starter": "node scripts/clean-demo.mjs",
     "postinstall": "wxt prepare"
@@ -46,6 +47,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@ast-grep/cli": "^0.51.4",
     "@iconify-json/lucide": "^1.2.139",
     "@types/katex": "^0.16.8",
     "@unocss/reset": "^66.10.5",
@@ -55,11 +57,11 @@
     "dependency-cruiser": "^18.9.1",
     "reka-ui": "^2.10.0",
     "tsx": "^4.23.15",
-    "typescript": "^5.9.3",
+    "typescript": "5.9.3",
     "unocss": "^66.7.2",
     "vite": "^8.1.5",
-    "vue-tsc": "^3.2.5",
+    "vue-tsc": "3.4.4",
     "web-ext": "^10.5.0",
-    "wxt": "^0.21.3"
+    "wxt": "0.21.5"
   }
 }

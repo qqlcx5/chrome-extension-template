@@ -35,6 +35,18 @@ export async function extractWebContent(
 }
 
 /**
+ * 抓取目标 URL HTML 并提取正文
+ */
+export async function fetchAndExtractWebContent(url: string): Promise<ExtractedResult> {
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}`);
+  }
+  const html = await response.text();
+  return extractWebContent(html, url);
+}
+
+/**
  * 初始化客户端轻量级全文检索引擎
  */
 export function createSearchIndex() {

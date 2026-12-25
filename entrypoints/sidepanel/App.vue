@@ -20,7 +20,7 @@ import type { SavedArticle } from '@/services/db';
 import type { HighlightAnchor } from '@/utils/markdown/highlighter';
 import { useSettingsStore, useArticlesStore } from '@/stores';
 import { sendToBackground } from '@/utils/messaging';
-import { extractWebContent } from '@/services/extractor';
+import { fetchAndExtractWebContent } from '@/services/extractor';
 import { streamChat, summarizeContent, type StreamChatHandle } from '@/services/ai';
 import dayjs from 'dayjs';
 
@@ -196,9 +196,7 @@ async function handleExtractCurrentPage() {
   extracting.value = true;
   aiSummary.value = '';
   try {
-    const response = await fetch(currentTabInfo.value.url || window.location.href);
-    const html = await response.text();
-    const result = await extractWebContent(html, currentTabInfo.value.url);
+    const result = await fetchAndExtractWebContent(currentTabInfo.value.url || window.location.href);
     extractedData.value = result;
     triggerToast('网页正文提取成功！', 'success');
   } catch (err: any) {
