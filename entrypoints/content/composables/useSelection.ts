@@ -67,7 +67,7 @@ export function useTextSelection(options: { minLength?: number } = {}) {
     } catch {}
   }
 
-  function handleMouseUp(e: MouseEvent) {
+  function handleMouseUp(_e: MouseEvent) {
     // 延迟一帧让 selectionchange 先就绪
     setTimeout(() => {
       const sel = window.getSelection();

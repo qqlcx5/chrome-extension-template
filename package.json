@@ -1,5 +1,5 @@
 {
-  "name": "wxt-vue-starter",
+  "name": "chrome-extension-template",
   "description": "manifest.json description",
   "private": true,
   "version": "0.0.0",
@@ -14,7 +14,8 @@
     "compile": "vue-tsc --noEmit",
     "check:arch": "depcruise entrypoints features services components core stores types utils lib --config .dependency-cruiser.cjs",
     "check:ast": "ast-grep scan",
-    "check": "pnpm compile && pnpm check:arch && pnpm check:ast",
+    "check:lint": "oxlint .",
+    "check": "pnpm compile && pnpm check:arch && pnpm check:ast && pnpm check:lint",
     "test": "tsx test-core.mjs && tsx test-pipeline.mjs",
     "clean:starter": "node scripts/clean-demo.mjs",
     "postinstall": "wxt prepare"
@@ -55,6 +56,7 @@
     "@wxt-dev/module-vue": "^1.0.3",
     "@wxt-dev/unocss": "^1.0.1",
     "dependency-cruiser": "^18.9.1",
+    "oxlint": "^1.99.0",
     "reka-ui": "^2.10.0",
     "tsx": "^4.23.15",
     "typescript": "5.9.3",

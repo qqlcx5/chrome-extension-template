@@ -261,7 +261,7 @@ export function setupMockExtensionApi(): void {
   };
 
   const mockTabs = {
-    async query(queryInfo: any) {
+    async query(_queryInfo: any) {
       return [
         {
           id: 1,
@@ -279,7 +279,7 @@ export function setupMockExtensionApi(): void {
       }
       return { id: 2, url: createProperties?.url };
     },
-    async sendMessage(tabId: number, message: any) {
+    async sendMessage(_tabId: number, _message: any) {
       return { success: true, mock: true };
     },
     async captureVisibleTab() {
@@ -288,34 +288,34 @@ export function setupMockExtensionApi(): void {
   };
 
   const mockAction = {
-    async setBadgeText(details: { text: string }) {},
-    async setBadgeBackgroundColor(details: { color: string }) {},
+    async setBadgeText(_details: { text: string }) {},
+    async setBadgeBackgroundColor(_details: { color: string }) {},
   };
 
   const mockSidePanel = {
-    async open(options: any) {
+    async open(_options: any) {
       if (typeof window !== 'undefined') {
         window.open('/sidepanel.html', '_blank', 'width=420,height=780');
       }
       return true;
     },
-    async setOptions(options: any) {
+    async setOptions(_options: any) {
       return true;
     },
   };
 
   const mockCommands = {
     onCommand: {
-      addListener(fn: any) {},
-      removeListener(fn: any) {},
+      addListener(_fn: any) {},
+      removeListener(_fn: any) {},
     },
   };
 
   const mockAlarms = {
     create() {},
     onAlarm: {
-      addListener(fn: any) {},
-      removeListener(fn: any) {},
+      addListener(_fn: any) {},
+      removeListener(_fn: any) {},
     },
   };
 
@@ -325,8 +325,8 @@ export function setupMockExtensionApi(): void {
       return Promise.resolve();
     },
     onClicked: {
-      addListener(fn: any) {},
-      removeListener(fn: any) {},
+      addListener(_fn: any) {},
+      removeListener(_fn: any) {},
     },
   };
 

@@ -353,7 +353,7 @@ export function streamChat(options: StreamChatOptions): StreamChatHandle {
   const signal = options.signal || controller.signal;
   const maxRetries = options.maxRetries ?? 2;
 
-  const promise = new Promise<string>(async (resolve, reject) => {
+  const run = async (resolve: (v: string) => void, reject: (err: unknown) => void) => {
     let accumulated = '';
     let accumulatedReasoning = '';
     let serverStats: TokenStats | null = null;
@@ -534,6 +534,9 @@ export function streamChat(options: StreamChatOptions): StreamChatHandle {
         return;
       }
     }
+  };
+  const promise = new Promise<string>((resolve, reject) => {
+    run(resolve, reject).catch(reject);
   });
 
   return {

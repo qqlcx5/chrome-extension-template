@@ -1,7 +1,5 @@
 import {
   sendMessage,
-  sendToTab,
-  broadcastMessage,
   onMessage,
   type ExtensionProtocol,
   type ActionName,

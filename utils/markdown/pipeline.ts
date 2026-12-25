@@ -248,7 +248,7 @@ export function countWords(text: string): number {
   // 匹配汉字、日韩文字符
   const cjk = (text.match(/[\u4e00-\u9fa5\u3040-\u30ff\uac00-\ud7af]/g) || []).length;
   // 匹配英文单词
-  const words = (text.replace(/[\u4e00-\u9fa5\u3040-\u30ff\uac00-\ud7af]/g, ' ').match(/[a-zA-Z0-9_\-]+/g) || []).length;
+  const words = (text.replace(/[\u4e00-\u9fa5\u3040-\u30ff\uac00-\ud7af]/g, ' ').match(/[a-zA-Z0-9_-]+/g) || []).length;
   return cjk + words;
 }
 
