@@ -27,3 +27,5 @@ web-ext.config.ts
 .tmp-tests/
 .env*
 reference/
+.cache
+.agents
