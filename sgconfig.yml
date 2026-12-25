@@ -1,0 +1,16 @@
+ruleDirs:
+  - rules/arch
+
+# 将 .vue 映射到内置 html 解析器，并把 <script> 内部注入为 typescript AST
+# 无需编译本地 tree-sitter-vue 二进制，跨平台零依赖开箱即用
+languageGlobs:
+  html:
+    - '*.vue'
+
+languageInjections:
+  - hostLanguage: html
+    rule:
+      kind: raw_text
+      inside:
+        kind: script_element
+    injected: typescript

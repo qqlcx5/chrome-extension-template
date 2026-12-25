@@ -33,7 +33,7 @@
 - **三层精简分层**：`entrypoints/` → `features/<domain>/index.ts` → 共享层（`core/`、`utils/`、`lib/`、`types/`、`components/ui/`），禁止提前拆分 `widgets/`、`entities/`。
 - **跨切片与单向依赖**：`features/<A>` 只能通过 `features/<B>/index.ts` 访问其他切片；共享层不得反向依赖 `entrypoints/` 或 `features/`；`components/ui/` 不得依赖 `services/`/`stores/`/`entrypoints/`；`services/` 不得依赖 `entrypoints/`/`components/`。
 - **端口与适配器**：业务/视图禁止裸写 `browser.tabs.sendMessage`、`fetch`、`localStorage` 或直接耦合第三方实现，统一收口到薄 Adapter / composable，便于按需替换轻量库（如 `@webext-core/messaging`、`tinybase`、`turndown`、`valibot`/`zod`）。
-- **自动化校验**：每次涉及新增模块或跨目录引用改动后，执行 `pnpm check:arch`（或 `pnpm check`）确保 `.dependency-cruiser.cjs` 检查 **0 errors**；详细规则见 [docs/ARCHITECTURE_SPEC.md](docs/ARCHITECTURE_SPEC.md)。
+- **自动化校验（双引擎 Harness）**：每次涉及新增模块、跨目录引用或视图层 I/O 改动后，执行 `pnpm check:arch`（或 `pnpm check`）确保依赖图检查（[.dependency-cruiser.cjs](.dependency-cruiser.cjs)）与 AST 规则检查（[sgconfig.yml](sgconfig.yml) + `rules/arch/*.yml`）均为 **0 errors**；详细规则见 [docs/ARCHITECTURE_SPEC.md](docs/ARCHITECTURE_SPEC.md)。
 
 ## 5. 参考文档
 - 架构与边界防崩规范：[docs/ARCHITECTURE_SPEC.md](docs/ARCHITECTURE_SPEC.md)

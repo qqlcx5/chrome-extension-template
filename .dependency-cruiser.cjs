@@ -5,7 +5,7 @@ module.exports = {
     {
       name: 'no-circular',
       severity: 'error',
-      comment: '禁止模块间出现循环依赖，避免初始化顺序与重构雪崩',
+      comment: '禁止模块间出现循环依赖：请将共享类型/纯函数下沉到 types/ 或 utils/，或改用回调/事件解耦',
       from: {},
       to: { circular: true },
     },
@@ -14,7 +14,7 @@ module.exports = {
     {
       name: 'no-cross-feature-internals',
       severity: 'error',
-      comment: 'features/<A> 只能通过 features/<B>/index.ts 访问其他切片，禁止直接引用内部文件',
+      comment: 'features/<A> 只能通过 features/<B>/index.ts 访问其他切片：请先在 features/<B>/index.ts 显式导出所需符号',
       from: { path: '^features/([^/]+)/' },
       to: {
         path: '^features/([^/]+)/(?!index\\.ts$).+',
@@ -26,7 +26,7 @@ module.exports = {
     {
       name: 'no-shared-to-app',
       severity: 'error',
-      comment: '底层共享模块（core / lib / utils / types / components/ui）禁止反向依赖 entrypoints 或 features',
+      comment: '底层共享模块（core / lib / utils / types / components/ui）禁止反向依赖 entrypoints 或 features：请将业务耦合逻辑上移到 features/ 或通过 props/参数注入',
       from: { path: '^(core|lib|utils|types|components/ui)/' },
       to: { path: '^(entrypoints|features)/' },
     },
@@ -35,7 +35,7 @@ module.exports = {
     {
       name: 'no-ui-primitives-to-domain',
       severity: 'error',
-      comment: 'components/ui 只放无业务通用组件，禁止直接 import services / stores / entrypoints',
+      comment: 'components/ui 只放无业务通用组件，禁止直接 import services / stores / entrypoints：请改为通过 props/emits 由上层传入数据与动作',
       from: { path: '^components/ui/' },
       to: { path: '^(services|stores|entrypoints)/' },
     },
@@ -44,7 +44,7 @@ module.exports = {
     {
       name: 'no-domain-to-ui',
       severity: 'error',
-      comment: 'services/ 领域逻辑禁止反向依赖 Vue 组件或 entrypoints 视图',
+      comment: 'services/ 领域逻辑禁止反向依赖 Vue 组件或 entrypoints 视图：请将 UI 展示/提示逻辑移回调用方或通过回调参数传递',
       from: { path: '^services/' },
       to: { path: '^(entrypoints|components)/' },
     },

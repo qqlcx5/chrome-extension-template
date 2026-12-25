@@ -19,35 +19,12 @@ import {
   type PriorityPresetKey,
 } from '@/services/aitop/goal';
 import { isDefect, itemAgeDays } from '@/services/aitop/plan';
+import PriorityParetoTab from '../components/priority/PriorityParetoTab.vue';
+import PriorityBatchesTab from '../components/priority/PriorityBatchesTab.vue';
+import type { QuadrantKey, ScoredNode } from '../components/priority/types';
 
 type ViewMode = 'quadrant' | 'ladder' | 'pareto' | 'burnup';
 type KindFilter = 'all' | 'defect' | 'task';
-type QuadrantKey = 'all' | 'Q1' | 'Q2' | 'Q3' | 'Q4';
-
-interface ScoredNode {
-  item: AitopItem;
-  entry?: PlanEntry;
-  rank: number;
-  tier: 0 | 1 | 2;
-  pinned: boolean;
-  pinIndex: number;
-  eevdfEligible: boolean;
-  agingSeverity: AgingInfo['severity'];
-  defect: boolean;
-  effort: number;
-  hasEstimate: boolean;
-  ageDays: number;
-  isAging: boolean;
-  severityPart: number;
-  agingPart: number;
-  statePart: number;
-  valueWeight: number;
-  urgency: number;
-  wspt: number;
-  quadrant: Exclude<QuadrantKey, 'all'>;
-  isPareto: boolean;
-  cumHours: number;
-}
 
 const props = defineProps<{
   items: AitopItem[];
@@ -314,110 +291,13 @@ const totalRemainingHours = computed(
   () => Math.round(visibleNodes.value.reduce((s, n) => s + n.effort, 0) * 10) / 10,
 );
 
-// === 视角 3：帕累托散点图（SVG，X=剩余工时，Y=紧迫度，内联字号符合 Attributify 规范） ===
-const PARETO_W = 680;
-const PARETO_H = 360;
-const PARETO_PAD = { top: 24, right: 28, bottom: 42, left: 48 };
-
-const paretoChart = computed(() => {
-  const nodes = visibleNodes.value;
-  const maxEffort = Math.max(8, ...nodes.map((n) => n.effort)) * 1.1;
-  const maxUrgency = Math.max(60, ...nodes.map((n) => n.urgency)) * 1.1;
-  const innerW = PARETO_W - PARETO_PAD.left - PARETO_PAD.right;
-  const innerH = PARETO_H - PARETO_PAD.top - PARETO_PAD.bottom;
-
-  const toX = (effort: number) => PARETO_PAD.left + (effort / maxEffort) * innerW;
-  const toY = (urgency: number) => PARETO_PAD.top + innerH - (urgency / maxUrgency) * innerH;
-
-  const points = nodes.map((n) => ({
-    node: n,
-    x: toX(n.effort),
-    y: toY(n.urgency),
-    r: n.pinned ? 8.5 : n.isPareto ? 7 : n.eevdfEligible ? 6.5 : 5,
-  }));
-
-  const frontier = points
-    .filter((p) => p.node.isPareto)
-    .sort((a, b) => a.x - b.x)
-    .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
-    .join(' ');
-
-  const xTicks = [0, 0.25, 0.5, 0.75, 1].map((t) => ({
-    x: PARETO_PAD.left + innerW * t,
-    label: `${Math.round(maxEffort * t)}h`,
-  }));
-  const yTicks = [0, 0.25, 0.5, 0.75, 1].map((t) => ({
-    y: PARETO_PAD.top + innerH - innerH * t,
-    label: `${Math.round(maxUrgency * t)}`,
-  }));
-
-  return {
-    points,
-    frontier,
-    xTicks,
-    yTicks,
-    effortSplitX: toX(Math.min(maxEffort, EFFORT_SPLIT)),
-    urgencySplitY: toY(Math.min(maxUrgency, URGENCY_SPLIT)),
-    innerW,
-    innerH,
-  };
-});
-
-// === 视角 4：按每日可排容量（GOAL.dailyPlannableHours）切分的批次排期视图 ===
-const capacityBatches = computed(() => {
-  const cap = GOAL.dailyPlannableHours;
-  const batches: Array<{
-    dayIndex: number;
-    title: string;
-    targetDate: string;
-    nodes: ScoredNode[];
-    hours: number;
-    defects: number;
-    tasks: number;
-  }> = [];
-
-  const cursor = new Date(`${props.todayStr}T00:00:00`);
-  const nextWorkday = () => {
-    const pad = (n: number) => String(n).padStart(2, '0');
-    while (cursor.getDay() === 0 || cursor.getDay() === 6) {
-      cursor.setDate(cursor.getDate() + 1);
-    }
-    const out = `${cursor.getFullYear()}-${pad(cursor.getMonth() + 1)}-${pad(cursor.getDate())}`;
-    cursor.setDate(cursor.getDate() + 1);
-    return out;
-  };
-
-  let cur: (typeof batches)[number] | null = null;
-  for (const n of visibleNodes.value) {
-    if (!cur || (cur.nodes.length > 0 && cur.hours + n.effort > cap + 0.5 && batches.length < 4)) {
-      const idx = batches.length;
-      const targetDate = nextWorkday();
-      cur = {
-        dayIndex: idx + 1,
-        title: idx === 0 ? '第 1 批 · 今日推荐' : idx === 1 ? '第 2 批 · 次日推进' : idx === 2 ? '第 3 批 · 第 3 工作日' : '后续缓冲池',
-        targetDate,
-        nodes: [],
-        hours: 0,
-        defects: 0,
-        tasks: 0,
-      };
-      batches.push(cur);
-    }
-    cur.nodes.push(n);
-    cur.hours = Math.round((cur.hours + n.effort) * 10) / 10;
-    if (n.defect) cur.defects++;
-    else cur.tasks++;
-  }
-  return batches;
-});
-
-function planBatchToDate(nodes: ScoredNode[], targetDate: string) {
+function planBatchToDate(objectIds: string[], targetDate: string) {
   if (targetDate === props.todayStr) {
-    emit('batchPlanToday', nodes.map((n) => n.item.objectId));
+    emit('batchPlanToday', objectIds);
     return;
   }
-  for (const n of nodes) {
-    emit('planTo', { objectId: n.item.objectId, date: targetDate });
+  for (const objectId of objectIds) {
+    emit('planTo', { objectId, date: targetDate });
   }
 }
 
@@ -877,186 +757,27 @@ function toggleQuadrant(q: Exclude<QuadrantKey, 'all'>) {
         </div>
 
         <!-- MODE 3: Pareto Efficiency Frontier Scatter Chart -->
-        <div v-else-if="viewMode === 'pareto'" class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-1">
-          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div class="flex items-center gap-3 text-[11px] opacity-75">
-              <span class="flex items-center gap-1"><i class="h-2.5 w-2.5 rounded-full bg-amber-500" />置顶</span>
-              <span class="flex items-center gap-1"><i class="h-2.5 w-2.5 rounded-full bg-rose-500" />缺陷</span>
-              <span class="flex items-center gap-1"><i class="h-2.5 w-2.5 rounded-full bg-indigo-500" />任务</span>
-              <span class="flex items-center gap-1"><span class="inline-block h-0.5 w-4 border-t-2 border-dashed border-emerald-500" />帕累托前沿 ({{ paretoNodes.length }})</span>
-            </div>
-            <span class="text-[11px] opacity-55">越靠左上角 = 紧迫度越高、耗时越短（优先收割）</span>
-          </div>
-
-          <div class="rounded-2xl border border-slate-200/80 bg-white/95 p-3 shadow-xs dark:border-white/[0.08] dark:bg-[#14112d]/95">
-            <svg :viewBox="`0 0 ${PARETO_W} ${PARETO_H}`" class="h-auto w-full select-none">
-              <g class="stroke-slate-200/70 dark:stroke-white/[0.07]" stroke-width="1">
-                <line
-                  v-for="t in paretoChart.xTicks"
-                  :key="`gx-${t.label}`"
-                  :x1="t.x"
-                  :y1="PARETO_PAD.top"
-                  :x2="t.x"
-                  :y2="PARETO_PAD.top + paretoChart.innerH"
-                />
-                <line
-                  v-for="t in paretoChart.yTicks"
-                  :key="`gy-${t.label}`"
-                  :x1="PARETO_PAD.left"
-                  :y1="t.y"
-                  :x2="PARETO_PAD.left + paretoChart.innerW"
-                  :y2="t.y"
-                />
-              </g>
-              <line
-                :x1="paretoChart.effortSplitX"
-                :y1="PARETO_PAD.top"
-                :x2="paretoChart.effortSplitX"
-                :y2="PARETO_PAD.top + paretoChart.innerH"
-                stroke="#94a3b8"
-                stroke-dasharray="4 4"
-                stroke-opacity="0.55"
-              />
-              <line
-                :x1="PARETO_PAD.left"
-                :y1="paretoChart.urgencySplitY"
-                :x2="PARETO_PAD.left + paretoChart.innerW"
-                :y2="paretoChart.urgencySplitY"
-                stroke="#94a3b8"
-                stroke-dasharray="4 4"
-                stroke-opacity="0.55"
-              />
-              <polyline
-                v-if="paretoChart.frontier"
-                :points="paretoChart.frontier"
-                fill="none"
-                stroke="#10b981"
-                stroke-width="2"
-                stroke-dasharray="5 3"
-                stroke-opacity="0.85"
-              />
-              <g class="fill-slate-500 dark:fill-slate-400">
-                <text
-                  v-for="t in paretoChart.xTicks"
-                  :key="`tx-${t.label}`"
-                  :x="t.x"
-                  :y="PARETO_H - 18"
-                  text-anchor="middle"
-                  style="font-size: 10px; font-family: monospace"
-                >
-                  {{ t.label }}
-                </text>
-                <text
-                  v-for="t in paretoChart.yTicks"
-                  :key="`ty-${t.label}`"
-                  :x="PARETO_PAD.left - 8"
-                  :y="t.y + 3"
-                  text-anchor="end"
-                  style="font-size: 10px; font-family: monospace"
-                >
-                  {{ t.label }}
-                </text>
-                <text
-                  :x="PARETO_PAD.left + paretoChart.innerW / 2"
-                  :y="PARETO_H - 3"
-                  text-anchor="middle"
-                  style="font-size: 11px; font-weight: 600"
-                >
-                  剩余工时 (h) →
-                </text>
-                <text
-                  :x="14"
-                  :y="PARETO_PAD.top + paretoChart.innerH / 2"
-                  text-anchor="middle"
-                  :transform="`rotate(-90 14 ${PARETO_PAD.top + paretoChart.innerH / 2})`"
-                  style="font-size: 11px; font-weight: 600"
-                >
-                  紧迫度 ↑
-                </text>
-              </g>
-              <g v-for="p in paretoChart.points" :key="p.node.item.objectId">
-                <circle
-                  :cx="p.x"
-                  :cy="p.y"
-                  :r="activeId === p.node.item.objectId ? p.r + 3 : p.r"
-                  :fill="p.node.pinned ? '#f59e0b' : p.node.defect ? '#f43f5e' : '#6366f1'"
-                  :fill-opacity="activeId === p.node.item.objectId || hoveredId === p.node.item.objectId ? 1 : 0.78"
-                  :stroke="p.node.isPareto ? '#10b981' : '#ffffff'"
-                  :stroke-width="p.node.isPareto ? 2.5 : 1.5"
-                  class="cursor-pointer transition-all duration-150"
-                  @mouseenter="hoveredId = p.node.item.objectId"
-                  @mouseleave="hoveredId = null"
-                  @click="activeId = p.node.item.objectId"
-                />
-                <text
-                  v-if="p.node.isPareto || p.node.pinned || activeId === p.node.item.objectId"
-                  :x="p.x + p.r + 4"
-                  :y="p.y + 3"
-                  class="pointer-events-none fill-slate-700 dark:fill-slate-200"
-                  style="font-size: 10px; font-family: monospace; font-weight: 600"
-                >
-                  #{{ p.node.rank }} {{ p.node.item.key.split('-').pop() }}
-                </text>
-              </g>
-            </svg>
-          </div>
-        </div>
+        <PriorityParetoTab
+          v-else-if="viewMode === 'pareto'"
+          :nodes="visibleNodes"
+          :pareto-count="paretoNodes.length"
+          :active-id="activeId"
+          :hovered-id="hoveredId"
+          :effort-split="EFFORT_SPLIT"
+          :urgency-split="URGENCY_SPLIT"
+          @select="activeId = $event"
+          @hover="hoveredId = $event"
+        />
 
         <!-- MODE 4: Capacity Batch Planning View -->
-        <div v-else class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-1">
-          <div
-            v-for="batch in capacityBatches"
-            :key="batch.dayIndex"
-            class="rounded-2xl border border-slate-200/80 bg-white/95 p-3.5 shadow-xs dark:border-white/[0.08] dark:bg-[#14112d]/95"
-          >
-            <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-              <div class="flex items-center gap-2">
-                <Badge :variant="batch.dayIndex === 1 ? 'indigo' : batch.dayIndex <= 3 ? 'secondary' : 'outline'" class="!text-[11px]">
-                  {{ batch.title }}
-                </Badge>
-                <span class="font-mono text-[11px] opacity-60">{{ batch.targetDate }}</span>
-                <span class="font-mono text-[11px] font-semibold tabular-nums">{{ batch.hours }}h</span>
-                <span class="text-[11px] opacity-55">
-                  · 缺陷 {{ batch.defects }} / 任务 {{ batch.tasks }}
-                </span>
-              </div>
-              <Button
-                v-if="batch.dayIndex <= 3 && batch.nodes.length"
-                :variant="batch.dayIndex === 1 ? 'primary' : 'secondary'"
-                size="sm"
-                icon="i-lucide-calendar-plus"
-                class="!h-7 !px-2.5 !text-[11px]"
-                @click="planBatchToDate(batch.nodes, batch.targetDate)"
-              >
-                整批排入 {{ batch.dayIndex === 1 ? '今日' : batch.targetDate.slice(5) }}
-              </Button>
-            </div>
-            <div class="grid grid-cols-1 gap-1.5 md:grid-cols-2 xl:grid-cols-3">
-              <div
-                v-for="n in batch.nodes"
-                :key="n.item.objectId"
-                class="flex cursor-pointer items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-xs transition-colors"
-                :class="
-                  activeId === n.item.objectId
-                    ? 'border-indigo-400 bg-indigo-50/60 dark:border-indigo-500/50 dark:bg-indigo-500/12'
-                    : 'border-slate-200/70 bg-slate-50/40 hover:border-indigo-300 dark:border-white/[0.06] dark:bg-white/[0.02]'
-                "
-                @click="activeId = n.item.objectId"
-              >
-                <div class="min-w-0 flex-1">
-                  <div class="flex items-center gap-1.5 font-mono text-[10px]">
-                    <span class="font-bold text-indigo-600 dark:text-indigo-300">#{{ n.rank }}</span>
-                    <span class="opacity-60">{{ n.item.key }}</span>
-                    <span v-if="n.pinned" class="text-amber-500">置顶</span>
-                    <span v-else-if="n.eevdfEligible" class="text-rose-500">老化</span>
-                  </div>
-                  <div class="mt-0.5 truncate font-medium">{{ n.item.name || n.item.key }}</div>
-                </div>
-                <span class="shrink-0 font-mono text-[11px] font-semibold tabular-nums">{{ n.effort }}h</span>
-              </div>
-            </div>
-          </div>
-        </div>
+        <PriorityBatchesTab
+          v-else
+          :nodes="visibleNodes"
+          :today-str="todayStr"
+          :active-id="activeId"
+          @select="activeId = $event"
+          @plan-batch="({ objectIds, targetDate }) => planBatchToDate(objectIds, targetDate)"
+        />
       </div>
 
       <!-- RIGHT PANEL: Tabbed (Task Info | Single-Spine Presets) -->

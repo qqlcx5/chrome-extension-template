@@ -12,7 +12,9 @@
     "zip": "wxt zip",
     "zip:firefox": "wxt zip -b firefox",
     "compile": "vue-tsc --noEmit",
-    "check:arch": "depcruise entrypoints features services components core stores types utils lib --config .dependency-cruiser.cjs",
+    "check:arch:deps": "depcruise entrypoints features services components core stores types utils lib --config .dependency-cruiser.cjs",
+    "check:arch:ast": "ast-grep scan entrypoints --report-style short",
+    "check:arch": "pnpm check:arch:deps && pnpm check:arch:ast",
     "check": "pnpm compile && pnpm check:arch",
     "test": "tsx test-core.mjs && tsx test-pipeline.mjs",
     "clean:starter": "node scripts/clean-demo.mjs",
@@ -46,6 +48,7 @@
     "vue": "^3.5.29"
   },
   "devDependencies": {
+    "@ast-grep/cli": "^0.51.4",
     "@iconify-json/lucide": "^1.2.139",
     "@types/katex": "^0.16.8",
     "@unocss/reset": "^66.10.5",

@@ -1,0 +1,8 @@
+id: no-raw-browser-storage-in-view
+language: typescript
+severity: warning
+files:
+  - entrypoints/**/*.vue
+rule:
+  pattern: browser.storage.local.$METHOD($$$)
+message: 视图层尽量避免直接读写 browser.storage.local（存量基线 6 处，只准降不准升）。新功能请收口到 core/storage/ 或 wxt/storage defineItem。

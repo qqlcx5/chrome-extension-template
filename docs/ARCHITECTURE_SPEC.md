@@ -2,7 +2,10 @@
 
 > **定位**：用**最小的心智负担 + 自动化校验工具**守住项目边界，避免「靠自律守目录、手搓基础设施、越改越崩」。
 >
-> **机器护栏**：[.dependency-cruiser.cjs](../.dependency-cruiser.cjs)，通过 `pnpm check:arch` / `pnpm check` 强制执行。
+> **机器护栏（双引擎 Harness）**：
+> - 依赖图门禁：[.dependency-cruiser.cjs](../.dependency-cruiser.cjs)（管 `import` 方向与循环依赖）
+> - AST 结构门禁：[sgconfig.yml](../sgconfig.yml) + `rules/arch/*.yml`（管视图层裸 API 调用）
+> - 统一执行：`pnpm check:arch` / `pnpm check`
 
 ---
 
@@ -45,16 +48,18 @@ core/ · utils/ · lib/ · types/ · components/ui/   ← 共享基础层（无�
 
 ---
 
-## 3. 架构适应度函数（Fitness Functions）
+## 3. 架构适应度函数（双引擎 Fitness Functions）
 
-规则已固化到 [.dependency-cruiser.cjs](../.dependency-cruiser.cjs)，改完代码直接跑：
+规则已固化到 [.dependency-cruiser.cjs](../.dependency-cruiser.cjs)（依赖图）与 [sgconfig.yml](../sgconfig.yml) + `rules/arch/*.yml`（AST 结构），改完代码直接跑：
 
 ```bash
-pnpm check:arch   # 仅跑依赖边界与循环依赖检查
-pnpm check        # 完整校验：vue-tsc 类型检查 + depcruise 架构检查
+pnpm check:arch       # 双引擎架构校验（depcruise + ast-grep）
+pnpm check:arch:deps  # 仅跑依赖图与循环依赖检查
+pnpm check:arch:ast   # 仅跑视图层裸 API AST 检查
+pnpm check            # 完整校验：vue-tsc 类型检查 + 双引擎架构检查
 ```
 
-### 当前已启用规则
+### 引擎 A：依赖图规则（`dependency-cruiser`）
 
 | 规则名 | 级别 | 作用 |
 | :--- | :--- | :--- |
@@ -65,12 +70,18 @@ pnpm check        # 完整校验：vue-tsc 类型检查 + depcruise 架构检查
 | `no-domain-to-ui` | `error` | 禁止 `services/` 依赖 `entrypoints`/`components` |
 | `warn-raw-db-or-webdav-in-view` | `warn` | 提醒 `.vue` 视图避免绕过 composable/adapter 直接依赖 `db.ts` 或 `webdav.ts` |
 
+### 引擎 B：AST 结构规则（`ast-grep`，通过 `html` → `typescript` 语言注入解析 `.vue`）
+
+| 规则名 | 级别 | 作用与棘轮基线 |
+| :--- | :--- | :--- |
+| `no-raw-fetch-in-view` | `error` | 禁止 `entrypoints/**/*.vue` 裸调 `fetch(...)`（基线 0） |
+| `no-raw-sendmessage-in-view` | `error` | 禁止 `entrypoints/**/*.vue` 裸调 `browser.tabs.sendMessage(...)`（基线 0） |
+| `no-raw-localstorage-in-view` | `warning` | 提醒避免裸读写 `localStorage.*`（存量基线 **7 处**，只准降不准升） |
+| `no-raw-browser-storage-in-view` | `warning` | 提醒避免裸读写 `browser.storage.local.*`（存量基线 **6 处**，只准降不准升） |
+
 ### 基线扫描快照（2026-12-25）
-- 扫描范围：`entrypoints`、`features`、`services`、`components`、`core`、`stores`、`types`、`utils`、`lib`（基于 `.wxt/tsconfig.json` 解析 `@/*` 别名）
-- 结果：**170 modules, 444 dependencies cruised — 0 errors, 2 warnings**
-- 存量 warning（后续顺手收拢到 composable）：
-  - `entrypoints/aitop-board/App.vue` → `services/aitop/webdav.ts`
-  - `entrypoints/aitop-board/components/SettingsDialog.vue` → `services/aitop/webdav.ts`
+- **依赖图引擎**：170 modules, 444 dependencies cruised — **0 errors, 2 warnings**（存量 `App.vue` / `SettingsDialog.vue` → `webdav.ts`）
+- **AST 引擎**：`entrypoints/**/*.vue` — **0 errors, 13 warnings**（7 处 `localStorage` + 6 处 `browser.storage.local`，均已登记棘轮基线）
 
 ---
 

@@ -1,0 +1,8 @@
+id: no-raw-fetch-in-view
+language: typescript
+severity: error
+files:
+  - entrypoints/**/*.vue
+rule:
+  pattern: fetch($$$)
+message: 视图层禁止裸调 fetch(...)。请统一收口到 services/<domain>/ 或 features/<domain>/ 领域 API 模块（确保 401 登录态提示与错误边界一致）。

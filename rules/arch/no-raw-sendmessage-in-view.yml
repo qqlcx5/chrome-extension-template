@@ -1,0 +1,8 @@
+id: no-raw-sendmessage-in-view
+language: typescript
+severity: error
+files:
+  - entrypoints/**/*.vue
+rule:
+  pattern: browser.tabs.sendMessage($$$)
+message: 视图层禁止裸调 browser.tabs.sendMessage(...)。请统一收口到 services/aitop/bridge.ts 或 @webext-core/messaging 协议层。
