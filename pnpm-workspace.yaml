@@ -1,5 +1,6 @@
 allowBuilds:
   '@ast-grep/cli': true
   esbuild: true
+  lefthook: true
   spawn-sync: true
   vue-demi: true

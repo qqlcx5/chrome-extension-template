@@ -56,6 +56,7 @@
     "@wxt-dev/module-vue": "^1.0.3",
     "@wxt-dev/unocss": "^1.0.1",
     "dependency-cruiser": "^18.9.1",
+    "lefthook": "^2.3.3",
     "oxlint": "^1.99.0",
     "reka-ui": "^2.10.0",
     "tsx": "^4.23.15",

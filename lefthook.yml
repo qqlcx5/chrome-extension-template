@@ -1,0 +1,16 @@
+# 确定性提交前门禁：并行跑 Rust 原生校验 + 依赖边界检查（平时编辑 0 打扰，commit 瞬间拦死）
+pre-commit:
+  parallel: true
+  commands:
+    lint:
+      glob: '*.{js,mjs,cjs,ts,tsx,vue}'
+      exclude: '^\.agents/'
+      run: pnpm exec oxlint {staged_files}
+    ast:
+      glob: '*.vue'
+      exclude: '^\.agents/'
+      run: pnpm exec ast-grep scan {staged_files}
+    arch:
+      glob: '*.{js,mjs,cjs,ts,tsx,vue}'
+      exclude: '^\.agents/'
+      run: pnpm check:arch
